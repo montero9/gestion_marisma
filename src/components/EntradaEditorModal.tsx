@@ -64,6 +64,40 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
 }) => {
   const readOnly = readOnlyProp || currentUser.rol !== 'ADMINISTRADOR';
   const modalRef = React.useRef<HTMLDivElement>(null);
+  const unsavedGuiasRef = React.useRef<
+    Map<string, { guiaArchivoUrl: string; guiaDocumentoId?: string; animalId?: string | null }>
+  >(new Map());
+
+  const cleanupUnsavedGuia = async (url?: string | null) => {
+    if (!url) return;
+    const entry = unsavedGuiasRef.current.get(url);
+    if (!entry) return;
+    unsavedGuiasRef.current.delete(url);
+    try {
+      await ApiService.cleanupGuiaTraslado(entry);
+      onAnimalsUpdated?.();
+    } catch (err) {
+      console.warn('No se pudo limpiar guía temporal de R2:', err);
+    }
+  };
+
+  const cleanupAllUnsavedGuias = async () => {
+    const entries = Array.from(unsavedGuiasRef.current.values());
+    if (entries.length === 0) return;
+    unsavedGuiasRef.current.clear();
+    await Promise.all(
+      entries.map((entry) => ApiService.cleanupGuiaTraslado(entry).catch(() => {}))
+    );
+    onAnimalsUpdated?.();
+  };
+
+  const handleClose = () => {
+    void cleanupAllUnsavedGuias();
+    onClose();
+  };
+
+  const handleCloseRef = React.useRef(handleClose);
+  handleCloseRef.current = handleClose;
 
   // Focus trap y escape para accesibilidad en modal
   useEffect(() => {
@@ -86,7 +120,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        handleCloseRef.current();
         return;
       }
 
@@ -223,6 +257,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
   // Carga inicial o reseteo
   useEffect(() => {
     if (isOpen) {
+      unsavedGuiasRef.current.clear();
       if (remesa) {
         setFormData({
           ...remesa,
@@ -447,6 +482,17 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
     });
     if (!confirmed) return;
 
+    const personasAEliminar = (formData.personas || []).filter(
+      (p) => p.id === personaId || p.titularId === personaId
+    );
+    for (const pDel of personasAEliminar) {
+      for (const aniDel of pDel.animales || []) {
+        if (aniDel.guiaArchivoUrl) {
+          void cleanupUnsavedGuia(aniDel.guiaArchivoUrl);
+        }
+      }
+    }
+
     setFormData({
       ...formData,
       personas: (formData.personas || []).filter((p) => p.id !== personaId && p.titularId !== personaId),
@@ -633,6 +679,10 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
         confirmText: 'Retirar Animal',
       });
       if (!confirmed) return;
+
+      if (animal.guiaArchivoUrl) {
+        await cleanupUnsavedGuia(animal.guiaArchivoUrl);
+      }
     }
 
     handleUpdatePersona(personaId, {
@@ -648,6 +698,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
   ) => {
     setUploadingAnimalId(animalEntry.id);
     try {
+      const previousUnsavedUrl = animalEntry.guiaArchivoUrl;
       const res = await ApiService.uploadGuiaTraslado(file, {
         animalId: animalEntry.animalId ?? undefined,
         remesaId: formData.id,
@@ -655,6 +706,15 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
         faena: animalEntry.faena,
         plazaNumero: animalEntry.plazaNumero,
         chip: animalEntry.identificacionChip,
+      });
+
+      if (previousUnsavedUrl && previousUnsavedUrl !== res.documentUrl) {
+        await cleanupUnsavedGuia(previousUnsavedUrl);
+      }
+      unsavedGuiasRef.current.set(res.documentUrl, {
+        guiaArchivoUrl: res.documentUrl,
+        guiaDocumentoId: res.documentId,
+        animalId: animalEntry.animalId ?? undefined,
       });
 
       // Actualizar el equino con la guía subida
@@ -687,6 +747,14 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
 
   // Guardar Borrador
   const handleSave = async (silent = false) => {
+    if (uploadingAnimalId) {
+      await dialogService.showWarning(
+        'Hay una guía de traslado subiéndose en este momento. Espere unos segundos a que finalice antes de guardar o enviar.',
+        'Subida en Curso'
+      );
+      return null;
+    }
+
     // 1. Validar que exista al menos un titular o persona autorizada con nombre
     const validPersonas = (formData.personas || []).filter(
       (p) => p && typeof p.nombreApellidos === 'string' && p.nombreApellidos.trim().length > 0
@@ -703,8 +771,10 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
     setIsSaving(true);
     try {
       const saved = await ApiService.saveEntrada(formData);
+      unsavedGuiasRef.current.clear();
       setFormData(saved);
       onSaved(saved);
+      onAnimalsUpdated?.();
       if (!silent) {
         await dialogService.showSuccess(
           'La solicitud de entrada se ha guardado correctamente como borrador.',
@@ -783,6 +853,14 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
 
   // Marcar directamente como ENVIADO (manual / presencial)
   const handleMarkManualSent = async () => {
+    if (uploadingAnimalId) {
+      await dialogService.showWarning(
+        'Hay una guía de traslado subiéndose en este momento. Espere unos segundos a que finalice antes de marcar como enviado.',
+        'Subida en Curso'
+      );
+      return;
+    }
+
     // 1. Validar titulares
     const validPersonas = (formData.personas || []).filter(
       (p) => p && typeof p.nombreApellidos === 'string' && p.nombreApellidos.trim().length > 0
@@ -814,8 +892,10 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
         actualizadoEn: new Date().toISOString(),
       };
       const saved = await ApiService.saveEntrada(updated);
+      unsavedGuiasRef.current.clear();
       setFormData(saved);
       onSaved(saved);
+      onAnimalsUpdated?.();
       onClose();
     } catch (err: any) {
       dialogService.showError('Error al marcar la remesa como enviada: ' + err.message);
@@ -964,7 +1044,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
             {readOnly && (
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleClose}
                 className="px-3 py-1.5 bg-emerald-800 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs border border-emerald-600/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
                 title="Volver a la consulta de ganadero"
               >
@@ -975,7 +1055,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
 
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
               aria-label="Cerrar ventana"
               className="p-1.5 rounded-lg text-emerald-200 hover:text-white hover:bg-emerald-800/60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
               title="Cerrar"
@@ -1899,7 +1979,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
             <button
               type="button"
               onClick={handleDownloadOds}
-              disabled={isSaving || isSending}
+              disabled={isSaving || isSending || Boolean(uploadingAnimalId)}
               className="px-3.5 py-2 bg-white hover:bg-gray-100 text-gray-700 border border-gray-300 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
             >
               <Download className="w-3.5 h-3.5 text-gray-600" />
@@ -1910,7 +1990,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
               <button
                 type="button"
                 onClick={() => handleSave(false)}
-                disabled={isSaving || isSending || formData.estado === 'ENVIANDO'}
+                disabled={isSaving || isSending || Boolean(uploadingAnimalId) || formData.estado === 'ENVIANDO'}
                 className="px-4 py-2 bg-emerald-800 hover:bg-emerald-900 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
               >
                 {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
@@ -1922,7 +2002,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
               <button
                 type="button"
                 onClick={handleMarkManualSent}
-                disabled={isSaving || isSending}
+                disabled={isSaving || isSending || Boolean(uploadingAnimalId)}
                 className="px-3.5 py-2 bg-amber-50 hover:bg-emerald-50 text-emerald-800 border border-emerald-300 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
                 title="Marcar solicitud formalmente como ENVIADA (sin enviar correo)"
               >
@@ -1935,7 +2015,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
               <button
                 type="button"
                 onClick={handleSendEmail}
-                disabled={isSaving || sendingModalData.isOpen || formData.estado === 'ENVIANDO'}
+                disabled={isSaving || sendingModalData.isOpen || Boolean(uploadingAnimalId) || formData.estado === 'ENVIANDO'}
                 className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md disabled:opacity-50"
               >
                 {sendingModalData.isOpen || formData.estado === 'ENVIANDO' ? (

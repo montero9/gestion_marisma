@@ -346,6 +346,16 @@ app.post('/api/animals', async (req: AuthenticatedRequest, res) => {
   }
 });
 
+function isEntradaLinkedDocument(doc?: Partial<AnimalDocument> | null): boolean {
+  if (!doc) return false;
+  if (doc.id && String(doc.id).startsWith('guia-')) return true;
+  if (doc.url) {
+    const filename = path.basename(doc.url.split('?')[0]);
+    if (filename.startsWith('guia_')) return true;
+  }
+  return false;
+}
+
 app.put('/api/animals/:id', async (req: AuthenticatedRequest, res) => {
   try {
     const a: Animal = req.body;
@@ -353,13 +363,29 @@ app.put('/api/animals/:id', async (req: AuthenticatedRequest, res) => {
     if (a.tipo === 'BOVINO') a.nombreAnimal = '';
 
     const existing = await dataAdapter.getAnimalById(a.id);
+    if (existing && Array.isArray(existing.documentos)) {
+      const nextIds = new Set((a.documentos || []).map((d) => d.id).filter(Boolean));
+      const nextUrls = new Set((a.documentos || []).map((d) => d.url).filter(Boolean));
+
+      for (const oldDoc of existing.documentos) {
+        const stillPresent =
+          (oldDoc.id && nextIds.has(oldDoc.id)) || (oldDoc.url && nextUrls.has(oldDoc.url));
+        if (!stillPresent && isEntradaLinkedDocument(oldDoc)) {
+          return res.status(400).json({
+            error:
+              'No se puede eliminar desde la ficha del animal un documento subido desde Permisos de Entrada. Debe retirarlo desde la solicitud correspondiente en el módulo de Entradas.',
+          });
+        }
+      }
+    }
+
     const saved = await dataAdapter.saveAnimal(a);
 
     if (existing && Array.isArray(existing.documentos)) {
       const nextUrls = new Set((a.documentos || []).map((d) => d.url).filter(Boolean));
       for (const oldDoc of existing.documentos) {
         if (oldDoc?.url && oldDoc.url.startsWith('/uploads/documents/') && !nextUrls.has(oldDoc.url)) {
-          const filename = path.basename(oldDoc.url);
+          const filename = path.basename(oldDoc.url.split('?')[0]);
           if (filename && !filename.startsWith('guia_')) {
             await dataAdapter.deleteDocument(filename).catch(() => {});
           }
@@ -605,8 +631,15 @@ app.delete('/api/animals/:id/documents/:docId', async (req: AuthenticatedRequest
     if (!animal) return res.status(404).json({ error: 'Animal no encontrado' });
 
     const doc = (animal.documentos || []).find((d) => d.id === docId);
+    if (doc && isEntradaLinkedDocument(doc)) {
+      return res.status(400).json({
+        error:
+          'No se puede eliminar desde la ficha del animal un documento subido desde Permisos de Entrada. Debe retirarlo desde la solicitud correspondiente en el módulo de Entradas.',
+      });
+    }
+
     if (doc?.url) {
-      const filename = path.basename(doc.url);
+      const filename = path.basename(doc.url.split('?')[0]);
       if (filename && !filename.startsWith('guia_')) {
         await dataAdapter.deleteDocument(filename);
       }
@@ -1919,6 +1952,39 @@ app.post('/api/entradas/upload-guia/confirm', async (req: AuthenticatedRequest, 
   } catch (error: any) {
     console.error('Error confirmando guía de traslado:', error);
     res.status(error.message?.includes('formato') ? 400 : 500).json({ error: error.message });
+  }
+});
+
+// Limpiar guía de traslado cuando se retira un equino/guía sin guardar en la remesa
+app.post('/api/entradas/cleanup-guia', async (req: AuthenticatedRequest, res) => {
+  try {
+    const { guiaArchivoUrl, guiaDocumentoId, animalId } = req.body || {};
+    if (!guiaArchivoUrl || typeof guiaArchivoUrl !== 'string') {
+      return res.status(400).json({ error: 'Falta guiaArchivoUrl' });
+    }
+    const filename = path.basename(guiaArchivoUrl.split('?')[0]);
+    if (!filename.startsWith('guia_')) {
+      return res.status(400).json({ error: 'Ruta de guía no válida' });
+    }
+
+    const deleted = await dataAdapter.cleanupGuiaArchivo({
+      guiaArchivoUrl,
+      guiaDocumentoId,
+      animalId,
+    });
+
+    if (deleted) {
+      await auditLog(req, 'BAJA', 'DOCUMENTO', guiaDocumentoId || filename, {
+        animalId,
+        archivo: filename,
+        origen: 'MODULO_ENTRADAS_RETIRADA',
+      });
+    }
+
+    res.json({ success: true, deleted });
+  } catch (error: any) {
+    console.error('Error limpiando guía de traslado:', error);
+    res.status(500).json({ error: error.message });
   }
 });
 

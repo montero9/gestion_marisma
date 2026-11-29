@@ -28,6 +28,7 @@ import {
   Pencil,
   Check,
   Eye,
+  Lock,
 } from 'lucide-react';
 
 interface AnimalModalProps {
@@ -121,6 +122,41 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
   const [isUploadingDoc, setIsUploadingDoc] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [viewingDoc, setViewingDoc] = useState<DocumentToView | null>(null);
+  const unsavedDocUrlsRef = useRef<Set<string>>(new Set());
+
+  const isDocumentFromEntrada = (doc?: AnimalDocument | null): boolean => {
+    if (!doc) return false;
+    if (doc.id && doc.id.startsWith('guia-')) return true;
+    if (doc.url) {
+      const filename = doc.url.split('?')[0].split('/').pop() || '';
+      if (filename.startsWith('guia_')) return true;
+    }
+    return false;
+  };
+
+  const cleanupUnsavedDocUrl = async (url?: string) => {
+    if (!url || !unsavedDocUrlsRef.current.has(url)) return;
+    unsavedDocUrlsRef.current.delete(url);
+    const filename = url.split('?')[0].split('/').pop();
+    if (!filename) return;
+    try {
+      await ApiService.deleteOrphanDocument(filename);
+    } catch (err) {
+      console.warn('No se pudo eliminar archivo temporal de R2:', err);
+    }
+  };
+
+  const handleClose = () => {
+    const pendingUrls = Array.from(unsavedDocUrlsRef.current);
+    unsavedDocUrlsRef.current.clear();
+    for (const url of pendingUrls) {
+      const filename = url.split('?')[0].split('/').pop();
+      if (filename) {
+        void ApiService.deleteOrphanDocument(filename).catch(() => {});
+      }
+    }
+    onClose();
+  };
 
   // Annotations State
   const [anotaciones, setAnotaciones] = useState<Annotation[]>(initialAnimal?.anotaciones || []);
@@ -133,6 +169,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
   // Sync state whenever modal opens or initialAnimal changes
   useEffect(() => {
     if (isOpen) {
+      unsavedDocUrlsRef.current.clear();
       setEditingNoteId(null);
       setEditingNoteText('');
       setUploadError('');
@@ -371,6 +408,9 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
         file.name,
         false
       );
+      if (res.document?.url) {
+        unsavedDocUrlsRef.current.add(res.document.url);
+      }
       setDocumentos((prev) => [res.document, ...prev]);
       dialogService.showSuccess(
         `El documento "${file.name}" se ha subido a la nube (R2) y adjuntado a la ficha del animal.`,
@@ -387,13 +427,28 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
 
   const handleDeleteDocument = async (docId: string) => {
     const doc = documentos.find((d) => d.id === docId);
+    if (!doc) return;
+
+    if (isDocumentFromEntrada(doc)) {
+      await dialogService.showWarning(
+        'Este documento fue subido desde el módulo de Permisos de Entrada a la Marisma y está vinculado a una solicitud.\n\nPor seguridad, no puede eliminarse desde la ficha del animal. Para eliminarlo, debe retirar el equino o borrar la guía desde dicha solicitud en el módulo de Entradas.',
+        'Documento Vinculado a Entradas'
+      );
+      return;
+    }
+
     const confirmed = await dialogService.confirm({
       title: 'Eliminar Documento',
-      message: `¿Está seguro de que desea eliminar el documento "${doc?.nombre || 'adjunto'}"?`,
+      message: `¿Está seguro de que desea eliminar el documento "${doc.nombre || 'adjunto'}"?`,
       isDestructive: true,
       confirmText: 'Eliminar',
     });
     if (!confirmed) return;
+
+    if (doc.url && unsavedDocUrlsRef.current.has(doc.url)) {
+      await cleanupUnsavedDocUrl(doc.url);
+    }
+
     setDocumentos((prev) => prev.filter((d) => d.id !== docId));
   };
 
@@ -600,6 +655,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
       actualizadoEn: new Date().toISOString(),
     };
 
+    unsavedDocUrlsRef.current.clear();
     onSave(savedAnimal);
   };
 
@@ -622,7 +678,8 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
             </div>
           </div>
           <button
-            onClick={onClose}
+            type="button"
+            onClick={handleClose}
             className="p-1.5 rounded-lg text-emerald-200 hover:text-white hover:bg-emerald-800 transition"
           >
             <X className="w-5 h-5" />
@@ -1380,59 +1437,81 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-2">
-                    {documentos.map((doc) => (
-                      <div
-                        key={doc.id}
-                        className="flex items-center justify-between p-3 bg-white border border-gray-200 rounded-xl hover:border-emerald-400 transition shadow-xs group"
-                      >
+                    {documentos.map((doc) => {
+                      const fromEntrada = isDocumentFromEntrada(doc);
+                      return (
                         <div
-                          onClick={() => setViewingDoc(doc)}
-                          className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer"
-                          title="Haga clic para examinar el documento"
+                          key={doc.id}
+                          className="flex items-center justify-between p-3 bg-white border border-gray-200 rounded-xl hover:border-emerald-400 transition shadow-xs group"
                         >
-                          <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold text-xs shrink-0 border border-emerald-100 group-hover:bg-emerald-100 transition">
-                            <FileText className="w-4 h-4" />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold text-gray-900 group-hover:text-emerald-800 transition truncate">{doc.nombre}</p>
-                            <div className="flex items-center gap-2 text-[11px] text-gray-500 mt-0.5">
-                              <span className="font-semibold text-emerald-800 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
-                                {doc.tipo.replace('_', ' ')}
-                              </span>
-                              <span>· Subido: {formatDateDDMMYYYY(doc.fechaSubida)}</span>
-                              <span>· {doc.tamano}</span>
+                          <div
+                            onClick={() => setViewingDoc(doc)}
+                            className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer"
+                            title="Haga clic para examinar el documento"
+                          >
+                            <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold text-xs shrink-0 border border-emerald-100 group-hover:bg-emerald-100 transition">
+                              <FileText className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <p className="text-xs font-bold text-gray-900 group-hover:text-emerald-800 transition truncate">{doc.nombre}</p>
+                                {fromEntrada && (
+                                  <span
+                                    className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-50 text-amber-800 px-1.5 py-0.5 rounded border border-amber-200 shrink-0"
+                                    title="Subido desde Permisos de Entrada: solo puede eliminarse desde esa solicitud"
+                                  >
+                                    <Lock className="w-2.5 h-2.5" />
+                                    <span>Subido desde Entradas</span>
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2 text-[11px] text-gray-500 mt-0.5">
+                                <span className="font-semibold text-emerald-800 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
+                                  {doc.tipo.replace('_', ' ')}
+                                </span>
+                                <span>· Subido: {formatDateDDMMYYYY(doc.fechaSubida)}</span>
+                                <span>· {doc.tamano}</span>
+                              </div>
                             </div>
                           </div>
-                        </div>
 
-                        <div className="flex items-center gap-1 shrink-0 ml-2">
-                          <button
-                            type="button"
-                            onClick={() => setViewingDoc(doc)}
-                            className="p-1.5 text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50 rounded-lg transition cursor-pointer"
-                            title="Examinar documento en pantalla"
-                          >
-                            <Eye className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDownloadDocument(doc)}
-                            className="p-1.5 text-gray-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition cursor-pointer"
-                            title="Descargar documento al ordenador"
-                          >
-                            <Download className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteDocument(doc.id)}
-                            className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition cursor-pointer"
-                            title="Eliminar documento"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          <div className="flex items-center gap-1 shrink-0 ml-2">
+                            <button
+                              type="button"
+                              onClick={() => setViewingDoc(doc)}
+                              className="p-1.5 text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50 rounded-lg transition cursor-pointer"
+                              title="Examinar documento en pantalla"
+                            >
+                              <Eye className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadDocument(doc)}
+                              className="p-1.5 text-gray-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition cursor-pointer"
+                              title="Descargar documento al ordenador"
+                            >
+                              <Download className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteDocument(doc.id)}
+                              className={
+                                fromEntrada
+                                  ? 'p-1.5 text-amber-600 hover:text-amber-800 hover:bg-amber-50 rounded-lg transition cursor-not-allowed'
+                                  : 'p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition cursor-pointer'
+                              }
+                              title={
+                                fromEntrada
+                                  ? 'No se puede borrar desde la ficha: documento subido desde Entradas (pulse para ver detalle)'
+                                  : 'Eliminar documento'
+                              }
+                            >
+                              {fromEntrada ? <Lock className="w-4 h-4" /> : <Trash2 className="w-4 h-4" />}
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1617,7 +1696,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
           <div className="pt-4 border-t border-gray-200 flex items-center justify-between">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
               className="px-4 py-2 text-xs sm:text-sm font-semibold text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition"
             >
               Cancelar

@@ -146,6 +146,7 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
     try {
       await ApiService.deleteEntrada(remesa.id);
       setRemesas((prev) => prev.filter((r) => r.id !== remesa.id));
+      onAnimalsUpdated?.();
       dialogService.showSuccess(
         `La remesa "${remesa.tituloOficial}" ha sido eliminada correctamente del registro municipal.`,
         'Remesa Eliminada'

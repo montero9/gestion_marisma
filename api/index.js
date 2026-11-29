@@ -114802,7 +114802,62 @@ var dataAdapter = {
     });
     return mapEntradaRemesaRow(remesaData, mappedPersonas);
   },
+  async cleanupGuiaArchivo(params) {
+    const { guiaArchivoUrl, guiaDocumentoId, animalId, excludeRemesaId } = params;
+    if (!guiaArchivoUrl) return false;
+    const filename = path5.basename(guiaArchivoUrl.split("?")[0]);
+    if (!filename) return false;
+    let refQuery = supabase.from("entradas_animales").select("id").eq("guia_archivo_url", guiaArchivoUrl).limit(1);
+    if (excludeRemesaId) {
+      refQuery = refQuery.neq("remesa_id", excludeRemesaId);
+    }
+    const { data: remainingRefs } = await refQuery;
+    if (remainingRefs && remainingRefs.length > 0) {
+      return false;
+    }
+    try {
+      await this.deleteDocument(filename);
+    } catch (storageErr) {
+      console.warn(`[cleanupGuiaArchivo] Aviso al borrar archivo remoto ${filename}:`, storageErr.message);
+    }
+    try {
+      const localPath = path5.resolve(process.cwd(), "uploads", "documents", filename);
+      if (fs6.existsSync(localPath)) {
+        fs6.unlinkSync(localPath);
+      }
+    } catch (localErr) {
+      console.warn(`[cleanupGuiaArchivo] Aviso al borrar archivo local ${filename}:`, localErr.message);
+    }
+    const candidateAnimalIds = /* @__PURE__ */ new Set();
+    if (animalId) candidateAnimalIds.add(animalId);
+    try {
+      const { data: matchedAnimals } = await supabase.from("animals").select("id").ilike("documentos_json", `%${filename}%`);
+      for (const m3 of matchedAnimals || []) {
+        if (m3?.id) candidateAnimalIds.add(m3.id);
+      }
+    } catch (searchErr) {
+      console.warn(`[cleanupGuiaArchivo] Aviso buscando animales con ${filename}:`, searchErr.message);
+    }
+    for (const targetAnimalId of candidateAnimalIds) {
+      try {
+        const animal = await this.getAnimalById(targetAnimalId);
+        if (animal && Array.isArray(animal.documentos)) {
+          const filtered = animal.documentos.filter(
+            (d5) => d5.id !== guiaDocumentoId && d5.url !== guiaArchivoUrl
+          );
+          if (filtered.length !== animal.documentos.length) {
+            animal.documentos = filtered;
+            await this.saveAnimal(animal);
+          }
+        }
+      } catch (aniErr) {
+        console.warn(`[cleanupGuiaArchivo] Aviso al limpiar ficha animal ${targetAnimalId}:`, aniErr.message);
+      }
+    }
+    return true;
+  },
   async saveEntradaRemesa(remesa) {
+    const { data: previousAnimales } = await supabase.from("entradas_animales").select("animal_id, guia_documento_id, guia_archivo_url").eq("remesa_id", remesa.id);
     const remesaRow = {
       id: remesa.id,
       campana: remesa.campana || "2025-2026",
@@ -114872,6 +114927,22 @@ var dataAdapter = {
         if (aniError) throw aniError;
       }
     }
+    const nextGuiaUrls = /* @__PURE__ */ new Set();
+    for (const p3 of remesa.personas || []) {
+      for (const a5 of p3.animales || []) {
+        if (a5.guiaArchivoUrl) nextGuiaUrls.add(a5.guiaArchivoUrl);
+      }
+    }
+    for (const prev of previousAnimales || []) {
+      if (prev.guia_archivo_url && !nextGuiaUrls.has(prev.guia_archivo_url)) {
+        await this.cleanupGuiaArchivo({
+          guiaArchivoUrl: prev.guia_archivo_url,
+          guiaDocumentoId: prev.guia_documento_id,
+          animalId: prev.animal_id,
+          excludeRemesaId: remesa.id
+        });
+      }
+    }
     return await this.getEntradaRemesaById(remesa.id) || remesa;
   },
   async updateEntradaRemesaEstado(id, updates) {
@@ -114911,38 +114982,13 @@ var dataAdapter = {
       }
       const { data: aniRows } = await supabase.from("entradas_animales").select("id, animal_id, guia_documento_id, guia_archivo_url").eq("remesa_id", id);
       if (aniRows && aniRows.length > 0) {
-        const localDocsDir = path5.resolve(process.cwd(), "uploads", "documents");
         for (const row of aniRows) {
-          if (row.guia_archivo_url) {
-            const parts = row.guia_archivo_url.split("/");
-            const filename = parts[parts.length - 1];
-            if (filename) {
-              try {
-                await this.deleteDocument(filename);
-              } catch (storageErr) {
-                console.warn(`[deleteEntradaRemesa] Aviso al borrar archivo remoto ${filename}:`, storageErr.message);
-              }
-              try {
-                const localPath = path5.join(localDocsDir, filename);
-                if (fs6.existsSync(localPath)) {
-                  fs6.unlinkSync(localPath);
-                }
-              } catch (localErr) {
-                console.warn(`[deleteEntradaRemesa] Aviso al borrar archivo local ${filename}:`, localErr.message);
-              }
-            }
-          }
-          if (row.animal_id && row.guia_documento_id) {
-            try {
-              const animal = await this.getAnimalById(row.animal_id);
-              if (animal && animal.documentos) {
-                animal.documentos = animal.documentos.filter((d5) => d5.id !== row.guia_documento_id);
-                await this.saveAnimal(animal);
-              }
-            } catch (aniErr) {
-              console.warn(`[deleteEntradaRemesa] Aviso al limpiar ficha animal ${row.animal_id}:`, aniErr.message);
-            }
-          }
+          await this.cleanupGuiaArchivo({
+            guiaArchivoUrl: row.guia_archivo_url,
+            guiaDocumentoId: row.guia_documento_id,
+            animalId: row.animal_id,
+            excludeRemesaId: id
+          });
         }
       }
     } catch (cleanErr) {
@@ -115612,18 +115658,39 @@ app.post("/api/animals", async (req, res) => {
     res.status(500).json({ error: error3.message });
   }
 });
+function isEntradaLinkedDocument(doc) {
+  if (!doc) return false;
+  if (doc.id && String(doc.id).startsWith("guia-")) return true;
+  if (doc.url) {
+    const filename = path7.basename(doc.url.split("?")[0]);
+    if (filename.startsWith("guia_")) return true;
+  }
+  return false;
+}
 app.put("/api/animals/:id", async (req, res) => {
   try {
     const a5 = req.body;
     a5.id = req.params.id;
     if (a5.tipo === "BOVINO") a5.nombreAnimal = "";
     const existing = await dataAdapter.getAnimalById(a5.id);
+    if (existing && Array.isArray(existing.documentos)) {
+      const nextIds = new Set((a5.documentos || []).map((d5) => d5.id).filter(Boolean));
+      const nextUrls = new Set((a5.documentos || []).map((d5) => d5.url).filter(Boolean));
+      for (const oldDoc of existing.documentos) {
+        const stillPresent = oldDoc.id && nextIds.has(oldDoc.id) || oldDoc.url && nextUrls.has(oldDoc.url);
+        if (!stillPresent && isEntradaLinkedDocument(oldDoc)) {
+          return res.status(400).json({
+            error: "No se puede eliminar desde la ficha del animal un documento subido desde Permisos de Entrada. Debe retirarlo desde la solicitud correspondiente en el m\xF3dulo de Entradas."
+          });
+        }
+      }
+    }
     const saved = await dataAdapter.saveAnimal(a5);
     if (existing && Array.isArray(existing.documentos)) {
       const nextUrls = new Set((a5.documentos || []).map((d5) => d5.url).filter(Boolean));
       for (const oldDoc of existing.documentos) {
         if (oldDoc?.url && oldDoc.url.startsWith("/uploads/documents/") && !nextUrls.has(oldDoc.url)) {
-          const filename = path7.basename(oldDoc.url);
+          const filename = path7.basename(oldDoc.url.split("?")[0]);
           if (filename && !filename.startsWith("guia_")) {
             await dataAdapter.deleteDocument(filename).catch(() => {
             });
@@ -115832,8 +115899,13 @@ app.delete("/api/animals/:id/documents/:docId", async (req, res) => {
     const animal = await dataAdapter.getAnimalById(animalId);
     if (!animal) return res.status(404).json({ error: "Animal no encontrado" });
     const doc = (animal.documentos || []).find((d5) => d5.id === docId);
+    if (doc && isEntradaLinkedDocument(doc)) {
+      return res.status(400).json({
+        error: "No se puede eliminar desde la ficha del animal un documento subido desde Permisos de Entrada. Debe retirarlo desde la solicitud correspondiente en el m\xF3dulo de Entradas."
+      });
+    }
     if (doc?.url) {
-      const filename = path7.basename(doc.url);
+      const filename = path7.basename(doc.url.split("?")[0]);
       if (filename && !filename.startsWith("guia_")) {
         await dataAdapter.deleteDocument(filename);
       }
@@ -116927,6 +116999,34 @@ app.post("/api/entradas/upload-guia/confirm", async (req, res) => {
   } catch (error3) {
     console.error("Error confirmando gu\xEDa de traslado:", error3);
     res.status(error3.message?.includes("formato") ? 400 : 500).json({ error: error3.message });
+  }
+});
+app.post("/api/entradas/cleanup-guia", async (req, res) => {
+  try {
+    const { guiaArchivoUrl, guiaDocumentoId, animalId } = req.body || {};
+    if (!guiaArchivoUrl || typeof guiaArchivoUrl !== "string") {
+      return res.status(400).json({ error: "Falta guiaArchivoUrl" });
+    }
+    const filename = path7.basename(guiaArchivoUrl.split("?")[0]);
+    if (!filename.startsWith("guia_")) {
+      return res.status(400).json({ error: "Ruta de gu\xEDa no v\xE1lida" });
+    }
+    const deleted = await dataAdapter.cleanupGuiaArchivo({
+      guiaArchivoUrl,
+      guiaDocumentoId,
+      animalId
+    });
+    if (deleted) {
+      await auditLog(req, "BAJA", "DOCUMENTO", guiaDocumentoId || filename, {
+        animalId,
+        archivo: filename,
+        origen: "MODULO_ENTRADAS_RETIRADA"
+      });
+    }
+    res.json({ success: true, deleted });
+  } catch (error3) {
+    console.error("Error limpiando gu\xEDa de traslado:", error3);
+    res.status(500).json({ error: error3.message });
   }
 });
 app.post("/api/entradas/upload-guia", uploadMemory.single("file"), async (req, res) => {

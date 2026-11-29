@@ -789,7 +789,91 @@ export const dataAdapter = {
     return mapEntradaRemesaRow(remesaData, mappedPersonas);
   },
 
+  async cleanupGuiaArchivo(params: {
+    guiaArchivoUrl?: string | null;
+    guiaDocumentoId?: string | null;
+    animalId?: string | null;
+    excludeRemesaId?: string;
+  }): Promise<boolean> {
+    const { guiaArchivoUrl, guiaDocumentoId, animalId, excludeRemesaId } = params;
+    if (!guiaArchivoUrl) return false;
+
+    const filename = path.basename(guiaArchivoUrl.split('?')[0]);
+    if (!filename) return false;
+
+    // Comprobar si otra remesa en entradas_animales sigue referenciando este mismo archivo
+    let refQuery = supabase
+      .from('entradas_animales')
+      .select('id')
+      .eq('guia_archivo_url', guiaArchivoUrl)
+      .limit(1);
+    if (excludeRemesaId) {
+      refQuery = refQuery.neq('remesa_id', excludeRemesaId);
+    }
+    const { data: remainingRefs } = await refQuery;
+    if (remainingRefs && remainingRefs.length > 0) {
+      return false;
+    }
+
+    // 1. Borrar del almacenamiento en la nube (Cloudflare R2)
+    try {
+      await this.deleteDocument(filename);
+    } catch (storageErr: any) {
+      console.warn(`[cleanupGuiaArchivo] Aviso al borrar archivo remoto ${filename}:`, storageErr.message);
+    }
+
+    // 2. Borrar de almacenamiento local si existiera
+    try {
+      const localPath = path.resolve(process.cwd(), 'uploads', 'documents', filename);
+      if (fs.existsSync(localPath)) {
+        fs.unlinkSync(localPath);
+      }
+    } catch (localErr: any) {
+      console.warn(`[cleanupGuiaArchivo] Aviso al borrar archivo local ${filename}:`, localErr.message);
+    }
+
+    // 3. Retirar la guía de la ficha del animal en animal.documentos
+    const candidateAnimalIds = new Set<string>();
+    if (animalId) candidateAnimalIds.add(animalId);
+    try {
+      const { data: matchedAnimals } = await supabase
+        .from('animals')
+        .select('id')
+        .ilike('documentos_json', `%${filename}%`);
+      for (const m of matchedAnimals || []) {
+        if (m?.id) candidateAnimalIds.add(m.id);
+      }
+    } catch (searchErr: any) {
+      console.warn(`[cleanupGuiaArchivo] Aviso buscando animales con ${filename}:`, searchErr.message);
+    }
+
+    for (const targetAnimalId of candidateAnimalIds) {
+      try {
+        const animal = await this.getAnimalById(targetAnimalId);
+        if (animal && Array.isArray(animal.documentos)) {
+          const filtered = animal.documentos.filter(
+            (d: any) => d.id !== guiaDocumentoId && d.url !== guiaArchivoUrl
+          );
+          if (filtered.length !== animal.documentos.length) {
+            animal.documentos = filtered;
+            await this.saveAnimal(animal);
+          }
+        }
+      } catch (aniErr: any) {
+        console.warn(`[cleanupGuiaArchivo] Aviso al limpiar ficha animal ${targetAnimalId}:`, aniErr.message);
+      }
+    }
+
+    return true;
+  },
+
   async saveEntradaRemesa(remesa: EntradaRemesa): Promise<EntradaRemesa> {
+    // Capturar guías existentes antes de reemplazar los animales de esta remesa
+    const { data: previousAnimales } = await supabase
+      .from('entradas_animales')
+      .select('animal_id, guia_documento_id, guia_archivo_url')
+      .eq('remesa_id', remesa.id);
+
     const remesaRow = {
       id: remesa.id,
       campana: remesa.campana || '2025-2026',
@@ -870,6 +954,24 @@ export const dataAdapter = {
       }
     }
 
+    // Limpiar de R2 y fichas de animales las guías que se retiraron o sustituyeron en esta remesa
+    const nextGuiaUrls = new Set<string>();
+    for (const p of remesa.personas || []) {
+      for (const a of p.animales || []) {
+        if (a.guiaArchivoUrl) nextGuiaUrls.add(a.guiaArchivoUrl);
+      }
+    }
+    for (const prev of previousAnimales || []) {
+      if (prev.guia_archivo_url && !nextGuiaUrls.has(prev.guia_archivo_url)) {
+        await this.cleanupGuiaArchivo({
+          guiaArchivoUrl: prev.guia_archivo_url,
+          guiaDocumentoId: prev.guia_documento_id,
+          animalId: prev.animal_id,
+          excludeRemesaId: remesa.id,
+        });
+      }
+    }
+
     return (await this.getEntradaRemesaById(remesa.id)) || remesa;
   },
 
@@ -936,43 +1038,13 @@ export const dataAdapter = {
         .eq('remesa_id', id);
 
       if (aniRows && aniRows.length > 0) {
-        const localDocsDir = path.resolve(process.cwd(), 'uploads', 'documents');
         for (const row of aniRows) {
-          if (row.guia_archivo_url) {
-            const parts = row.guia_archivo_url.split('/');
-            const filename = parts[parts.length - 1];
-            if (filename) {
-              try {
-                // Borrar del bucket de Supabase Storage
-                await this.deleteDocument(filename);
-              } catch (storageErr: any) {
-                console.warn(`[deleteEntradaRemesa] Aviso al borrar archivo remoto ${filename}:`, storageErr.message);
-              }
-
-              // Borrar de almacenamiento local si existe
-              try {
-                const localPath = path.join(localDocsDir, filename);
-                if (fs.existsSync(localPath)) {
-                  fs.unlinkSync(localPath);
-                }
-              } catch (localErr: any) {
-                console.warn(`[deleteEntradaRemesa] Aviso al borrar archivo local ${filename}:`, localErr.message);
-              }
-            }
-          }
-
-          // Si el animal está censado, retirar la guía de su ficha en animal.documentos
-          if (row.animal_id && row.guia_documento_id) {
-            try {
-              const animal = await this.getAnimalById(row.animal_id);
-              if (animal && animal.documentos) {
-                animal.documentos = animal.documentos.filter((d: any) => d.id !== row.guia_documento_id);
-                await this.saveAnimal(animal);
-              }
-            } catch (aniErr: any) {
-              console.warn(`[deleteEntradaRemesa] Aviso al limpiar ficha animal ${row.animal_id}:`, aniErr.message);
-            }
-          }
+          await this.cleanupGuiaArchivo({
+            guiaArchivoUrl: row.guia_archivo_url,
+            guiaDocumentoId: row.guia_documento_id,
+            animalId: row.animal_id,
+            excludeRemesaId: id,
+          });
         }
       }
     } catch (cleanErr: any) {

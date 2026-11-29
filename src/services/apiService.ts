@@ -629,6 +629,18 @@ export const ApiService = {
     );
   },
 
+  async cleanupGuiaTraslado(params: {
+    guiaArchivoUrl: string;
+    guiaDocumentoId?: string;
+    animalId?: string | null;
+  }): Promise<{ success: boolean; deleted: boolean }> {
+    return apiClient.request('/api/entradas/cleanup-guia', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+  },
+
   async getAnimalEntradas(animalId: string): Promise<any[]> {
     return apiClient.request<any[]>(`/api/entradas/animal/${animalId}`);
   },
