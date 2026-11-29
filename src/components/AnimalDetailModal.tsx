@@ -21,7 +21,7 @@ import {
   Paperclip,
   Eye,
 } from 'lucide-react';
-import { formatDateDDMMYY } from '../utils/dateUtils';
+import { formatDateDDMMYY, formatDateDDMMYYYY } from '../utils/dateUtils';
 
 interface AnimalDetailModalProps {
   isOpen?: boolean;
@@ -34,23 +34,7 @@ interface AnimalDetailModalProps {
   onOpenEntrada?: (remesaId: string) => void;
 }
 
-const formatDocumentDate = (val?: string | null): string => {
-  if (!val || typeof val !== 'string' || !val.trim()) return '';
-  const str = val.trim();
-  if (/^\d{2}\/\d{2}\/(\d{2}|\d{4})$/.test(str)) return str;
-  const isoMatch = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (isoMatch) {
-    const [, y, m, d] = isoMatch;
-    return `${d.padStart(2, '0')}/${m.padStart(2, '0')}/${y}`;
-  }
-  try {
-    const d = new Date(str);
-    if (!isNaN(d.getTime())) {
-      return d.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' });
-    }
-  } catch {}
-  return str;
-};
+const formatDocumentDate = (val?: string | null): string => formatDateDDMMYYYY(val);
 
 export const AnimalDetailModal: React.FC<AnimalDetailModalProps> = ({
   isOpen = true,
@@ -65,6 +49,7 @@ export const AnimalDetailModal: React.FC<AnimalDetailModalProps> = ({
   const isReadOnly = currentUser?.rol !== 'ADMINISTRADOR';
   const [animalEntradas, setAnimalEntradas] = useState<any[]>([]);
   const [viewingDoc, setViewingDoc] = useState<DocumentToView | null>(null);
+  const modalRef = React.useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (isOpen && animal?.id) {
@@ -75,6 +60,67 @@ export const AnimalDetailModal: React.FC<AnimalDetailModalProps> = ({
       setAnimalEntradas([]);
     }
   }, [isOpen, animal?.id]);
+
+  useEffect(() => {
+    if (!isOpen || !animal) return;
+
+    // Bloquear el scroll del fondo (body) mientras la ficha esté abierta
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    // Foco inicial en el modal
+    const timer = setTimeout(() => {
+      if (modalRef.current) {
+        const focusable = modalRef.current.querySelectorAll<HTMLElement>(
+          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusable.length > 0) focusable[0].focus();
+      }
+    }, 50);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (viewingDoc) return;
+
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+
+      if (e.key === 'Tab' && modalRef.current) {
+        const focusables = Array.from(
+          modalRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        ).filter((el) => el.offsetParent !== null);
+
+        if (focusables.length === 0) return;
+
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+
+        if (e.shiftKey) {
+          if (document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      clearTimeout(timer);
+      document.body.style.overflow = originalOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, animal, viewingDoc, onClose]);
 
   // Guías de traslado adjuntas desde el módulo de Entradas
   const guiasDeEntradas = useMemo(() => {
@@ -104,26 +150,6 @@ export const AnimalDetailModal: React.FC<AnimalDetailModalProps> = ({
     }
     return list;
   }, [animal?.documentos, guiasDeEntradas]);
-
-  useEffect(() => {
-    if (!isOpen || !animal) return;
-
-    // Bloquear el scroll del fondo (body) mientras la ficha esté abierta
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-
-    return () => {
-      document.body.style.overflow = originalOverflow;
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isOpen, animal, onClose]);
 
   if (!isOpen || !animal) return null;
 
@@ -168,7 +194,8 @@ export const AnimalDetailModal: React.FC<AnimalDetailModalProps> = ({
   const handleDownloadDoc = (docName: string, url?: string, fileData?: string) => {
     const a = document.createElement('a');
     if (url) {
-      a.href = apiClient.getAuthenticatedUrl(url);
+      const downloadEndpoint = `${url}${url.includes('?') ? '&' : '?'}download=1&name=${encodeURIComponent(docName)}`;
+      a.href = apiClient.getAuthenticatedUrl(downloadEndpoint);
       a.target = '_blank';
     } else if (fileData) {
       a.href = fileData;
@@ -184,20 +211,26 @@ export const AnimalDetailModal: React.FC<AnimalDetailModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs overflow-hidden overscroll-none"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs overflow-hidden overscroll-contain"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="animal-detail-modal-title"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
         }
       }}
     >
-      <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden border border-gray-200">
+      <div
+        ref={modalRef}
+        className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden border border-gray-200"
+      >
         {/* Header Bar */}
         <div className="bg-[#0b5333] text-white px-5 py-4 flex items-center justify-between print:hidden">
           <div className="flex items-center gap-3">
             <HinojosLogo className="w-9 h-9" />
             <div>
-              <h2 className="text-base sm:text-lg font-bold">
+              <h2 id="animal-detail-modal-title" className="text-base sm:text-lg font-bold">
                 Ficha Oficial de Censo Ganadero · {animal.plazaNumero ? `Plaza ${animal.plazaNumero}` : 'Expediente Histórico'}
               </h2>
               <p className="text-xs text-emerald-200">
@@ -208,31 +241,36 @@ export const AnimalDetailModal: React.FC<AnimalDetailModalProps> = ({
 
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={handlePrint}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-800 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg transition"
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-800 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
               title="Imprimir Ficha Oficial"
             >
-              <Printer className="w-4 h-4" />
+              <Printer className="w-4 h-4" aria-hidden="true" />
               <span className="hidden sm:inline">Imprimir Ficha</span>
             </button>
 
             {!isReadOnly && (
               <button
+                type="button"
                 onClick={() => {
                   onClose();
                   onEdit(animal);
                 }}
-                className="px-3 py-1.5 bg-[#008744] hover:bg-[#00743a] text-white text-xs font-semibold rounded-lg transition"
+                className="px-3 py-1.5 bg-[#008744] hover:bg-[#00743a] text-white text-xs font-semibold rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
               >
                 Editar
               </button>
             )}
 
             <button
+              type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg text-emerald-200 hover:text-white hover:bg-emerald-800 transition"
+              aria-label="Cerrar ficha oficial"
+              className="p-1.5 rounded-lg text-emerald-200 hover:text-white hover:bg-emerald-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+              title="Cerrar"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -244,9 +282,9 @@ export const AnimalDetailModal: React.FC<AnimalDetailModalProps> = ({
             <div className="flex items-center gap-4">
               <HinojosLogo className="w-14 h-14" />
               <div>
-                <h1 className="text-xl font-black text-gray-900 tracking-tight">
+                <p className="text-xl font-black text-gray-900 tracking-tight">
                   AYUNTAMIENTO DE HINOJOS
-                </h1>
+                </p>
                 <p className="text-xs text-gray-500">
                   Censo Ganadero y Adjudicación de Plazas en la Marisma de Hinojos
                 </p>

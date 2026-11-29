@@ -196,27 +196,30 @@ export const StallionsView: React.FC<StallionsViewProps> = ({
           {/* Quick Search */}
           <div className="relative w-full md:w-72">
             <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-              <Search className="w-4 h-4" />
+              <Search className="w-4 h-4" aria-hidden="true" />
             </div>
             <input
               type="text"
+              aria-label="Buscar semental por nombre, ganadero, chip o crotal"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={
                 selectedType === 'BOVINO'
-                  ? 'Buscar por Toro, Ganadero, Crotal...'
+                  ? 'Buscar por Toro, Ganadero, Crotal…'
                   : selectedType === 'EQUINO'
-                  ? 'Buscar por Caballo, Ganadero, Chip...'
-                  : 'Buscar semental, ganadero, chip, crotal...'
+                  ? 'Buscar por Caballo, Ganadero, Chip…'
+                  : 'Buscar semental, ganadero, chip, crotal…'
               }
-              className="w-full pl-9 pr-8 py-2 border border-gray-300 rounded-lg text-xs sm:text-sm bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+              className="w-full pl-9 pr-8 py-2 border border-gray-300 rounded-lg text-xs sm:text-sm bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 transition-colors"
             />
             {search && (
               <button
+                type="button"
                 onClick={() => setSearch('')}
-                className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-gray-400 hover:text-gray-600"
+                aria-label="Limpiar búsqueda de sementales"
+                className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-gray-400 hover:text-gray-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             )}
           </div>
@@ -558,15 +561,21 @@ const StallionModal: React.FC<StallionModalProps> = ({
     if (!isStallionFormUnlocked) return;
 
     if (duplicateStallionInCurrentCampaign) {
-      alert(`El identificador ya está asignado al semental "${duplicateStallionInCurrentCampaign.nombre}" en esta campaña.`);
+      dialogService.showWarning(
+        `El identificador ya está asignado al semental "${duplicateStallionInCurrentCampaign.nombre}" en esta campaña.`,
+        'Semental Duplicado'
+      );
       return;
     }
     if (duplicateAnimalInCurrentCampaign) {
-      alert(`El identificador ya pertenece al animal "${duplicateAnimalInCurrentCampaign.nombreAnimal}" en esta campaña.`);
+      dialogService.showWarning(
+        `El identificador ya pertenece al animal "${duplicateAnimalInCurrentCampaign.nombreAnimal}" en esta campaña.`,
+        'Identificador en Uso'
+      );
       return;
     }
     if (!nombre.trim() || !propietario.trim() || !chip.trim()) {
-      alert('Identificación, nombre y propietario son obligatorios.');
+      dialogService.showWarning('Identificación, nombre y propietario son obligatorios.', 'Campos Obligatorios');
       return;
     }
 

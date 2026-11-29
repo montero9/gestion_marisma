@@ -54,6 +54,8 @@ interface SettingsViewProps {
   onDeleteUser: (userId: string) => void;
   onSelectUserToLogin: (user: User) => void;
   onOpenNewCampaignWizard?: (initialName?: string) => void;
+  activeSection?: SettingsSection;
+  onSelectSection?: (section: SettingsSection) => void;
 }
 
 export type SettingsSection = 'ESTADISTICAS' | 'CAMPANAS' | 'USUARIOS' | 'SMTP' | 'COPIA_SEGURIDAD' | 'AUDITORIA' | 'CAMPANAS_BACKUP';
@@ -77,37 +79,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onDeleteUser,
   onSelectUserToLogin,
   onOpenNewCampaignWizard,
+  activeSection: activeSectionProp,
+  onSelectSection: onSelectSectionProp,
 }) => {
-  const [activeSection, setActiveSection] = useState<SettingsSection>(() => {
-    try {
-      const saved = localStorage.getItem('marisma_settings_section') as SettingsSection | null;
-      if (saved && ['ESTADISTICAS', 'CAMPANAS', 'USUARIOS', 'SMTP', 'COPIA_SEGURIDAD', 'AUDITORIA', 'CAMPANAS_BACKUP'].includes(saved)) {
-        const target = saved === 'CAMPANAS_BACKUP' ? 'CAMPANAS' : saved;
-        if (currentUser.rol !== 'ADMINISTRADOR' && target !== 'ESTADISTICAS' && target !== 'CAMPANAS') {
-          return 'ESTADISTICAS';
-        }
-        return target;
-      }
-    } catch {}
-    return 'ESTADISTICAS';
-  });
+  const [internalSection, setInternalSection] = useState<SettingsSection>('ESTADISTICAS');
+  const activeSection = activeSectionProp ?? internalSection;
 
   // Si el usuario no es ADMINISTRADOR, no permitir secciones exclusivas de administración (USUARIOS, SMTP, COPIA_SEGURIDAD, AUDITORIA)
   useEffect(() => {
     const adminOnlySections: SettingsSection[] = ['USUARIOS', 'SMTP', 'COPIA_SEGURIDAD', 'AUDITORIA'];
     if (currentUser.rol !== 'ADMINISTRADOR' && adminOnlySections.includes(activeSection)) {
-      setActiveSection('ESTADISTICAS');
-      try {
-        localStorage.setItem('marisma_settings_section', 'ESTADISTICAS');
-      } catch {}
+      if (onSelectSectionProp) {
+        onSelectSectionProp('ESTADISTICAS');
+      } else {
+        setInternalSection('ESTADISTICAS');
+      }
     }
-  }, [currentUser.rol, activeSection]);
+  }, [currentUser.rol, activeSection, onSelectSectionProp]);
 
   const handleSelectSection = (sec: SettingsSection) => {
-    setActiveSection(sec);
-    try {
-      localStorage.setItem('marisma_settings_section', sec);
-    } catch {}
+    if (onSelectSectionProp) {
+      onSelectSectionProp(sec);
+    } else {
+      setInternalSection(sec);
+    }
   };
   const [newCampaignName, setNewCampaignName] = useState('');
   const [feedbackMsg, setFeedbackMsg] = useState('');
@@ -741,18 +736,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {activeSection === 'ESTADISTICAS' && (
         <div className="space-y-6">
           {/* Campaign Selector for Stats */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-xl border border-gray-200 shadow-xs">
-            <div className="flex items-center gap-2">
-              <TrendingUp className="w-5 h-5 text-emerald-700" />
-              <span className="text-sm font-bold text-gray-800">
-                Visualizando Estadísticas para la Campaña:
-              </span>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-gray-200 shadow-xs">
+            <div className="flex items-center gap-3.5">
+              <div className="p-3 bg-emerald-50 text-emerald-800 rounded-xl border border-emerald-200 shrink-0">
+                <BarChart3 className="w-6 h-6" />
+              </div>
+              <div>
+                <h2 className="text-base sm:text-lg font-bold text-gray-900">
+                  Estadísticas de la Marisma
+                </h2>
+              </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 self-start sm:self-auto">
               <select
                 value={statsCampaign}
                 onChange={(e) => setStatsCampaign(e.target.value)}
-                className="text-xs sm:text-sm font-bold bg-gray-50 border border-gray-300 rounded-lg px-3 py-1.5 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                className="text-xs sm:text-sm font-bold bg-gray-50 border border-gray-300 rounded-xl px-3.5 py-2 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
               >
                 {campaigns.map((c) => (
                   <option key={c} value={c}>
@@ -1187,12 +1186,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="space-y-6">
           <div className="max-w-3xl mx-auto">
             {/* Campaign Management */}
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-5 space-y-4">
-              <div className="flex items-center gap-2 border-b border-gray-100 pb-3">
-                <Calendar className="w-5 h-5 text-emerald-700" />
-                <h2 className="text-base font-bold text-gray-900">
-                  Campañas de Adjudicación Anual
-                </h2>
+            <div className="bg-white rounded-2xl shadow-xs border border-gray-200 p-5 space-y-4">
+              <div className="flex items-center gap-3.5 border-b border-gray-100 pb-3">
+                <div className="p-3 bg-emerald-50 text-emerald-800 rounded-xl border border-emerald-200 shrink-0">
+                  <Calendar className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2 className="text-base sm:text-lg font-bold text-gray-900">
+                    Campañas de Adjudicación Anual
+                  </h2>
+                </div>
               </div>
 
               {currentUser.rol === 'ADMINISTRADOR' && (

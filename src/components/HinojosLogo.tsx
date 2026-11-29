@@ -14,6 +14,8 @@ export const HinojosLogo: React.FC<HinojosLogoProps> = ({
       <img
         src="/escudo-hinojos.svg"
         alt={alt}
+        width={56}
+        height={56}
         className="w-full h-full object-contain filter drop-shadow select-none"
         referrerPolicy="no-referrer"
         loading="eager"

@@ -63,6 +63,67 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
   onAnimalsUpdated,
 }) => {
   const readOnly = readOnlyProp || currentUser.rol !== 'ADMINISTRADOR';
+  const modalRef = React.useRef<HTMLDivElement>(null);
+
+  // Focus trap y escape para accesibilidad en modal
+  useEffect(() => {
+    if (!isOpen) return;
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    // Poner el foco en el primer elemento interactivo del modal
+    const timer = setTimeout(() => {
+      if (modalRef.current) {
+        const focusableElements = modalRef.current.querySelectorAll<HTMLElement>(
+          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusableElements.length > 0) {
+          focusableElements[0].focus();
+        }
+      }
+    }, 50);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+
+      if (e.key === 'Tab' && modalRef.current) {
+        const focusables = Array.from(
+          modalRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        ).filter((el) => el.offsetParent !== null);
+
+        if (focusables.length === 0) return;
+
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+
+        if (e.shiftKey) {
+          if (document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      clearTimeout(timer);
+      document.body.style.overflow = originalOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, onClose]);
   // Solo equinos censados de la campaña correspondiente, desduplicados por microchip / plaza
   const equinos = useMemo(() => {
     const targetCamp = remesa?.campana || activeCampaign;
@@ -362,7 +423,30 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
   };
 
   // Eliminar persona (si es titular elimina también a sus acompañantes)
-  const handleRemovePersona = (personaId: string) => {
+  const handleRemovePersona = async (personaId: string) => {
+    const persona = (formData.personas || []).find((p) => p.id === personaId);
+    if (!persona) return;
+
+    const nombre = persona.nombreApellidos?.trim() || (persona.esTitular ? 'el titular' : 'el acompañante');
+    const totalAnimales = (persona.animales || []).length;
+    const acompCount = (formData.personas || []).filter((p) => p.titularId === personaId).length;
+
+    let warningMsg = `¿Está seguro de que desea eliminar a "${nombre}" de esta solicitud de entrada?`;
+    if (persona.esTitular && acompCount > 0) {
+      warningMsg += ` Al ser titular, también se eliminarán sus ${acompCount} acompañante(s) vinculado(s).`;
+    }
+    if (totalAnimales > 0) {
+      warningMsg += ` Se retirarán también los ${totalAnimales} animal(es) y sus guías asignadas.`;
+    }
+
+    const confirmed = await dialogService.confirm({
+      title: 'Eliminar Persona de la Solicitud',
+      message: warningMsg,
+      isDestructive: true,
+      confirmText: 'Eliminar',
+    });
+    if (!confirmed) return;
+
     setFormData({
       ...formData,
       personas: (formData.personas || []).filter((p) => p.id !== personaId && p.titularId !== personaId),
@@ -536,9 +620,20 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
   };
 
   // Eliminar equino de la persona
-  const handleRemoveAnimal = (personaId: string, animalEntryId: string) => {
+  const handleRemoveAnimal = async (personaId: string, animalEntryId: string) => {
     const persona = (formData.personas || []).find((p) => p.id === personaId);
     if (!persona) return;
+
+    const animal = (persona.animales || []).find((a) => a.id === animalEntryId);
+    if (animal?.guiaArchivoUrl || animal?.guiaDocumentoId) {
+      const confirmed = await dialogService.confirm({
+        title: 'Retirar Animal con Guía Adjunta',
+        message: `El animal (Plaza ${animal.plazaNumero || 'S/N'}) tiene una guía de traslado adjunta. ¿Está seguro de retirarlo de la solicitud?`,
+        isDestructive: true,
+        confirmText: 'Retirar Animal',
+      });
+      if (!confirmed) return;
+    }
 
     handleUpdatePersona(personaId, {
       animales: (persona.animales || []).filter((a) => a.id !== animalEntryId),
@@ -553,16 +648,14 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
   ) => {
     setUploadingAnimalId(animalEntry.id);
     try {
-      const upData = new FormData();
-      upData.append('file', file);
-      if (animalEntry.animalId) upData.append('animalId', animalEntry.animalId);
-      upData.append('remesaId', formData.id);
-      upData.append('personaEntradaId', personaId);
-      upData.append('faena', animalEntry.faena);
-      upData.append('plazaNumero', animalEntry.plazaNumero);
-      upData.append('chip', animalEntry.identificacionChip);
-
-      const res = await ApiService.uploadGuiaTraslado(upData);
+      const res = await ApiService.uploadGuiaTraslado(file, {
+        animalId: animalEntry.animalId ?? undefined,
+        remesaId: formData.id,
+        personaEntradaId: personaId,
+        faena: animalEntry.faena,
+        plazaNumero: animalEntry.plazaNumero,
+        chip: animalEntry.identificacionChip,
+      });
 
       // Actualizar el equino con la guía subida
       const persona = (formData.personas || []).find((p) => p.id === personaId);
@@ -580,6 +673,10 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
         });
         handleUpdatePersona(personaId, { animales: updatedAnimals });
         onAnimalsUpdated?.();
+        dialogService.showSuccess(
+          `La guía de traslado "${res.documentName || file.name}" se ha adjuntado correctamente a la solicitud.`,
+          'Guía de Traslado Adjuntada'
+        );
       }
     } catch (err: any) {
       dialogService.showError('Error al subir la guía de traslado: ' + err.message);
@@ -797,17 +894,25 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-5xl w-full border border-gray-100 overflow-hidden flex flex-col max-h-[95vh]">
+    <div
+      className="fixed inset-0 z-[60] overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overscroll-contain"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="entrada-editor-modal-title"
+    >
+      <div
+        ref={modalRef}
+        className="bg-white rounded-2xl shadow-2xl max-w-5xl w-full border border-gray-100 overflow-hidden flex flex-col max-h-[95vh]"
+      >
         {/* Cabecera */}
         <div className="bg-[#0b5333] text-white px-5 py-3.5 flex items-center justify-between select-none shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-emerald-800/90 rounded-lg">
-              <FileText className="w-5 h-5 text-emerald-200" />
+              <FileText className="w-5 h-5 text-emerald-200" aria-hidden="true" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-bold">
+                <h2 id="entrada-editor-modal-title" className="text-base sm:text-lg font-bold">
                   {readOnly
                     ? 'Consulta de Permisos de Entrada'
                     : remesa
@@ -839,7 +944,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab('DATOS')}
-                className={`px-3 py-1.5 rounded-md font-bold transition ${
+                className={`px-3 py-1.5 rounded-md font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
                   activeTab === 'DATOS' ? 'bg-white text-emerald-900 shadow-xs' : 'text-emerald-200 hover:text-white'
                 }`}
               >
@@ -848,7 +953,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab('PREVIEW')}
-                className={`px-3 py-1.5 rounded-md font-bold transition ${
+                className={`px-3 py-1.5 rounded-md font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
                   activeTab === 'PREVIEW' ? 'bg-white text-emerald-900 shadow-xs' : 'text-emerald-200 hover:text-white'
                 }`}
               >
@@ -860,20 +965,22 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3 py-1.5 bg-emerald-800 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs border border-emerald-600/70"
+                className="px-3 py-1.5 bg-emerald-800 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs border border-emerald-600/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
                 title="Volver a la consulta de ganadero"
               >
-                <ArrowLeft className="w-3.5 h-3.5" />
+                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Volver a la Consulta</span>
               </button>
             )}
 
             <button
+              type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg text-emerald-200 hover:text-white hover:bg-emerald-800/60 transition cursor-pointer"
+              aria-label="Cerrar ventana"
+              className="p-1.5 rounded-lg text-emerald-200 hover:text-white hover:bg-emerald-800/60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
               title="Cerrar"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -1479,7 +1586,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                     title="Añadir fila de acompañante no censado manualmente"
                                   >
                                     <Plus className="w-3.5 h-3.5" />
-                                    <span>+ Manual</span>
+                                    <span>Manual</span>
                                   </button>
                                 </div>
                               )}

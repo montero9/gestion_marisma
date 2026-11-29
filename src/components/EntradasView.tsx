@@ -146,6 +146,10 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
     try {
       await ApiService.deleteEntrada(remesa.id);
       setRemesas((prev) => prev.filter((r) => r.id !== remesa.id));
+      dialogService.showSuccess(
+        `La remesa "${remesa.tituloOficial}" ha sido eliminada correctamente del registro municipal.`,
+        'Remesa Eliminada'
+      );
     } catch (err: any) {
       dialogService.showError('Error eliminando la remesa: ' + err.message);
     }
@@ -292,7 +296,7 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
             <FileText className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">
               Permisos de Entrada a la Marisma
             </h1>
           </div>
@@ -363,13 +367,14 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
 
         {/* Buscador */}
         <div className="relative w-full sm:w-80">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" aria-hidden="true" />
           <input
             type="text"
+            aria-label="Buscar solicitudes de entrada por ganadero, matrícula o plaza"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Buscar por ganadero, matrícula, plaza..."
-            className="w-full text-xs pl-9 pr-3 py-2 bg-gray-50 border border-gray-300 rounded-lg focus:bg-white focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
+            placeholder="Buscar por ganadero, matrícula, plaza…"
+            className="w-full text-xs pl-9 pr-3 py-2 bg-gray-50 border border-gray-300 rounded-lg focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:border-emerald-600 transition-colors"
           />
         </div>
       </div>
@@ -421,13 +426,14 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
                 className="bg-white rounded-xl border border-gray-200 hover:border-emerald-300 hover:shadow-xs transition px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3 group"
               >
                 {/* Bloque Izquierdo: Icono, Título y Días */}
-                <div
+                <button
+                  type="button"
                   onClick={() => handleView(remesa)}
-                  className="flex items-center gap-3 cursor-pointer min-w-0 flex-1"
+                  className="flex items-center gap-3 cursor-pointer min-w-0 flex-1 text-left rounded-lg p-1 -m-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                   title="Haga clic para ver los detalles de esta solicitud"
                 >
                   <div className="p-2.5 bg-emerald-50 text-emerald-800 rounded-xl group-hover:bg-emerald-100 transition shrink-0">
-                    <Calendar className="w-5 h-5 text-emerald-700" />
+                    <Calendar className="w-5 h-5 text-emerald-700" aria-hidden="true" />
                   </div>
 
                   <div className="min-w-0">
@@ -437,8 +443,8 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
                       </h3>
                       {remesa.estado === 'ENVIANDO' ? (
                         <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full shrink-0 bg-blue-100 text-blue-800 border border-blue-300 flex items-center gap-1.5 animate-pulse shadow-xs">
-                          <Loader2 className="w-3 h-3 animate-spin text-blue-600" />
-                          ENVIANDO...
+                          <Loader2 className="w-3 h-3 animate-spin text-blue-600" aria-hidden="true" />
+                          ENVIANDO…
                         </span>
                       ) : remesa.estado === 'ENVIADO' ? (
                         <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full shrink-0 bg-emerald-100 text-emerald-800 border border-emerald-300">
@@ -454,32 +460,34 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
                       {remesa.diasTexto} · Campaña {remesa.campana}
                     </p>
                   </div>
-                </div>
+                </button>
 
                 {/* Bloque Central: Píldoras de resumen de personas y faenas */}
-                <div
+                <button
+                  type="button"
                   onClick={() => handleView(remesa)}
-                  className="flex flex-wrap items-center gap-1.5 text-[11px] cursor-pointer"
+                  className="flex flex-wrap items-center gap-1.5 text-[11px] cursor-pointer text-left rounded-lg p-1 -m-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                  aria-label={`Ver desglose de personas para remesa ${remesa.tituloOficial}`}
                 >
                   <span className="bg-gray-100 text-gray-800 font-bold px-2 py-1 rounded-md">
-                    👥 {personas.length} pers. {countAcompanantes > 0 ? `(${personas.length - countAcompanantes}+${countAcompanantes})` : ''}
+                    <span aria-hidden="true">👥 </span>{personas.length} pers. {countAcompanantes > 0 ? `(${personas.length - countAcompanantes}+${countAcompanantes})` : ''}
                   </span>
                   {countRepasar > 0 && (
                     <span className="bg-gray-100 text-gray-700 px-2 py-1 rounded-md">
-                      🔍 {countRepasar} repaso
+                      <span aria-hidden="true">🔍 </span>{countRepasar} repaso
                     </span>
                   )}
                   {countSoltar > 0 && (
                     <span className="bg-emerald-50 text-emerald-800 font-semibold px-2 py-1 rounded-md">
-                      🐎 {countSoltar} soltar
+                      <span aria-hidden="true">🐎 </span>{countSoltar} soltar
                     </span>
                   )}
                   {countRecoger > 0 && (
                     <span className="bg-amber-50 text-amber-900 font-semibold px-2 py-1 rounded-md">
-                      🐎 {countRecoger} recoger
+                      <span aria-hidden="true">🐎 </span>{countRecoger} recoger
                     </span>
                   )}
-                </div>
+                </button>
 
                 {/* Bloque Derecho: Botonera de Acciones compacta */}
                 <div className="flex items-center gap-1.5 shrink-0 self-end md:self-center">
@@ -497,10 +505,11 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
                     type="button"
                     onClick={() => handleDownloadOds(remesa)}
                     disabled={isProcessing}
-                    className="p-1.5 bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-200 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    aria-label={`Descargar archivo ODS de remesa ${remesa.tituloOficial}`}
+                    className="p-1.5 bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-200 rounded-lg text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
                     title="Descargar archivo oficial .ODS"
                   >
-                    <Download className="w-3.5 h-3.5 text-gray-600" />
+                    <Download className="w-3.5 h-3.5 text-gray-600" aria-hidden="true" />
                     <span className="hidden lg:inline text-[11px]">ODS</span>
                   </button>
 
@@ -560,28 +569,30 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
                         type="button"
                         onClick={() => handleEdit(remesa)}
                         disabled={remesa.estado === 'ENVIANDO'}
-                        className={`p-1.5 rounded-lg transition ${
+                        aria-label={`Editar remesa ${remesa.tituloOficial}`}
+                        className={`p-1.5 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                           remesa.estado === 'ENVIANDO'
                             ? 'text-gray-300 cursor-not-allowed'
                             : 'text-gray-500 hover:text-emerald-700 hover:bg-emerald-50 cursor-pointer'
                         }`}
-                        title={remesa.estado === 'ENVIANDO' ? 'Envío en curso...' : 'Editar remesa'}
+                        title={remesa.estado === 'ENVIANDO' ? 'Envío en curso…' : 'Editar remesa'}
                       >
-                        <Edit3 className="w-4 h-4" />
+                        <Edit3 className="w-4 h-4" aria-hidden="true" />
                       </button>
 
                       <button
                         type="button"
                         onClick={() => handleDelete(remesa)}
                         disabled={isProcessing || remesa.estado === 'ENVIANDO'}
-                        className={`p-1.5 rounded-lg transition ${
+                        aria-label={`Eliminar remesa ${remesa.tituloOficial} y sus documentos`}
+                        className={`p-1.5 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
                           remesa.estado === 'ENVIANDO'
                             ? 'text-gray-300 cursor-not-allowed'
                             : 'text-gray-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer'
                         }`}
-                        title={remesa.estado === 'ENVIANDO' ? 'Envío en curso...' : 'Eliminar remesa y sus documentos'}
+                        title={remesa.estado === 'ENVIANDO' ? 'Envío en curso…' : 'Eliminar remesa y sus documentos'}
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
                       </button>
                     </>
                   )}

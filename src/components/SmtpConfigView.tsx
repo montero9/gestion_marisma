@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { SmtpConfig } from '../types/marisma';
 import { ApiService } from '../services/apiService';
+import { dialogService } from '../services/dialogService';
 import {
   Mail,
   Server,
@@ -72,7 +73,7 @@ export const SmtpConfigView: React.FC = () => {
       setHasStoredPass(true);
       setTimeout(() => setSaveSuccess(false), 4000);
     } catch (err: any) {
-      alert('Error guardando la configuración: ' + (err.message || 'Error del servidor'));
+      dialogService.showError('Error guardando la configuración: ' + (err.message || 'Error del servidor'), 'Error de Configuración');
     } finally {
       setIsSaving(false);
     }
@@ -116,16 +117,13 @@ export const SmtpConfigView: React.FC = () => {
       {/* Cabecera explicativa */}
       <div className="bg-white p-5 rounded-2xl border border-gray-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
-          <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl">
-            <Mail className="w-6 h-6 text-emerald-800" />
+          <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 shrink-0">
+            <Mail className="w-6 h-6" />
           </div>
           <div>
-            <h2 className="text-base sm:text-lg font-black text-gray-900">
+            <h2 className="text-base sm:text-lg font-bold text-gray-900">
               Configuración de Envío de Permisos y Servidor SMTP
             </h2>
-            <p className="text-xs text-gray-500">
-              Ajustes de salida de correo oficial para la comunicación de remesas con el Espacio Natural
-            </p>
           </div>
         </div>
       </div>
@@ -207,27 +205,34 @@ export const SmtpConfigView: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">Usuario / Email de Conexión</label>
+                <label htmlFor="smtp-user" className="block text-xs font-bold text-gray-700 mb-1">Usuario / Email de Conexión</label>
                 <input
+                  id="smtp-user"
+                  name="smtpUser"
                   type="text"
+                  autoComplete="username"
+                  spellCheck={false}
                   value={config.user}
                   onChange={(e) => setConfig({ ...config, user: e.target.value })}
                   placeholder="usuario@dominio.es"
-                  className="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 font-mono"
+                  className="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:border-emerald-600 font-mono transition-colors"
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">
+                <label htmlFor="smtp-pass" className="block text-xs font-bold text-gray-700 mb-1">
                   Contraseña / Contraseña de Aplicación
                 </label>
                 <input
+                  id="smtp-pass"
+                  name="smtpPass"
                   type="password"
+                  autoComplete="current-password"
                   value={config.pass}
                   onChange={(e) => setConfig({ ...config, pass: e.target.value })}
                   placeholder={hasStoredPass ? '•••••••• (Contraseña guardada)' : 'Introduzca contraseña'}
-                  className="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 font-mono"
+                  className="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:border-emerald-600 font-mono transition-colors"
                 />
                 <p className="text-[10px] text-gray-500 mt-1">
                   {hasStoredPass
@@ -239,13 +244,15 @@ export const SmtpConfigView: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center pt-1">
               <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">Nombre Remitente Oficial</label>
+                <label htmlFor="smtp-from-name" className="block text-xs font-bold text-gray-700 mb-1">Nombre Remitente Oficial</label>
                 <input
+                  id="smtp-from-name"
+                  name="fromName"
                   type="text"
                   value={config.fromName}
                   onChange={(e) => setConfig({ ...config, fromName: e.target.value })}
                   placeholder="Ayuntamiento de Hinojos - Control Ganadero"
-                  className="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
+                  className="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:border-emerald-600 transition-colors"
                 />
               </div>
 
@@ -255,7 +262,7 @@ export const SmtpConfigView: React.FC = () => {
                     type="checkbox"
                     checked={config.secure}
                     onChange={(e) => setConfig({ ...config, secure: e.target.checked })}
-                    className="w-4 h-4 text-emerald-700 rounded border-gray-300 focus:ring-emerald-600 cursor-pointer"
+                    className="w-4 h-4 text-emerald-700 rounded border-gray-300 focus-visible:ring-2 focus-visible:ring-emerald-600 cursor-pointer"
                   />
                   <span className="text-xs font-medium text-gray-700">Usar SSL/TLS directo (marcar para puerto 465)</span>
                 </label>
@@ -267,7 +274,7 @@ export const SmtpConfigView: React.FC = () => {
           <div className="p-4 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                <ShieldCheck className="w-4 h-4 text-emerald-700" aria-hidden="true" />
                 Comprobación de conectividad y envío de prueba
               </span>
             </div>
@@ -275,25 +282,26 @@ export const SmtpConfigView: React.FC = () => {
             <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="email"
+                aria-label="Email para recibir correo de prueba"
                 value={testRecipient}
                 onChange={(e) => setTestRecipient(e.target.value)}
                 placeholder="Email para recibir correo de prueba (opcional)"
-                className="flex-1 text-xs px-3 py-2 bg-white border border-emerald-200 rounded-lg focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
+                className="flex-1 text-xs px-3 py-2 bg-white border border-emerald-200 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:border-emerald-600 transition-colors"
               />
               <button
                 type="button"
                 onClick={handleTestConnection}
                 disabled={isTesting || !config.host || !config.user}
-                className="px-4 py-2 bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs"
+                className="px-4 py-2 bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 {isTesting ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Verificando...</span>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    <span>Verificando…</span>
                   </>
                 ) : (
                   <>
-                    <Send className="w-3.5 h-3.5" />
+                    <Send className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Probar Conexión SMTP</span>
                   </>
                 )}

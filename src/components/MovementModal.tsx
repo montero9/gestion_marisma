@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Animal, Movement, User } from '../types/marisma';
 import { X, ArrowLeftRight, Check, Calendar, AlertTriangle } from 'lucide-react';
+import { dialogService } from '../services/dialogService';
 
 interface MovementModalProps {
   isOpen: boolean;
@@ -67,7 +68,7 @@ export const MovementModal: React.FC<MovementModalProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!targetAnimal) {
-      alert('Seleccione un animal');
+      dialogService.showWarning('Seleccione un animal para registrar el movimiento.', 'Selección Requerida');
       return;
     }
 

@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Animal, AnimalType, Owner, Rastra, AnimalDocument, Annotation, User, PresenceStatus } from '../types/marisma';
 import { apiClient } from '../services/apiClient';
+import { ApiService } from '../services/apiService';
+import { dialogService } from '../services/dialogService';
+import { formatDateDDMMYYYY } from '../utils/dateUtils';
 import { DocumentViewerModal, DocumentToView } from './DocumentViewerModal';
 import {
   CAPAS_PELAJES,
@@ -110,8 +113,12 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
   const [rastraObservaciones, setRastraObservaciones] = useState(initialAnimal?.rastra?.observaciones || '');
 
   // Documents State
+  const [draftAnimalId, setDraftAnimalId] = useState<string>(
+    initialAnimal?.id || `ani-${defaultTipo.toLowerCase()}-${Date.now()}`
+  );
   const [documentos, setDocumentos] = useState<AnimalDocument[]>(initialAnimal?.documentos || []);
   const [newDocTipo, setNewDocTipo] = useState<AnimalDocument['tipo']>('PASAPORTE_DIE');
+  const [isUploadingDoc, setIsUploadingDoc] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [viewingDoc, setViewingDoc] = useState<DocumentToView | null>(null);
 
@@ -128,7 +135,10 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
     if (isOpen) {
       setEditingNoteId(null);
       setEditingNoteText('');
+      setUploadError('');
+      setIsUploadingDoc(false);
       if (initialAnimal) {
+        setDraftAnimalId(initialAnimal.id);
         setPlazaNumero(initialAnimal.plazaNumero);
         setTipo(initialAnimal.tipo);
         setCampana(initialAnimal.campana);
@@ -158,6 +168,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
         setDocumentos(initialAnimal.documentos || []);
         setAnotaciones(initialAnimal.anotaciones || []);
       } else {
+        setDraftAnimalId(`ani-${defaultTipo.toLowerCase()}-${Date.now()}`);
         const prefix = defaultTipo === 'BOVINO' ? 'HIN' : 'HI';
         const nextCorrelative = getNextPlazaNumber(existingAnimals, defaultCampana, prefix);
         setPlazaNumero(nextCorrelative);
@@ -326,41 +337,71 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
     }
   };
 
-  // Add Document handler
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Add Document handler (subida directa a Cloudflare R2 vía Presigned URL)
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
-    if (file.size > 8 * 1024 * 1024) {
-      setUploadError('El archivo excede el límite de 8 MB permitido.');
+    const lowerName = file.name.toLowerCase();
+    const validType =
+      ['application/pdf', 'image/jpeg', 'image/png'].includes(file.type) ||
+      lowerName.endsWith('.pdf') ||
+      lowerName.endsWith('.jpg') ||
+      lowerName.endsWith('.jpeg') ||
+      lowerName.endsWith('.png');
+
+    if (!validType) {
+      setUploadError('Sólo se permiten archivos PDF, JPG o PNG.');
       return;
     }
-    setUploadError('');
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const newDoc: AnimalDocument = {
-        id: `doc-${Date.now()}`,
-        nombre: file.name,
-        tipo: newDocTipo,
-        fechaSubida: new Date().toLocaleDateString('es-ES'),
-        tamano: `${(file.size / (1024 * 1024)).toFixed(2)} MB`,
-        fileData: reader.result as string,
-      };
-      setDocumentos((prev) => [newDoc, ...prev]);
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+    if (file.size > 25 * 1024 * 1024) {
+      setUploadError('El archivo excede el límite de 25 MB permitido.');
+      return;
+    }
+
+    setUploadError('');
+    setIsUploadingDoc(true);
+    try {
+      const res = await ApiService.uploadAnimalDocument(
+        draftAnimalId,
+        file,
+        newDocTipo,
+        file.name,
+        false
+      );
+      setDocumentos((prev) => [res.document, ...prev]);
+      dialogService.showSuccess(
+        `El documento "${file.name}" se ha subido a la nube (R2) y adjuntado a la ficha del animal.`,
+        'Documento Adjuntado'
+      );
+    } catch (err: any) {
+      const msg = err?.message || 'No se pudo subir el documento a R2.';
+      setUploadError(msg);
+      dialogService.showError(msg, 'Error al subir documento');
+    } finally {
+      setIsUploadingDoc(false);
+    }
   };
 
-  const handleDeleteDocument = (docId: string) => {
+  const handleDeleteDocument = async (docId: string) => {
+    const doc = documentos.find((d) => d.id === docId);
+    const confirmed = await dialogService.confirm({
+      title: 'Eliminar Documento',
+      message: `¿Está seguro de que desea eliminar el documento "${doc?.nombre || 'adjunto'}"?`,
+      isDestructive: true,
+      confirmText: 'Eliminar',
+    });
+    if (!confirmed) return;
     setDocumentos((prev) => prev.filter((d) => d.id !== docId));
   };
 
   const handleDownloadDocument = (doc: AnimalDocument) => {
     if (doc.url) {
       const a = document.createElement('a');
-      a.href = apiClient.getAuthenticatedUrl(doc.url);
+      const downloadEndpoint = `${doc.url}${doc.url.includes('?') ? '&' : '?'}download=1&name=${encodeURIComponent(doc.nombre)}`;
+      a.href = apiClient.getAuthenticatedUrl(downloadEndpoint);
       a.target = '_blank';
       a.download = doc.nombre;
       a.click();
@@ -396,7 +437,14 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
     setNewNoteText('');
   };
 
-  const handleDeleteAnnotation = (noteId: string) => {
+  const handleDeleteAnnotation = async (noteId: string) => {
+    const confirmed = await dialogService.confirm({
+      title: 'Eliminar Anotación',
+      message: '¿Está seguro de que desea eliminar esta anotación del cuaderno de campo?',
+      isDestructive: true,
+      confirmText: 'Eliminar',
+    });
+    if (!confirmed) return;
     if (editingNoteId === noteId) {
       setEditingNoteId(null);
       setEditingNoteText('');
@@ -438,12 +486,18 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
 
     const cleanPlaza = plazaNumero.trim().toUpperCase();
     if (!cleanPlaza) {
-      alert(`Por favor introduzca el Nº de Plaza (ej. ${tipo === 'BOVINO' ? 'HIN001' : 'HI001'})`);
+      dialogService.showWarning(
+        `Por favor introduzca el Nº de Plaza (ej. ${tipo === 'BOVINO' ? 'HIN001' : 'HI001'})`,
+        'Campo Obligatorio'
+      );
       setActiveTab('DATOS');
       return;
     }
     if ((!cleanPlaza.startsWith('HI') && !cleanPlaza.startsWith('HIN') && !cleanPlaza.startsWith('BV')) || cleanPlaza.length < 3) {
-      alert('El campo plaza es obligatorio y debe contener el prefijo de la plaza (ej. HI001 o HIN001).');
+      dialogService.showWarning(
+        'El campo plaza es obligatorio y debe contener el prefijo de la plaza (ej. HI001 o HIN001).',
+        'Formato de Plaza Inválido'
+      );
       setActiveTab('DATOS');
       return;
     }
@@ -464,38 +518,43 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
             a.plazaNumero.trim().toUpperCase() === cleanPlaza
         );
     if (duplicate) {
-      alert(`El número de plaza "${cleanPlaza}" ya está asignado al animal "${duplicate.nombreAnimal}" (${duplicate.tipo}) en la campaña ${campana}. La numeración de plaza es un identificador único y no puede repetirse.`);
+      dialogService.showWarning(
+        `El número de plaza "${cleanPlaza}" ya está asignado al animal "${duplicate.nombreAnimal}" (${duplicate.tipo}) en la campaña ${campana}. La numeración de plaza es un identificador único y no puede repetirse.`,
+        'Plaza Ocupada'
+      );
       setActiveTab('DATOS');
       return;
     }
 
     const cleanId1 = identificacion1.trim();
     if (!cleanId1) {
-      alert(
+      dialogService.showWarning(
         tipo === 'BOVINO'
           ? 'Por favor introduzca el Crotal Oficial (Identificación 1) del vacuno. Es un campo obligatorio para el censo.'
-          : 'Por favor introduzca el Microchip (Identificación 1) del equino. Es un campo obligatorio para el censo municipal.'
+          : 'Por favor introduzca el Microchip (Identificación 1) del equino. Es un campo obligatorio para el censo municipal.',
+        'Identificación Obligatoria'
       );
       setActiveTab('DATOS');
       return;
     }
 
     if (!isEditing && duplicateAnimalInCurrentCampaign) {
-      alert(
-        `¡Atención! Ya existe un animal registrado con este identificador en la campaña ${campana} en la Plaza ${duplicateAnimalInCurrentCampaign.plazaNumero} a nombre de "${duplicateAnimalInCurrentCampaign.propietario}". No se permiten duplicados en la misma campaña.`
+      dialogService.showWarning(
+        `¡Atención! Ya existe un animal registrado con este identificador en la campaña ${campana} en la Plaza ${duplicateAnimalInCurrentCampaign.plazaNumero} a nombre de "${duplicateAnimalInCurrentCampaign.propietario}". No se permiten duplicados en la misma campaña.`,
+        'Identificador Duplicado'
       );
       setActiveTab('DATOS');
       return;
     }
 
     if (!propietario.trim()) {
-      alert('Por favor indique el propietario del animal');
+      dialogService.showWarning('Por favor indique el propietario del animal', 'Propietario Obligatorio');
       setActiveTab('DATOS');
       return;
     }
 
     if (tipo === 'EQUINO' && !nombreAnimal.trim()) {
-      alert('Por favor introduzca el nombre del equino');
+      dialogService.showWarning('Por favor introduzca el nombre del equino', 'Nombre Obligatorio');
       setActiveTab('DATOS');
       return;
     }
@@ -520,7 +579,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
     const resolvedNombre = tipo === 'BOVINO' ? '' : nombreAnimal.trim().toUpperCase();
 
     const savedAnimal: Animal = {
-      id: initialAnimal?.id || `ani-${tipo.toLowerCase()}-${Date.now()}`,
+      id: initialAnimal?.id || draftAnimalId,
       tipo,
       campana,
       plazaNumero: cleanPlaza,
@@ -644,7 +703,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
               {/* CAMPO 1 OBLIGATORIO: IDENTIFICACIÓN 1 (MICROCHIP / CROTAL OFICIAL) */}
               <div className="p-4 bg-slate-50 border-2 border-emerald-500/30 rounded-xl shadow-xs space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <label className="block text-xs font-bold text-gray-800">
+                  <label htmlFor="animal-identificacion1" className="block text-xs font-bold text-gray-800">
                     {tipo === 'BOVINO'
                       ? '1. Crotal Oficial (Identificación 1) *'
                       : '1. Microchip del Animal (Identificación 1) *'}
@@ -658,21 +717,24 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
 
                 <div className="relative">
                   <input
+                    id="animal-identificacion1"
+                    name="identificacion1"
                     type="text"
+                    spellCheck={false}
+                    autoComplete="off"
                     value={identificacion1}
                     onChange={(e) => setIdentificacion1(e.target.value)}
                     placeholder={tipo === 'BOVINO' ? 'ej. ES011234567890' : 'ej. 724019010080788'}
-                    className={`w-full text-sm px-3.5 py-2.5 border rounded-lg font-mono font-bold tracking-wider uppercase transition ${
+                    className={`w-full text-sm px-3.5 py-2.5 border rounded-lg font-mono font-bold tracking-wider uppercase transition-colors focus-visible:outline-none focus-visible:ring-2 ${
                       duplicateAnimalInCurrentCampaign
-                        ? 'border-rose-500 bg-rose-50 text-rose-900 focus:ring-rose-500'
+                        ? 'border-rose-500 bg-rose-50 text-rose-900 focus-visible:ring-rose-500'
                         : historicalAnimalMatch
-                        ? 'border-emerald-600 bg-emerald-50/50 text-emerald-950 focus:ring-emerald-600'
+                        ? 'border-emerald-600 bg-emerald-50/50 text-emerald-950 focus-visible:ring-emerald-600'
                         : isChipValid
-                        ? 'border-emerald-500 bg-white text-gray-900 focus:ring-emerald-500'
-                        : 'border-gray-300 bg-white text-gray-900 focus:ring-emerald-500'
+                        ? 'border-emerald-500 bg-white text-gray-900 focus-visible:ring-emerald-500'
+                        : 'border-gray-300 bg-white text-gray-900 focus-visible:ring-emerald-500'
                     }`}
                     required
-                    autoFocus={!isEditing}
                   />
                 </div>
 
@@ -1280,14 +1342,23 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                     <option value="OTRO">Otro documento</option>
                   </select>
 
-                  <label className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold cursor-pointer transition shadow-xs">
+                  <label
+                    className={`flex items-center gap-1.5 px-3 py-2 text-white rounded-lg text-xs font-bold transition shadow-xs ${
+                      isUploadingDoc
+                        ? 'bg-blue-400 cursor-not-allowed'
+                        : 'bg-blue-600 hover:bg-blue-700 cursor-pointer'
+                    }`}
+                  >
                     <Upload className="w-3.5 h-3.5" />
-                    <span>Seleccionar Archivo (PDF, JPG, PNG)</span>
+                    <span>
+                      {isUploadingDoc ? 'Subiendo archivo...' : 'Seleccionar Archivo (PDF, JPG, PNG)'}
+                    </span>
                     <input
                       type="file"
                       onChange={handleFileUpload}
+                      disabled={isUploadingDoc}
                       className="hidden"
-                      accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+                      accept=".pdf,.jpg,.jpeg,.png"
                     />
                   </label>
                 </div>
@@ -1328,7 +1399,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                               <span className="font-semibold text-emerald-800 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
                                 {doc.tipo.replace('_', ' ')}
                               </span>
-                              <span>· Subido: {doc.fechaSubida}</span>
+                              <span>· Subido: {formatDateDDMMYYYY(doc.fechaSubida)}</span>
                               <span>· {doc.tamano}</span>
                             </div>
                           </div>

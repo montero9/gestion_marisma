@@ -234,23 +234,23 @@ export const BackupView: React.FC<BackupViewProps> = ({ onReloadAllData, onNotif
   return (
     <div className="space-y-6">
       {/* Encabezado */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
+      <div className="bg-white p-5 rounded-2xl border border-gray-200 shadow-xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="p-3 bg-blue-50 text-blue-800 rounded-xl border border-blue-200">
+          <div className="flex items-center gap-3.5">
+            <div className="p-3 bg-emerald-50 text-emerald-800 rounded-xl border border-emerald-200 shrink-0">
               <Database className="w-6 h-6" />
             </div>
             <div>
-              <h1 className="text-lg font-bold text-gray-900">
-                Copia de Seguridad
-              </h1>
+              <h2 className="text-base sm:text-lg font-bold text-gray-900">
+                Copia de Seguridad del Sistema
+              </h2>
             </div>
           </div>
 
           <button
             onClick={fetchStats}
             disabled={isLoadingStats}
-            className="flex items-center gap-1.5 px-3 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold rounded-lg transition self-start md:self-auto disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3.5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold rounded-xl transition self-start md:self-auto disabled:opacity-50 cursor-pointer"
             title="Actualizar estado del almacenamiento"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isLoadingStats ? 'animate-spin' : ''}`} />
@@ -272,7 +272,9 @@ export const BackupView: React.FC<BackupViewProps> = ({ onReloadAllData, onNotif
             <div className="p-3 bg-gray-50 rounded-xl border border-gray-200">
               <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider block">Documentos Adjuntos</span>
               <div className="font-bold text-gray-900 text-sm mt-1">{stats.documentsCount ?? 0} archivos</div>
-              <span className="text-[10px] text-gray-500 mt-0.5 block">Supabase Storage</span>
+              <span className="text-[10px] text-gray-500 mt-0.5 block">
+                Cloudflare R2{stats.documentsTotalSize ? ` · ${formatBytes(stats.documentsTotalSize)}` : ''}
+              </span>
             </div>
 
             <div className="p-3 bg-gray-50 rounded-xl border border-gray-200">

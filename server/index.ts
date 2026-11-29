@@ -3,11 +3,13 @@ import cors from 'cors';
 import multer from 'multer';
 import dotenv from 'dotenv';
 import JSZip from 'jszip';
+import fs from 'node:fs';
 import path from 'node:path';
 import { OdsExportService } from './services/odsExportService.js';
 import { generateEntradaOds } from './services/odsEntradasService.js';
 import { sendEntradaEmail, testSmtpConnection, getSmtpConfig, encryptPassword } from './services/emailService.js';
 import { dataAdapter } from './dataAdapter.js';
+import { getR2EndpointOrigin, R2_BUCKET_NAME } from './r2Client.js';
 import {
   Animal,
   AnimalDocument,
@@ -66,9 +68,11 @@ app.use((req, res, next) => {
     ? "frame-ancestors 'self';"
     : "frame-ancestors 'self' http://localhost:* http://127.0.0.1:*;";
 
+  const r2Origin = getR2EndpointOrigin();
+  const r2Wildcard = 'https://*.r2.cloudflarestorage.com';
   res.setHeader(
     'Content-Security-Policy',
-    `default-src 'self'; ${scriptSrc}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; frame-src 'self' blob: data: http://localhost:* http://127.0.0.1:*; ${frameAncestors} connect-src 'self' http://localhost:* http://127.0.0.1:* https://*.supabase.co ws: wss:;`
+    `default-src 'self'; ${scriptSrc}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: ${r2Wildcard} ${r2Origin}; font-src 'self' data:; frame-src 'self' blob: data: http://localhost:* http://127.0.0.1:* ${r2Wildcard} ${r2Origin}; object-src 'self' blob: data: ${r2Wildcard} ${r2Origin}; ${frameAncestors} connect-src 'self' http://localhost:* http://127.0.0.1:* https://*.supabase.co ${r2Wildcard} ${r2Origin} ws: wss:;`
   );
 
   next();
@@ -175,13 +179,50 @@ async function auditLog(req: AuthenticatedRequest, accion: string, entidad: stri
   });
 }
 
-// Configuración de Multer para subida de documentos a memoria
+const ALLOWED_DOC_MIME_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png']);
+const MAX_DOC_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB (directo a R2 vía Presigned URL)
+const MAX_ZIP_SIZE_BYTES = 250 * 1024 * 1024; // 250 MB (directo a R2 vía Presigned URL)
+
+function inferMimeTypeFromFilename(filename: string): string {
+  const lower = filename.toLowerCase();
+  if (lower.endsWith('.pdf')) return 'application/pdf';
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.ods')) return 'application/vnd.oasis.opendocument.spreadsheet';
+  if (lower.endsWith('.zip')) return 'application/zip';
+  return 'application/octet-stream';
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes > 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function getTodayDDMMYYYY(): string {
+  const parts = new Intl.DateTimeFormat('es-ES', {
+    timeZone: 'Europe/Madrid',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).formatToParts(new Date());
+  const day = parts.find((p) => p.type === 'day')?.value || '01';
+  const month = parts.find((p) => p.type === 'month')?.value || '01';
+  const year = parts.find((p) => p.type === 'year')?.value || String(new Date().getFullYear());
+  return `${day}/${month}/${year}`;
+}
+
+function sanitizeStorageSegment(value: string): string {
+  return String(value || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9._-]/g, '_');
+}
+
+// Configuración de Multer para subida de documentos a memoria (fallback legacy < 4.5 MB)
 const uploadMemory = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB
   fileFilter: (_req, file, cb) => {
-    const allowed = new Set(['application/pdf', 'image/jpeg', 'image/png']);
-    if (!allowed.has(file.mimetype)) return cb(new Error('Sólo se permiten PDF, JPG y PNG'));
+    if (!ALLOWED_DOC_MIME_TYPES.has(file.mimetype)) return cb(new Error('Sólo se permiten PDF, JPG y PNG'));
     cb(null, true);
   },
 });
@@ -213,7 +254,27 @@ function hasValidSignature(buffer: Buffer, mimeType: string): boolean {
       buffer[7] === 0x0a
     );
   }
+  if (mimeType === 'application/zip') {
+    return (
+      buffer[0] === 0x50 &&
+      buffer[1] === 0x4b &&
+      (buffer[2] === 0x03 || buffer[2] === 0x05 || buffer[2] === 0x07)
+    );
+  }
   return false;
+}
+
+async function verifyUploadedR2Signature(key: string, mimeType: string): Promise<number> {
+  const meta = await dataAdapter.headDocument(key);
+  if (!meta) {
+    throw new Error('El archivo no se encontró en el almacenamiento R2 tras la subida.');
+  }
+  const headerBuf = await dataAdapter.downloadDocumentRange(key, 0, 7);
+  if (!headerBuf || !hasValidSignature(headerBuf, mimeType)) {
+    await dataAdapter.deleteDocument(key).catch(() => {});
+    throw new Error('El contenido del archivo no coincide con el formato permitido.');
+  }
+  return meta.contentLength;
 }
 
 // ==========================================
@@ -224,7 +285,7 @@ app.get('/api/health', (_req, res) => {
     status: 'ok',
     timestamp: new Date().toISOString(),
     server: 'Sistema Ganadero Marisma de Hinojos API',
-    database: 'Supabase PostgreSQL + Storage',
+    database: 'Supabase PostgreSQL + Cloudflare R2',
   });
 });
 
@@ -290,7 +351,22 @@ app.put('/api/animals/:id', async (req: AuthenticatedRequest, res) => {
     const a: Animal = req.body;
     a.id = req.params.id;
     if (a.tipo === 'BOVINO') a.nombreAnimal = '';
+
+    const existing = await dataAdapter.getAnimalById(a.id);
     const saved = await dataAdapter.saveAnimal(a);
+
+    if (existing && Array.isArray(existing.documentos)) {
+      const nextUrls = new Set((a.documentos || []).map((d) => d.url).filter(Boolean));
+      for (const oldDoc of existing.documentos) {
+        if (oldDoc?.url && oldDoc.url.startsWith('/uploads/documents/') && !nextUrls.has(oldDoc.url)) {
+          const filename = path.basename(oldDoc.url);
+          if (filename && !filename.startsWith('guia_')) {
+            await dataAdapter.deleteDocument(filename).catch(() => {});
+          }
+        }
+      }
+    }
+
     await auditLog(req, 'MODIFICACION', 'ANIMAL', saved.plazaNumero || saved.id, {
       tipo: saved.tipo,
       plaza: saved.plazaNumero,
@@ -393,6 +469,91 @@ app.post('/api/animals/swap', async (req: AuthenticatedRequest, res) => {
 });
 
 // Documentos y anotaciones de animales
+app.post('/api/animals/:id/documents/presign', async (req: AuthenticatedRequest, res) => {
+  try {
+    const animalId = sanitizeStorageSegment(req.params.id);
+    const { filename, contentType, size } = req.body || {};
+
+    if (!animalId) return res.status(400).json({ error: 'Identificador de animal inválido' });
+    if (!filename || typeof filename !== 'string') {
+      return res.status(400).json({ error: 'El nombre de archivo es obligatorio' });
+    }
+    if (!ALLOWED_DOC_MIME_TYPES.has(contentType)) {
+      return res.status(400).json({ error: 'Sólo se permiten PDF, JPG y PNG' });
+    }
+    if (typeof size === 'number' && size > MAX_DOC_SIZE_BYTES) {
+      return res.status(400).json({ error: 'El archivo excede el límite máximo permitido de 25 MB' });
+    }
+
+    const cleanName = sanitizeStorageSegment(path.basename(filename)) || 'documento';
+    const storageFilename = `${animalId}_${Date.now()}_${cleanName}`;
+    const uploadUrl = await dataAdapter.getPresignedUploadUrl(storageFilename, contentType, 300);
+
+    res.json({
+      uploadUrl,
+      storageFilename,
+      contentType,
+      expiresIn: 300,
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/animals/:id/documents/confirm', async (req: AuthenticatedRequest, res) => {
+  try {
+    const rawAnimalId = req.params.id;
+    const safeAnimalId = sanitizeStorageSegment(rawAnimalId);
+    const { storageFilename, originalName, contentType, size, tipo, nombre, attachToAnimal } = req.body || {};
+
+    if (!storageFilename || typeof storageFilename !== 'string') {
+      return res.status(400).json({ error: 'Falta storageFilename' });
+    }
+    const safeFilename = path.basename(storageFilename);
+    if (!safeFilename.startsWith(`${safeAnimalId}_`)) {
+      return res.status(400).json({ error: 'Nombre de archivo no válido para este animal' });
+    }
+    if (!ALLOWED_DOC_MIME_TYPES.has(contentType)) {
+      return res.status(400).json({ error: 'Tipo de archivo no permitido' });
+    }
+
+    const actualSize = await verifyUploadedR2Signature(safeFilename, contentType);
+    const finalSize = typeof size === 'number' && size > 0 ? size : actualSize;
+
+    const newDoc: AnimalDocument = {
+      id: `doc-${Date.now()}`,
+      nombre: (typeof nombre === 'string' && nombre.trim()) || originalName || safeFilename,
+      tipo: tipo || 'OTRO',
+      fechaSubida: getTodayDDMMYYYY(),
+      tamano: formatFileSize(finalSize),
+      url: `/uploads/documents/${safeFilename}`,
+    };
+
+    let savedAnimal: Animal | null = null;
+    if (attachToAnimal !== false) {
+      const animal = await dataAdapter.getAnimalById(rawAnimalId);
+      if (animal) {
+        animal.documentos = [...(animal.documentos || []), newDoc];
+        savedAnimal = await dataAdapter.saveAnimal(animal);
+        await auditLog(req, 'ALTA', 'DOCUMENTO', newDoc.id, {
+          animalId: rawAnimalId,
+          plaza: animal.plazaNumero,
+          documento: newDoc.nombre,
+          tipo: newDoc.tipo,
+        });
+      }
+    }
+
+    res.status(201).json({
+      success: true,
+      document: newDoc,
+      animal: savedAnimal,
+    });
+  } catch (error: any) {
+    res.status(error.message?.includes('formato') ? 400 : 500).json({ error: error.message });
+  }
+});
+
 app.post('/api/animals/:id/documents', uploadMemory.single('file'), async (req: AuthenticatedRequest, res) => {
   try {
     const animalId = req.params.id;
@@ -407,21 +568,17 @@ app.post('/api/animals/:id/documents', uploadMemory.single('file'), async (req: 
     const animal = await dataAdapter.getAnimalById(animalId);
     if (!animal) return res.status(404).json({ error: 'Animal no encontrado' });
 
-    const cleanName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const storageFilename = `${animalId}_${Date.now()}_${cleanName}`;
+    const cleanName = sanitizeStorageSegment(file.originalname);
+    const storageFilename = `${sanitizeStorageSegment(animalId)}_${Date.now()}_${cleanName}`;
 
     await dataAdapter.uploadDocument(storageFilename, file.buffer, file.mimetype);
-
-    const sizeStr = file.size > 1024 * 1024
-      ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
-      : `${Math.round(file.size / 1024)} KB`;
 
     const newDoc: AnimalDocument = {
       id: `doc-${Date.now()}`,
       nombre: nombre || file.originalname,
       tipo: tipo || 'OTRO',
-      fechaSubida: new Date().toISOString().slice(0, 10),
-      tamano: sizeStr,
+      fechaSubida: getTodayDDMMYYYY(),
+      tamano: formatFileSize(file.size),
       url: `/uploads/documents/${storageFilename}`,
     };
 
@@ -449,8 +606,10 @@ app.delete('/api/animals/:id/documents/:docId', async (req: AuthenticatedRequest
 
     const doc = (animal.documentos || []).find((d) => d.id === docId);
     if (doc?.url) {
-      const filename = doc.url.replace('/uploads/documents/', '');
-      await dataAdapter.deleteDocument(filename);
+      const filename = path.basename(doc.url);
+      if (filename && !filename.startsWith('guia_')) {
+        await dataAdapter.deleteDocument(filename);
+      }
     }
 
     animal.documentos = (animal.documentos || []).filter((d) => d.id !== docId);
@@ -458,6 +617,17 @@ app.delete('/api/animals/:id/documents/:docId', async (req: AuthenticatedRequest
 
     await auditLog(req, 'BAJA', 'DOCUMENTO', docId, { animalId, documento: doc?.nombre });
     res.json(saved);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.delete('/api/uploads/documents/:filename', requireAdmin, async (req: AuthenticatedRequest, res) => {
+  try {
+    const safeFilename = path.basename(req.params.filename);
+    if (!safeFilename) return res.status(400).json({ error: 'Nombre de archivo inválido' });
+    await dataAdapter.deleteDocument(safeFilename);
+    res.json({ success: true });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
@@ -490,30 +660,44 @@ app.post('/api/animals/:id/annotations', async (req: AuthenticatedRequest, res) 
   }
 });
 
-// Servicio seguro y autenticado de documentos desde Supabase Storage
+// Servicio seguro y autenticado de documentos desde Cloudflare R2 (vía Presigned GET URL)
 const handleDocumentDownload = async (req: AuthenticatedRequest, res: any) => {
   try {
     const { filename } = req.params;
     const safeFilename = path.basename(filename);
-    const { data, error } = await dataAdapter.downloadDocument(safeFilename);
-    if (error || !data) return res.status(404).send('Documento no encontrado');
+    const meta = await dataAdapter.headDocument(safeFilename);
 
-    const arrayBuffer = await data.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
+    if (meta) {
+      const wantsDownload = req.query.download === '1' || req.query.download === 'true';
+      const requestedName =
+        typeof req.query.name === 'string' && req.query.name.trim()
+          ? path.basename(req.query.name.trim())
+          : safeFilename;
+      const contentType = meta.contentType || inferMimeTypeFromFilename(safeFilename);
 
-    if (safeFilename.endsWith('.pdf')) {
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `inline; filename="${safeFilename}"`);
-    } else if (safeFilename.endsWith('.png')) {
-      res.setHeader('Content-Type', 'image/png');
-      res.setHeader('Content-Disposition', `inline; filename="${safeFilename}"`);
-    } else if (safeFilename.endsWith('.jpg') || safeFilename.endsWith('.jpeg')) {
-      res.setHeader('Content-Type', 'image/jpeg');
-      res.setHeader('Content-Disposition', `inline; filename="${safeFilename}"`);
+      const presignedUrl = await dataAdapter.getPresignedDownloadUrl(safeFilename, {
+        expiresIn: 600,
+        contentType,
+        downloadFilename: wantsDownload ? requestedName : undefined,
+      });
+
+      if (req.query.mode === 'url') {
+        return res.json({ url: presignedUrl, contentType, size: meta.contentLength });
+      }
+      return res.redirect(302, presignedUrl);
     }
 
-    res.send(buffer);
+    // Fallback a almacenamiento local si existiera un archivo previo en disco
+    const localPath = path.resolve(process.cwd(), 'uploads', 'documents', safeFilename);
+    if (fs.existsSync(localPath)) {
+      res.setHeader('Content-Type', inferMimeTypeFromFilename(safeFilename));
+      res.setHeader('Content-Disposition', `inline; filename="${safeFilename}"`);
+      return res.sendFile(localPath);
+    }
+
+    return res.status(404).send('Documento no encontrado');
   } catch (err: any) {
+    console.error('Error recuperando documento de R2:', err);
     res.status(500).send('Error recuperando documento');
   }
 };
@@ -1065,9 +1249,24 @@ app.get('/api/audit-logs', requireAdmin, async (req: AuthenticatedRequest, res) 
 // ==========================================
 // 11. COPIAS DE SEGURIDAD (ADMIN)
 // ==========================================
-app.get('/api/admin/backup/stats', requireAdmin, async (_req, res) => {
+async function cleanupExpiredBackupObjects() {
   try {
-    const [animals, owners, movements, campaigns, stallions, users, audit] = await Promise.all([
+    const tempBackups = await dataAdapter.listDocuments('_backups/');
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    const expiredKeys = tempBackups
+      .filter((item) => item.lastModified && item.lastModified.getTime() < cutoff)
+      .map((item) => item.key);
+    if (expiredKeys.length > 0) {
+      await dataAdapter.deleteDocuments(expiredKeys);
+    }
+  } catch (err: any) {
+    console.warn('[Backup] Error limpiando temporales en R2:', err.message);
+  }
+}
+
+async function buildFullBackupZipBuffer(): Promise<{ buffer: Buffer; docsIncluded: number }> {
+  const [animals, owners, movements, campaigns, stallions, users, audit, settings, r2Objects] =
+    await Promise.all([
       dataAdapter.getAnimals(),
       dataAdapter.getOwners(),
       dataAdapter.getMovements(),
@@ -1075,9 +1274,101 @@ app.get('/api/admin/backup/stats', requireAdmin, async (_req, res) => {
       dataAdapter.getStallions(),
       dataAdapter.getUsers(),
       dataAdapter.getAuditLogs(),
+      dataAdapter.getSettings(),
+      dataAdapter.listDocuments().catch(() => []),
     ]);
 
-    const totalDocuments = animals.reduce(
+  const safeSettings = { ...settings };
+  delete safeSettings['entradas_smtp_pass'];
+
+  const backupData = {
+    exportDate: new Date().toISOString(),
+    version: '1.1',
+    database: 'Supabase Postgres + Cloudflare R2 Backup',
+    data: {
+      animals,
+      owners,
+      movements,
+      campaigns,
+      stallions,
+      users,
+      audit,
+      settings: safeSettings,
+    },
+  };
+
+  const zip = new JSZip();
+  zip.file('database_export.json', JSON.stringify(backupData, null, 2));
+
+  let docsIncluded = 0;
+  for (const obj of r2Objects) {
+    if (!obj.key || obj.key.startsWith('_backups/')) continue;
+    const { data } = await dataAdapter.downloadDocument(obj.key);
+    if (data) {
+      zip.file(`documents/${path.basename(obj.key)}`, data);
+      docsIncluded++;
+    }
+  }
+
+  const buffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+  return { buffer, docsIncluded };
+}
+
+async function processBackupZipBuffer(buffer: Buffer, req: AuthenticatedRequest) {
+  const zip = await JSZip.loadAsync(buffer);
+  const exportFile = zip.file('database_export.json');
+  if (!exportFile) {
+    throw new Error('El archivo ZIP no contiene una copia de seguridad válida (database_export.json)');
+  }
+
+  const jsonContent = await exportFile.async('string');
+  const parsed = JSON.parse(jsonContent);
+
+  const { restoredCounts } = await dataAdapter.restoreFromBackupData(parsed.data);
+
+  // Restaurar documentos si existen dentro de documents/
+  let restoredDocs = 0;
+  for (const [relativePath, zipEntry] of Object.entries(zip.files)) {
+    if (relativePath.startsWith('documents/') && !zipEntry.dir) {
+      const docName = path.basename(relativePath);
+      if (docName) {
+        const docBuffer = await zipEntry.async('nodebuffer');
+        const mimeType = inferMimeTypeFromFilename(docName);
+        if (!ALLOWED_DOC_MIME_TYPES.has(mimeType) || !hasValidSignature(docBuffer, mimeType)) {
+          console.warn(`[SEGURIDAD] Archivo ${docName} en backup ZIP omitido por firma binaria no válida.`);
+          continue;
+        }
+        await dataAdapter.uploadDocument(docName, docBuffer, mimeType);
+        restoredDocs++;
+      }
+    }
+  }
+
+  await auditLog(req, 'RESTAURACION_BACKUP', 'SISTEMA', 'RESTORE_ZIP', {
+    fechaCopia: parsed.exportDate,
+    restaurados: restoredCounts,
+    documentosRestaurados: restoredDocs,
+  });
+
+  return { restoredCounts, restoredDocs };
+}
+
+app.get('/api/admin/backup/stats', requireAdmin, async (_req, res) => {
+  try {
+    const [animals, owners, movements, campaigns, stallions, users, audit, r2Objects] = await Promise.all([
+      dataAdapter.getAnimals(),
+      dataAdapter.getOwners(),
+      dataAdapter.getMovements(),
+      dataAdapter.getCampaigns(),
+      dataAdapter.getStallions(),
+      dataAdapter.getUsers(),
+      dataAdapter.getAuditLogs(),
+      dataAdapter.listDocuments().catch(() => []),
+    ]);
+
+    const realObjects = r2Objects.filter((o) => !o.key.startsWith('_backups/'));
+    const r2TotalBytes = realObjects.reduce((acc, o) => acc + (o.size || 0), 0);
+    const dbDocumentsCount = animals.reduce(
       (acc, a) => acc + (Array.isArray(a.documentos) ? a.documentos.length : 0),
       0
     );
@@ -1087,7 +1378,7 @@ app.get('/api/admin/backup/stats', requireAdmin, async (_req, res) => {
       databaseSizeBytes: 0,
       databaseSizeFormatted: 'Supabase Cloud (PostgreSQL)',
       databaseProvider: 'Supabase Cloud (PostgreSQL)',
-      storageProvider: 'Supabase Storage Bucket',
+      storageProvider: `Cloudflare R2 (${R2_BUCKET_NAME})`,
       totalAnimals: animals.length,
       animalsCount: animals.length,
       totalOwners: owners.length,
@@ -1102,11 +1393,42 @@ app.get('/api/admin/backup/stats', requireAdmin, async (_req, res) => {
       usersCount: users.length,
       totalAuditLogs: audit.length,
       auditLogsCount: audit.length,
-      documentsCount: totalDocuments,
-      documentsTotalSize: 0,
-      documentsSizeBytes: 0,
-      documentsSizeFormatted: 'Supabase Storage Bucket',
+      documentsCount: realObjects.length || dbDocumentsCount,
+      documentsTotalSize: r2TotalBytes,
+      documentsSizeBytes: r2TotalBytes,
+      documentsSizeFormatted: formatFileSize(r2TotalBytes),
       lastModified: new Date().toISOString(),
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/admin/backup/export-url', requireAdmin, async (req: AuthenticatedRequest, res) => {
+  try {
+    await cleanupExpiredBackupObjects();
+    const { buffer, docsIncluded } = await buildFullBackupZipBuffer();
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const filename = `marisma_backup_${dateStr}.zip`;
+    const tempKey = `_backups/${Date.now()}_${filename}`;
+
+    await dataAdapter.uploadDocument(tempKey, buffer, 'application/zip');
+    const downloadUrl = await dataAdapter.getPresignedDownloadUrl(tempKey, {
+      expiresIn: 900,
+      downloadFilename: filename,
+      contentType: 'application/zip',
+    });
+
+    await auditLog(req, 'DESCARGA_COPIA_SEGURIDAD', 'SISTEMA', 'BACKUP_ZIP', {
+      docsIncluded,
+      sizeBytes: buffer.length,
+    });
+
+    res.json({
+      downloadUrl,
+      filename,
+      sizeBytes: buffer.length,
+      docsIncluded,
     });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -1115,54 +1437,89 @@ app.get('/api/admin/backup/stats', requireAdmin, async (_req, res) => {
 
 app.get('/api/admin/backup/export', requireAdmin, async (req: AuthenticatedRequest, res) => {
   try {
-    const [animals, owners, movements, campaigns, stallions, users, audit, settings] = await Promise.all([
-      dataAdapter.getAnimals(),
-      dataAdapter.getOwners(),
-      dataAdapter.getMovements(),
-      dataAdapter.getCampaigns(),
-      dataAdapter.getStallions(),
-      dataAdapter.getUsers(),
-      dataAdapter.getAuditLogs(),
-      dataAdapter.getSettings(),
-    ]);
-
-    const safeSettings = { ...settings };
-    delete safeSettings['entradas_smtp_pass'];
-
-    const backupData = {
-      exportDate: new Date().toISOString(),
-      version: '1.0',
-      database: 'Supabase Postgres Backup',
-      data: {
-        animals,
-        owners,
-        movements,
-        campaigns,
-        stallions,
-        users,
-        audit,
-        settings: safeSettings,
-      },
-    };
-
-    const zip = new JSZip();
-    zip.file('database_export.json', JSON.stringify(backupData, null, 2));
-    const content = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
-
+    const { buffer, docsIncluded } = await buildFullBackupZipBuffer();
     const filename = `marisma_backup_${new Date().toISOString().slice(0, 10)}.zip`;
+
+    await auditLog(req, 'DESCARGA_COPIA_SEGURIDAD', 'SISTEMA', 'BACKUP_ZIP', {
+      docsIncluded,
+      sizeBytes: buffer.length,
+    });
+
+    // Si supera 4 MB (límite de respuesta en Vercel Serverless), servir vía Presigned URL de R2
+    if (buffer.length > 4 * 1024 * 1024) {
+      const tempKey = `_backups/${Date.now()}_${filename}`;
+      await dataAdapter.uploadDocument(tempKey, buffer, 'application/zip');
+      const downloadUrl = await dataAdapter.getPresignedDownloadUrl(tempKey, {
+        expiresIn: 900,
+        downloadFilename: filename,
+        contentType: 'application/zip',
+      });
+      return res.redirect(302, downloadUrl);
+    }
+
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-
-    await auditLog(req, 'DESCARGA_COPIA_SEGURIDAD', 'SISTEMA', 'BACKUP_ZIP', {});
-    res.send(content);
+    res.send(buffer);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
 });
 
-app.get('/api/admin/backup/download', requireAdmin, async (req: AuthenticatedRequest, res) => {
-  // Redirige al export estándar
+app.get('/api/admin/backup/download', requireAdmin, async (_req: AuthenticatedRequest, res) => {
   res.redirect('/api/admin/backup/export');
+});
+
+app.post('/api/admin/backup/restore-zip/presign', requireAdmin, async (req: AuthenticatedRequest, res) => {
+  try {
+    const { filename, size } = req.body || {};
+    if (!filename || typeof filename !== 'string' || !filename.toLowerCase().endsWith('.zip')) {
+      return res.status(400).json({ error: 'Sólo se permiten archivos de copia de seguridad en formato .ZIP' });
+    }
+    if (typeof size === 'number' && size > MAX_ZIP_SIZE_BYTES) {
+      return res.status(400).json({ error: 'El archivo ZIP excede el límite máximo de 250 MB' });
+    }
+
+    const cleanName = sanitizeStorageSegment(path.basename(filename)) || 'backup.zip';
+    const storageFilename = `_backups/restore_${Date.now()}_${cleanName}`;
+    const uploadUrl = await dataAdapter.getPresignedUploadUrl(storageFilename, 'application/zip', 600);
+
+    res.json({
+      uploadUrl,
+      storageFilename,
+      contentType: 'application/zip',
+      expiresIn: 600,
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/admin/backup/restore-zip/process', requireAdmin, async (req: AuthenticatedRequest, res) => {
+  const { storageFilename } = req.body || {};
+  if (!storageFilename || typeof storageFilename !== 'string' || !storageFilename.startsWith('_backups/')) {
+    return res.status(400).json({ error: 'Clave de respaldo temporal inválida' });
+  }
+
+  try {
+    await verifyUploadedR2Signature(storageFilename, 'application/zip');
+    const { data: zipBuffer, error } = await dataAdapter.downloadDocument(storageFilename);
+    if (error || !zipBuffer) {
+      return res.status(404).json({ error: 'No se encontró el archivo ZIP en Cloudflare R2' });
+    }
+
+    const { restoredDocs } = await processBackupZipBuffer(zipBuffer, req);
+
+    res.json({
+      success: true,
+      message: 'Copia de seguridad restaurada correctamente',
+      documentosRestaurados: restoredDocs,
+    });
+  } catch (error: any) {
+    console.error('Error restaurando backup ZIP desde R2:', error);
+    res.status(500).json({ error: 'Error al restaurar la copia de seguridad: ' + error.message });
+  } finally {
+    await dataAdapter.deleteDocument(storageFilename).catch(() => {});
+  }
 });
 
 app.post('/api/admin/backup/restore-zip', requireAdmin, uploadZip.single('file'), async (req: AuthenticatedRequest, res) => {
@@ -1172,44 +1529,7 @@ app.post('/api/admin/backup/restore-zip', requireAdmin, uploadZip.single('file')
       return res.status(400).json({ error: 'No se ha subido ningún archivo ZIP de copia de seguridad' });
     }
 
-    const zip = await JSZip.loadAsync(file.buffer);
-    const exportFile = zip.file('database_export.json');
-    if (!exportFile) {
-      return res.status(400).json({ error: 'El archivo ZIP no contiene una copia de seguridad válida (database_export.json)' });
-    }
-
-    const jsonContent = await exportFile.async('string');
-    const parsed = JSON.parse(jsonContent);
-
-    const { restoredCounts } = await dataAdapter.restoreFromBackupData(parsed.data);
-
-    // Restaurar documentos si existen dentro de documents/
-    let restoredDocs = 0;
-    for (const [relativePath, zipEntry] of Object.entries(zip.files)) {
-      if (relativePath.startsWith('documents/') && !zipEntry.dir) {
-        const docName = path.basename(relativePath);
-        if (docName) {
-          const docBuffer = await zipEntry.async('nodebuffer');
-          const mimeType = docName.endsWith('.pdf')
-            ? 'application/pdf'
-            : docName.endsWith('.png')
-            ? 'image/png'
-            : 'image/jpeg';
-          if (!hasValidSignature(docBuffer, mimeType)) {
-            console.warn(`[SEGURIDAD] Archivo ${docName} en backup ZIP omitido por firma binaria no válida.`);
-            continue;
-          }
-          await dataAdapter.uploadDocument(docName, docBuffer, mimeType);
-          restoredDocs++;
-        }
-      }
-    }
-
-    await auditLog(req, 'RESTAURACION_BACKUP', 'SISTEMA', 'RESTORE_ZIP', {
-      fechaCopia: parsed.exportDate,
-      restaurados: restoredCounts,
-      documentosRestaurados: restoredDocs,
-    });
+    const { restoredDocs } = await processBackupZipBuffer(file.buffer, req);
 
     res.json({
       success: true,
@@ -1474,77 +1794,160 @@ app.post('/api/entradas/:id/enviar-email', async (req: AuthenticatedRequest, res
   }
 });
 
-// Subir Guía de Traslado para un animal en una entrada
+async function registerUploadedGuia(
+  req: AuthenticatedRequest,
+  params: {
+    storageFilename: string;
+    originalName: string;
+    fileSize: number;
+    animalId?: string;
+    plazaNumero?: string;
+    chip?: string;
+  }
+) {
+  const { storageFilename, originalName, fileSize, animalId, plazaNumero, chip } = params;
+  const sizeStr = formatFileSize(fileSize);
+  const docUrl = `/uploads/documents/${storageFilename}`;
+  const docId = `guia-${Date.now()}`;
+
+  // Si el animal existe en el censo, agregar la guía a su expediente en Documentación Adjunta
+  // SIN modificar fecha_ultima_revision ni estado_presencia
+  const animalsToUpdate: Animal[] = [];
+  if (animalId) {
+    const a = await dataAdapter.getAnimalById(animalId);
+    if (a) animalsToUpdate.push(a);
+  }
+  if (chip || plazaNumero) {
+    const allAnimals = await dataAdapter.getAnimals();
+    const matches = allAnimals.filter(
+      (a) =>
+        (chip && a.identificacion1 && a.identificacion1.trim() === String(chip).trim()) ||
+        (plazaNumero && a.plazaNumero && a.plazaNumero.trim().toUpperCase() === String(plazaNumero).trim().toUpperCase())
+    );
+    for (const m of matches) {
+      if (!animalsToUpdate.some((x) => x.id === m.id)) {
+        animalsToUpdate.push(m);
+      }
+    }
+  }
+
+  for (const animal of animalsToUpdate) {
+    const newDoc: AnimalDocument = {
+      id: docId,
+      nombre: `Guía Traslado ${animal.plazaNumero ? `(${animal.plazaNumero})` : ''} - ${originalName}`,
+      tipo: 'GUIA_SANITARIA',
+      fechaSubida: getTodayDDMMYYYY(),
+      tamano: sizeStr,
+      url: docUrl,
+    };
+    animal.documentos = [...(animal.documentos || []), newDoc];
+    await dataAdapter.saveAnimal(animal);
+
+    await auditLog(req, 'ALTA', 'DOCUMENTO', newDoc.id, {
+      animalId: animal.id,
+      plaza: animal.plazaNumero,
+      documento: newDoc.nombre,
+      origen: 'MODULO_ENTRADAS',
+    });
+  }
+
+  return {
+    success: true,
+    documentId: docId,
+    documentName: originalName,
+    documentUrl: docUrl,
+    size: sizeStr,
+  };
+}
+
+// Presign & Confirm para Guía de Traslado (subida directa navegador -> R2 sin límite de 4.5 MB)
+app.post('/api/entradas/upload-guia/presign', async (req: AuthenticatedRequest, res) => {
+  try {
+    const { filename, contentType, size, animalId } = req.body || {};
+    if (!filename || typeof filename !== 'string') {
+      return res.status(400).json({ error: 'El nombre de archivo es obligatorio' });
+    }
+    if (!ALLOWED_DOC_MIME_TYPES.has(contentType)) {
+      return res.status(400).json({ error: 'El archivo debe ser un PDF, JPG o PNG válido' });
+    }
+    if (typeof size === 'number' && size > MAX_DOC_SIZE_BYTES) {
+      return res.status(400).json({ error: 'El archivo excede el límite máximo permitido de 25 MB' });
+    }
+
+    const cleanName = sanitizeStorageSegment(path.basename(filename)) || 'guia';
+    const cleanAnimal = sanitizeStorageSegment(animalId || 'externo') || 'externo';
+    const storageFilename = `guia_${cleanAnimal}_${Date.now()}_${cleanName}`;
+    const uploadUrl = await dataAdapter.getPresignedUploadUrl(storageFilename, contentType, 300);
+
+    res.json({
+      uploadUrl,
+      storageFilename,
+      contentType,
+      expiresIn: 300,
+    });
+  } catch (error: any) {
+    console.error('Error generando URL prefirmada de guía:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/entradas/upload-guia/confirm', async (req: AuthenticatedRequest, res) => {
+  try {
+    const { storageFilename, originalName, contentType, size, animalId, plazaNumero, chip } = req.body || {};
+    if (!storageFilename || typeof storageFilename !== 'string') {
+      return res.status(400).json({ error: 'Falta storageFilename' });
+    }
+    const safeFilename = path.basename(storageFilename);
+    if (!safeFilename.startsWith('guia_')) {
+      return res.status(400).json({ error: 'Clave de guía no válida' });
+    }
+    if (!ALLOWED_DOC_MIME_TYPES.has(contentType)) {
+      return res.status(400).json({ error: 'El archivo debe ser un PDF, JPG o PNG válido' });
+    }
+
+    const actualSize = await verifyUploadedR2Signature(safeFilename, contentType);
+    const result = await registerUploadedGuia(req, {
+      storageFilename: safeFilename,
+      originalName: originalName || safeFilename,
+      fileSize: typeof size === 'number' && size > 0 ? size : actualSize,
+      animalId,
+      plazaNumero,
+      chip,
+    });
+
+    res.status(201).json(result);
+  } catch (error: any) {
+    console.error('Error confirmando guía de traslado:', error);
+    res.status(error.message?.includes('formato') ? 400 : 500).json({ error: error.message });
+  }
+});
+
+// Subir Guía de Traslado para un animal en una entrada (fallback legacy < 4.5 MB)
 app.post('/api/entradas/upload-guia', uploadMemory.single('file'), async (req: AuthenticatedRequest, res) => {
   try {
     const file = req.file;
-    const { animalId, remesaId, personaEntradaId, faena, plazaNumero, chip } = req.body;
+    const { animalId, plazaNumero, chip } = req.body;
 
     if (!file) return res.status(400).json({ error: 'No se ha subido ningún archivo' });
     if (!hasValidSignature(file.buffer, file.mimetype)) {
       return res.status(400).json({ error: 'El archivo debe ser un PDF, JPG o PNG válido' });
     }
 
-    const cleanName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const storageFilename = `guia_${animalId || 'externo'}_${Date.now()}_${cleanName}`;
+    const cleanName = sanitizeStorageSegment(file.originalname);
+    const storageFilename = `guia_${sanitizeStorageSegment(animalId || 'externo')}_${Date.now()}_${cleanName}`;
 
     await dataAdapter.uploadDocument(storageFilename, file.buffer, file.mimetype);
 
-    const sizeStr = file.size > 1024 * 1024
-      ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
-      : `${Math.round(file.size / 1024)} KB`;
-
-    const docUrl = `/uploads/documents/${storageFilename}`;
-    const docId = `guia-${Date.now()}`;
-
-    // Si el animal existe en el censo, agregar la guía a su expediente en Documentación Adjunta
-    // SIN modificar fecha_ultima_revision ni estado_presencia
-    const animalsToUpdate: Animal[] = [];
-    if (animalId) {
-      const a = await dataAdapter.getAnimalById(animalId);
-      if (a) animalsToUpdate.push(a);
-    }
-    if (chip || plazaNumero) {
-      const allAnimals = await dataAdapter.getAnimals();
-      const matches = allAnimals.filter(
-        (a) =>
-          (chip && a.identificacion1 && a.identificacion1.trim() === String(chip).trim()) ||
-          (plazaNumero && a.plazaNumero && a.plazaNumero.trim().toUpperCase() === String(plazaNumero).trim().toUpperCase())
-      );
-      for (const m of matches) {
-        if (!animalsToUpdate.some((x) => x.id === m.id)) {
-          animalsToUpdate.push(m);
-        }
-      }
-    }
-
-    for (const animal of animalsToUpdate) {
-      const newDoc: AnimalDocument = {
-        id: docId,
-        nombre: `Guía Traslado ${animal.plazaNumero ? `(${animal.plazaNumero})` : ''} - ${file.originalname}`,
-        tipo: 'GUIA_SANITARIA',
-        fechaSubida: new Date().toISOString().slice(0, 10),
-        tamano: sizeStr,
-        url: docUrl,
-      };
-      animal.documentos = [...(animal.documentos || []), newDoc];
-      await dataAdapter.saveAnimal(animal);
-
-      await auditLog(req, 'ALTA', 'DOCUMENTO', newDoc.id, {
-        animalId: animal.id,
-        plaza: animal.plazaNumero,
-        documento: newDoc.nombre,
-        origen: 'MODULO_ENTRADAS',
-      });
-    }
-
-    res.status(201).json({
-      success: true,
-      documentId: docId,
-      documentName: file.originalname,
-      documentUrl: docUrl,
-      size: sizeStr,
+    const result = await registerUploadedGuia(req, {
+      storageFilename,
+      originalName: file.originalname,
+      fileSize: file.size,
+      animalId,
+      plazaNumero,
+      chip,
     });
+
+    res.status(201).json(result);
   } catch (error: any) {
     console.error('Error subiendo guía de traslado:', error);
     res.status(500).json({ error: error.message });

@@ -107,6 +107,8 @@ export const MunicipalModal: React.FC = () => {
       className="fixed inset-0 z-[999999] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 select-none animate-in fade-in duration-150"
       role="dialog"
       aria-modal="true"
+      aria-labelledby="municipal-modal-title"
+      aria-describedby="municipal-modal-message"
       onClick={(e) => {
         // Cerrar al hacer clic en el backdrop
         if (e.target === e.currentTarget) {
@@ -119,15 +121,17 @@ export const MunicipalModal: React.FC = () => {
         <button
           type="button"
           onClick={() => resolve(false)}
-          className="absolute top-4 right-4 p-1 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition cursor-pointer"
+          aria-label="Cerrar ventana"
+          className="absolute top-4 right-4 p-1 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
           title="Cerrar ventana"
         >
-          <X className="w-4 h-4" />
+          <X className="w-4 h-4" aria-hidden="true" />
         </button>
 
         {/* Icono temático */}
         <div
           className={`w-14 h-14 rounded-full border-2 flex items-center justify-center mx-auto mb-3 shadow-xs ${theme.iconBg}`}
+          aria-hidden="true"
         >
           {theme.icon}
         </div>
@@ -138,13 +142,13 @@ export const MunicipalModal: React.FC = () => {
         </span>
 
         {/* Título */}
-        <h3 className={`text-lg font-black tracking-tight ${theme.titleColor}`}>
+        <h2 id="municipal-modal-title" className={`text-lg font-black tracking-tight ${theme.titleColor}`}>
           {title}
-        </h3>
+        </h2>
 
         {/* Mensaje */}
         <div className="mt-3 mb-5 px-1 max-h-60 overflow-y-auto">
-          <p className="text-xs sm:text-sm text-gray-700 font-medium leading-relaxed whitespace-pre-line text-center">
+          <p id="municipal-modal-message" className="text-xs sm:text-sm text-gray-700 font-medium leading-relaxed whitespace-pre-line text-center">
             {options.message}
           </p>
         </div>
@@ -155,7 +159,7 @@ export const MunicipalModal: React.FC = () => {
             <button
               type="button"
               onClick={() => resolve(false)}
-              className="flex-1 py-2.5 px-4 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer"
+              className="flex-1 py-2.5 px-4 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
             >
               {cancelText}
             </button>
@@ -164,8 +168,7 @@ export const MunicipalModal: React.FC = () => {
           <button
             type="button"
             onClick={() => resolve(true)}
-            autoFocus
-            className={`flex-1 py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold transition shadow-sm cursor-pointer ${theme.confirmBtn}`}
+            className={`flex-1 py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold transition-colors shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${theme.confirmBtn}`}
           >
             {confirmText}
           </button>

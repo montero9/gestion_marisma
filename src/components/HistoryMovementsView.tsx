@@ -18,6 +18,7 @@ import {
   Calendar,
 } from 'lucide-react';
 import { formatDateDDMMYY } from '../utils/dateUtils';
+import { exportMovimientosODS } from '../utils/odsCronologicoExport';
 
 interface HistoryMovementsViewProps {
   movements: Movement[];
@@ -390,52 +391,17 @@ export const HistoryMovementsView: React.FC<HistoryMovementsViewProps> = ({
       });
   }, [movements, animals, selectedEspecie, filterType, cronologicoCampana, movSearch]);
 
-  // CSV Export for Chronological movements
-  const handleExportCSV = () => {
-    const headers = [
-      'FECHA',
-      'CAMPAÑA',
-      'TIPO MOVIMIENTO',
-      'ESPECIE',
-      'Nº PLAZA',
-      'NOMBRE / IDENTIFICACIÓN',
-      'CROTAL / MICROCHIP',
-      'PROPIETARIO',
-      'GUÍA SANITARIA',
-      'OBSERVACIONES',
-    ];
-
-    const rows = filteredMovements.map((m) => {
-      const animal = animals.find((a) => a.id === m.animalId);
-      const camp = m.campana || animal?.campana || '';
-      const chip = m.identificacion1 || animal?.identificacion1 || '';
-      const name = m.tipoAnimal === 'BOVINO' ? (chip || `Plaza ${m.plazaNumero}`) : (m.nombreAnimal || 'Sin nombre');
-      return [
-        `"${m.fecha}"`,
-        `"${camp}"`,
-        `"${m.tipoMovimiento}"`,
-        `"${m.tipoAnimal}"`,
-        `"${m.plazaNumero}"`,
-        `"${name}"`,
-        `"${chip}"`,
-        `"${m.propietario}"`,
-        `"${m.numeroGuia || ''}"`,
-        `"${m.observaciones || ''}"`,
-      ];
-    });
-
-    const csvContent = '\uFEFF' + [headers.join(';'), ...rows.map((r) => r.join(';'))].join('\r\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute(
-      'download',
-      `Libro_Cronologico_Movimientos_Marisma_Hinojos_${cronologicoCampana !== 'TODAS' ? `Camp_${cronologicoCampana}_` : ''}${selectedEspecie}_${new Date().toISOString().slice(0, 10)}.csv`
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  // ODS Export for Chronological movements
+  const [isExportingOds, setIsExportingOds] = useState(false);
+  const handleExportODS = async () => {
+    try {
+      setIsExportingOds(true);
+      await exportMovimientosODS(filteredMovements, animals);
+    } catch (err: any) {
+      console.error('Error al exportar histórico ODS:', err);
+    } finally {
+      setIsExportingOds(false);
+    }
   };
 
   // Helper to open animal detail from either view
@@ -449,112 +415,100 @@ export const HistoryMovementsView: React.FC<HistoryMovementsViewProps> = ({
     <div className="space-y-5">
       {/* Top Header Card */}
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-5 sm:p-6">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">
-                HISTÓRICO Y EXPEDIENTES
-              </h1>
-            </div>
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+          {/* Título HISTÓRICO */}
+          <div className="shrink-0">
+            <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">
+              HISTÓRICO
+            </h1>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
-            {activeTab === 'CRONOLOGICO' && (
+          {/* Selector de subpestañas y buscador unificados en la fila superior */}
+          <div className="flex-1 flex items-center gap-3 min-w-0">
+            <div className="flex items-center bg-gray-100 p-1 rounded-xl border border-gray-200 text-xs sm:text-sm font-bold shrink-0">
               <button
-                onClick={handleExportCSV}
-                className="flex items-center gap-1.5 px-3.5 py-2.5 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 text-xs sm:text-sm font-medium rounded-lg shadow-sm transition"
-                title="Descargar histórico en Excel/CSV"
+                type="button"
+                onClick={() => setActiveTab('EXPEDIENTES')}
+                className={`flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg transition-all ${
+                  activeTab === 'EXPEDIENTES'
+                    ? 'bg-white text-emerald-950 shadow-sm font-black'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
               >
-                <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
-                <span>Exportar CSV</span>
+                <FolderOpen className={`w-4 h-4 ${activeTab === 'EXPEDIENTES' ? 'text-emerald-700' : 'text-gray-400'}`} />
+                <span>Expediente por Animal</span>
+                <span className={`text-[11px] px-2 py-0.5 rounded-full ${
+                  activeTab === 'EXPEDIENTES'
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-gray-200 text-gray-600'
+                }`}>
+                  {animalRecords.length}
+                </span>
               </button>
-            )}
 
-            {!isReadOnly && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('CRONOLOGICO')}
+                className={`flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg transition-all ${
+                  activeTab === 'CRONOLOGICO'
+                    ? 'bg-white text-emerald-950 shadow-sm font-black'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                <Layers className={`w-4 h-4 ${activeTab === 'CRONOLOGICO' ? 'text-emerald-700' : 'text-gray-400'}`} />
+                <span>Libro Cronológico de Movimientos</span>
+                <span className={`text-[11px] px-2 py-0.5 rounded-full ${
+                  activeTab === 'CRONOLOGICO'
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-gray-200 text-gray-600'
+                }`}>
+                  {movements.length}
+                </span>
+              </button>
+            </div>
+
+            {/* Input de búsqueda según la pestaña activa */}
+            {activeTab === 'EXPEDIENTES' ? (
+              <div className="relative flex-1 min-w-[200px]">
+                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
+                  <Search className="w-4 h-4" aria-hidden="true" />
+                </div>
+                <input
+                  type="text"
+                  aria-label="Buscar en expedientes por microchip, UELN, nombre, ganadero, plaza o notas"
+                  value={expedienteSearch}
+                  onChange={(e) => setExpedienteSearch(e.target.value)}
+                  placeholder="Buscar por Microchip, UELN, Nombre, Ganadero, Plaza o Notas…"
+                  className="w-full pl-9 pr-4 py-2 border border-gray-300 rounded-lg text-xs sm:text-sm bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 transition-colors"
+                />
+              </div>
+            ) : (
+              <div className="relative flex-1 min-w-[200px]">
+                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
+                  <Search className="w-4 h-4" aria-hidden="true" />
+                </div>
+                <input
+                  type="text"
+                  aria-label="Buscar en libro cronológico por plaza, nombre, ganadero u observación"
+                  value={movSearch}
+                  onChange={(e) => setMovSearch(e.target.value)}
+                  placeholder="Buscar por Plaza, Nombre, Ganadero u Observación…"
+                  className="w-full pl-9 pr-4 py-2 border border-gray-300 rounded-lg text-xs sm:text-sm bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 transition-colors"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Botones de acción a la derecha */}
+          {!isReadOnly && (
+            <div className="shrink-0 self-start xl:self-center">
               <button
                 onClick={onOpenMovementModal}
-                className="flex items-center gap-2 px-4 sm:px-5 py-2.5 bg-[#008744] hover:bg-[#00743a] text-white text-xs sm:text-sm font-bold rounded-lg shadow-sm transition"
+                className="flex items-center gap-2 px-4 sm:px-5 py-2.5 bg-[#008744] hover:bg-[#00743a] text-white text-xs sm:text-sm font-bold rounded-lg shadow-sm transition cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />
                 <span>REGISTRAR MOVIMIENTO</span>
               </button>
-            )}
-          </div>
-        </div>
-
-        {/* Navigation Tabs Switcher and Search */}
-        <div className="mt-5 pt-4 border-t border-gray-100 flex flex-wrap items-center gap-3">
-          <div className="flex items-center bg-gray-100 p-1 rounded-xl border border-gray-200 text-xs sm:text-sm font-bold shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveTab('EXPEDIENTES')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-all ${
-                activeTab === 'EXPEDIENTES'
-                  ? 'bg-white text-emerald-950 shadow-sm font-black'
-                  : 'text-gray-600 hover:text-gray-900'
-              }`}
-            >
-              <FolderOpen className={`w-4 h-4 ${activeTab === 'EXPEDIENTES' ? 'text-emerald-700' : 'text-gray-400'}`} />
-              <span>Expediente por Animal</span>
-              <span className={`text-[11px] px-2 py-0.5 rounded-full ${
-                activeTab === 'EXPEDIENTES'
-                  ? 'bg-emerald-100 text-emerald-800'
-                  : 'bg-gray-200 text-gray-600'
-              }`}>
-                {animalRecords.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('CRONOLOGICO')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-all ${
-                activeTab === 'CRONOLOGICO'
-                  ? 'bg-white text-emerald-950 shadow-sm font-black'
-                  : 'text-gray-600 hover:text-gray-900'
-              }`}
-            >
-              <Layers className={`w-4 h-4 ${activeTab === 'CRONOLOGICO' ? 'text-emerald-700' : 'text-gray-400'}`} />
-              <span>Libro Cronológico de Movimientos</span>
-              <span className={`text-[11px] px-2 py-0.5 rounded-full ${
-                activeTab === 'CRONOLOGICO'
-                  ? 'bg-emerald-100 text-emerald-800'
-                  : 'bg-gray-200 text-gray-600'
-              }`}>
-                {movements.length}
-              </span>
-            </button>
-          </div>
-
-          {/* Search Input for Expedientes - placed on the same line */}
-          {activeTab === 'EXPEDIENTES' && (
-            <div className="relative flex-1 min-w-[280px]">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-                <Search className="w-4 h-4" />
-              </div>
-              <input
-                type="text"
-                value={expedienteSearch}
-                onChange={(e) => setExpedienteSearch(e.target.value)}
-                placeholder="Buscar por Microchip, UELN, Nombre, Ganadero, Plaza o Notas..."
-                className="w-full pl-9 pr-4 py-2 border border-gray-300 rounded-lg text-xs sm:text-sm bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-              />
-            </div>
-          )}
-
-          {/* Search Input for Cronológico - placed on the same line */}
-          {activeTab === 'CRONOLOGICO' && (
-            <div className="relative flex-1 min-w-[280px]">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-                <Search className="w-4 h-4" />
-              </div>
-              <input
-                type="text"
-                value={movSearch}
-                onChange={(e) => setMovSearch(e.target.value)}
-                placeholder="Buscar por Plaza, Nombre, Ganadero u Observación..."
-                className="w-full pl-9 pr-4 py-2 border border-gray-300 rounded-lg text-xs sm:text-sm bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-              />
             </div>
           )}
         </div>
@@ -767,6 +721,18 @@ export const HistoryMovementsView: React.FC<HistoryMovementsViewProps> = ({
                 ))}
               </select>
             </div>
+
+            {/* Botón Exportar ODS al lado de Campaña */}
+            <button
+              type="button"
+              onClick={handleExportODS}
+              disabled={isExportingOds}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-gray-50 border border-gray-300 text-gray-700 text-xs font-bold rounded-xl shadow-2xs transition disabled:opacity-50 cursor-pointer"
+              title="Descargar libro de movimientos en formato oficial OpenDocument Spreadsheet (.ods)"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+              <span>{isExportingOds ? 'Exportando…' : 'Exportar ODS'}</span>
+            </button>
 
             {/* Botón para limpiar filtros en Cronológico si hay búsqueda o filtros activos */}
             {(movSearch || selectedEspecie !== 'TODOS' || filterType !== 'TODOS' || cronologicoCampana !== 'TODAS') && (

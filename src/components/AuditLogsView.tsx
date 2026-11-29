@@ -346,19 +346,16 @@ export const AuditLogsView: React.FC = () => {
   return (
     <div className="space-y-5">
       {/* Encabezado */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
+      <div className="bg-white p-5 rounded-2xl border border-gray-200 shadow-xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="p-3 bg-emerald-50 text-emerald-800 rounded-xl border border-emerald-200">
+          <div className="flex items-center gap-3.5">
+            <div className="p-3 bg-emerald-50 text-emerald-800 rounded-xl border border-emerald-200 shrink-0">
               <ShieldCheck className="w-6 h-6" />
             </div>
             <div>
-              <h1 className="text-lg font-bold text-gray-900">
+              <h2 className="text-base sm:text-lg font-bold text-gray-900">
                 Registro de Actividad y Auditoría
-              </h1>
-              <p className="text-xs text-gray-500">
-                Historial cronológico de accesos, solicitudes de entrada a Doñana y modificaciones censales
-              </p>
+              </h2>
             </div>
           </div>
 
@@ -366,7 +363,7 @@ export const AuditLogsView: React.FC = () => {
             <button
               onClick={handleExportPdf}
               disabled={filteredLogs.length === 0}
-              className="flex items-center gap-1.5 px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-lg transition shadow-2xs disabled:opacity-50 cursor-pointer"
+              className="flex items-center gap-1.5 px-3.5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-xl transition shadow-2xs disabled:opacity-50 cursor-pointer"
               title="Descargar informe oficial en PDF"
             >
               <FileDown className="w-3.5 h-3.5 text-white" />
@@ -376,7 +373,7 @@ export const AuditLogsView: React.FC = () => {
             <button
               onClick={loadLogs}
               disabled={isLoading}
-              className="flex items-center gap-1.5 px-3 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold rounded-lg transition disabled:opacity-50 cursor-pointer"
+              className="flex items-center gap-1.5 px-3.5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold rounded-xl transition disabled:opacity-50 cursor-pointer"
               title="Actualizar registro de eventos"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
@@ -414,13 +411,14 @@ export const AuditLogsView: React.FC = () => {
 
           {/* Buscador */}
           <div className="relative w-full md:w-72">
-            <Search className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
+            <Search className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" aria-hidden="true" />
             <input
               type="text"
+              aria-label="Buscar eventos de auditoría por usuario, acción o detalles"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Buscar por usuario, acción o detalles..."
-              className="w-full text-xs pl-9 pr-3 py-2 bg-gray-50 border border-gray-300 rounded-lg focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+              placeholder="Buscar por usuario, acción o detalles…"
+              className="w-full text-xs pl-9 pr-3 py-2 bg-gray-50 border border-gray-300 rounded-lg focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:border-emerald-500 transition-colors"
             />
           </div>
         </div>

@@ -48,3 +48,39 @@ export function formatDateDDMMYY(val?: string | null): string {
 
   return str;
 }
+
+/**
+ * Formatea una fecha (ISO YYYY-MM-DD, D/M/YYYY, DD/MM/YYYY o DD/MM/YY) al formato estándar dd/mm/aaaa.
+ */
+export function formatDateDDMMYYYY(val?: string | null): string {
+  if (!val || typeof val !== 'string' || !val.trim()) return '';
+  const str = val.trim();
+
+  const dmy4Match = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+  if (dmy4Match) {
+    const [, d, m, y] = dmy4Match;
+    return `${d.padStart(2, '0')}/${m.padStart(2, '0')}/${y}`;
+  }
+
+  const isoMatch = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (isoMatch) {
+    const [, y, m, d] = isoMatch;
+    return `${d.padStart(2, '0')}/${m.padStart(2, '0')}/${y}`;
+  }
+
+  const dmy2Match = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2})$/);
+  if (dmy2Match) {
+    const [, d, m, y] = dmy2Match;
+    return `${d.padStart(2, '0')}/${m.padStart(2, '0')}/20${y}`;
+  }
+
+  const parsed = new Date(str);
+  if (!isNaN(parsed.getTime())) {
+    const day = String(parsed.getDate()).padStart(2, '0');
+    const month = String(parsed.getMonth() + 1).padStart(2, '0');
+    const year = String(parsed.getFullYear());
+    return `${day}/${month}/${year}`;
+  }
+
+  return str;
+}

@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { User, UserRole } from '../types/marisma';
+import { dialogService } from '../services/dialogService';
 import {
+  Users,
   UserCheck,
   Plus,
   Shield,
@@ -99,26 +101,30 @@ export const UsersView: React.FC<UsersViewProps> = ({
       )}
 
       {/* Header */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-5 sm:p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white p-5 rounded-2xl border border-gray-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 shrink-0">
+            <Users className="w-6 h-6" />
+          </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">
-                GESTIÓN DE USUARIOS Y PERMISOS
-              </h1>
+            <div className="flex items-center gap-2.5">
+              <h2 className="text-base sm:text-lg font-bold text-gray-900">
+                Gestión de Usuarios y Permisos
+              </h2>
               <span className="bg-emerald-100 text-emerald-800 text-xs font-bold px-2.5 py-0.5 rounded-full border border-emerald-300">
                 {users.length} {users.length === 1 ? 'Cuenta' : 'Cuentas'}
               </span>
             </div>
           </div>
-          <button
-            onClick={handleCreate}
-            className="flex items-center gap-2 px-5 py-2.5 bg-[#008744] hover:bg-[#00743a] text-white text-sm font-bold rounded-lg shadow-sm transition"
-          >
-            <Plus className="w-5 h-5 stroke-[2.5]" />
-            <span>NUEVO USUARIO</span>
-          </button>
         </div>
+        <button
+          type="button"
+          onClick={handleCreate}
+          className="flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-xl shadow-xs transition self-start sm:self-auto cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Nuevo Usuario</span>
+        </button>
       </div>
 
       {/* Users Grid */}
@@ -409,7 +415,7 @@ const UserEditModal: React.FC<UserEditModalProps> = ({ user, existingUsers, onCl
     const cleanName = nombreCompleto.trim();
 
     if (!cleanUser || !cleanName) {
-      alert('Nombre de usuario y nombre completo son obligatorios');
+      dialogService.showWarning('Nombre de usuario y nombre completo son obligatorios.', 'Campos Obligatorios');
       return;
     }
 
@@ -418,7 +424,10 @@ const UserEditModal: React.FC<UserEditModalProps> = ({ user, existingUsers, onCl
       (u) => u.username.toLowerCase() === cleanUser && u.id !== user?.id
     );
     if (isDuplicate) {
-      alert(`El nombre de usuario "${cleanUser}" ya está en uso por otra cuenta. Por favor elija un nombre de usuario diferente.`);
+      dialogService.showWarning(
+        `El nombre de usuario "${cleanUser}" ya está en uso por otra cuenta. Por favor elija un nombre de usuario diferente.`,
+        'Usuario Existente'
+      );
       return;
     }
 
@@ -428,18 +437,21 @@ const UserEditModal: React.FC<UserEditModalProps> = ({ user, existingUsers, onCl
         (u) => u.id !== user.id && u.rol === 'ADMINISTRADOR' && Boolean(u.activo)
       );
       if (otherAdmins.length === 0) {
-        alert('No se puede cambiar el rol de este usuario. Debe existir al menos un usuario con rol de Administrador activo en el sistema para evitar el bloqueo de la aplicación.');
+        dialogService.showWarning(
+          'No se puede cambiar el rol de este usuario. Debe existir al menos un usuario con rol de Administrador activo en el sistema para evitar el bloqueo de la aplicación.',
+          'Acción No Permitida'
+        );
         return;
       }
     }
 
     if (!user && !password.trim()) {
-      alert('La contraseña es obligatoria para nuevos usuarios');
+      dialogService.showWarning('La contraseña es obligatoria para nuevos usuarios.', 'Contraseña Obligatoria');
       return;
     }
 
     if (password.trim() && password.trim().length < 12) {
-      alert('La contraseña debe tener al menos 12 caracteres');
+      dialogService.showWarning('La contraseña debe tener al menos 12 caracteres.', 'Contraseña Insegura');
       return;
     }
 

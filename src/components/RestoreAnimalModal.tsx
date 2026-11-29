@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Animal, Movement, Owner, User } from '../types/marisma';
 import { X, RotateCcw, AlertCircle, CheckCircle2, AlertTriangle, ShieldCheck } from 'lucide-react';
+import { dialogService } from '../services/dialogService';
 
 interface RestoreAnimalModalProps {
   isOpen: boolean;
@@ -33,10 +34,20 @@ export const RestoreAnimalModal: React.FC<RestoreAnimalModalProps> = ({
     if (!isOpen) return;
     const originalOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
     return () => {
       document.body.style.overflow = originalOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen]);
+  }, [isOpen, onClose]);
 
   if (!isOpen || !animal) return null;
 
@@ -110,19 +121,20 @@ export const RestoreAnimalModal: React.FC<RestoreAnimalModalProps> = ({
     e.preventDefault();
 
     if (!cleanPlaza) {
-      alert('Por favor introduzca el número de plaza a asignar.');
+      dialogService.showWarning('Por favor introduzca el número de plaza a asignar.', 'Plaza Obligatoria');
       return;
     }
 
     if (!propietario.trim()) {
-      alert('Por favor indique el propietario del animal.');
+      dialogService.showWarning('Por favor indique el propietario del animal.', 'Propietario Obligatorio');
       return;
     }
 
     // MANDATORY CHECK: Plaza must be free
     if (occupyingAnimal) {
-      alert(
-        `La plaza ${cleanPlaza} no está libre. Actualmente está ocupada por "${occupyingAnimal.nombreAnimal}" (${occupyingAnimal.propietario}). Debe asignar una plaza libre para poder reactivar al animal.`
+      dialogService.showWarning(
+        `La plaza ${cleanPlaza} no está libre. Actualmente está ocupada por "${occupyingAnimal.nombreAnimal}" (${occupyingAnimal.propietario}). Debe asignar una plaza libre para poder reactivar al animal.`,
+        'Plaza Ocupada'
       );
       return;
     }
@@ -171,21 +183,36 @@ export const RestoreAnimalModal: React.FC<RestoreAnimalModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs overscroll-contain">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs overscroll-contain"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="restore-animal-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
+    >
       <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden border border-gray-200 animate-in fade-in zoom-in-95">
         {/* Header */}
         <div className="bg-[#0b5333] text-white px-5 py-4 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-full bg-emerald-800 flex items-center justify-center text-emerald-200">
+            <div className="w-8 h-8 rounded-full bg-emerald-800 flex items-center justify-center text-emerald-200" aria-hidden="true">
               <RotateCcw className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-base font-bold">Restaurar Animal a la Marisma</h2>
+              <h2 id="restore-animal-modal-title" className="text-base font-bold">Restaurar Animal a la Marisma</h2>
               <p className="text-xs text-emerald-200">Reincorporación oficial desde el Histórico</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1 rounded text-emerald-200 hover:text-white">
-            <X className="w-5 h-5" />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Cerrar ventana"
+            className="p-1 rounded text-emerald-200 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+          >
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 

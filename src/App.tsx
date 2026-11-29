@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Animal, AnimalType, Owner, Stallion, Movement, User, Association } from './types/marisma';
 import { StorageService } from './services/storageService';
 import { ApiService } from './services/apiService';
@@ -12,7 +12,7 @@ import { OwnersView } from './components/OwnersView';
 import { StallionsView } from './components/StallionsView';
 import { HistoryMovementsView } from './components/HistoryMovementsView';
 import { EntradasView } from './components/EntradasView';
-import { SettingsView } from './components/SettingsView';
+import { SettingsView, SettingsSection } from './components/SettingsView';
 import { LoginModal } from './components/LoginModal';
 import { AssignPlazaModal } from './components/AssignPlazaModal';
 import { RestoreAnimalModal } from './components/RestoreAnimalModal';
@@ -21,31 +21,85 @@ import { ServerStatusBanner } from './components/ServerStatusBanner';
 import { HinojosLogo } from './components/HinojosLogo';
 import { MunicipalModal } from './components/MunicipalModal';
 import { dialogService } from './services/dialogService';
+import {
+  getInitialRouteState,
+  pathToRouteState,
+  updateBrowserUrl,
+  SubView,
+} from './utils/navigation';
 import { Loader2 } from 'lucide-react';
 
 export default function App() {
-  // Navigation & Campaign - Persistencia de pestaña activa para no reiniciar a EQUINO tras modificaciones
-  const [currentTab, setCurrentTab] = useState<NavTab>(() => {
-    try {
-      const saved = localStorage.getItem('marisma_active_tab') as NavTab | null;
-      if (saved && ['EQUINO', 'BOVINO', 'PROPIETARIOS', 'ENTRADAS', 'HISTORICO', 'AJUSTES'].includes(saved)) {
-        return saved;
+  // Navigation & Routing - Soporte para URLs limpias y persistencia solo de sesión
+  const initialRoute = useMemo(() => getInitialRouteState(), []);
+  const [currentTab, setCurrentTab] = useState<NavTab>(initialRoute.tab);
+  const [equinoSubView, setEquinoSubView] = useState<'TABLA' | 'SEMENTALES'>(
+    initialRoute.tab === 'EQUINO' ? (initialRoute.subView || 'TABLA') : 'TABLA'
+  );
+  const [bovinoSubView, setBovinoSubView] = useState<'TABLA' | 'SEMENTALES'>(
+    initialRoute.tab === 'BOVINO' ? (initialRoute.subView || 'TABLA') : 'TABLA'
+  );
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>(
+    initialRoute.tab === 'AJUSTES' ? (initialRoute.settingsSection || 'ESTADISTICAS') : 'ESTADISTICAS'
+  );
+
+  // Escuchar flechas Atrás y Adelante del navegador (popstate)
+  useEffect(() => {
+    const handlePopState = () => {
+      const state = pathToRouteState(window.location.pathname);
+      setCurrentTab(state.tab);
+      if (state.tab === 'EQUINO') {
+        setEquinoSubView(state.subView || 'TABLA');
+      } else if (state.tab === 'BOVINO') {
+        setBovinoSubView(state.subView || 'TABLA');
+      } else if (state.tab === 'AJUSTES') {
+        setSettingsSection(state.settingsSection || 'ESTADISTICAS');
       }
-    } catch {}
-    return 'EQUINO';
-  });
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  // Asegurar la URL correspondiente en el montaje inicial
+  useEffect(() => {
+    updateBrowserUrl(
+      {
+        tab: currentTab,
+        subView: currentTab === 'EQUINO' ? equinoSubView : currentTab === 'BOVINO' ? bovinoSubView : undefined,
+        settingsSection: currentTab === 'AJUSTES' ? settingsSection : undefined,
+      },
+      true
+    );
+  }, []);
 
   const handleSelectTab = (tab: NavTab) => {
     setCurrentTab(tab);
-    try {
-      localStorage.setItem('marisma_active_tab', tab);
-    } catch {}
-    if (tab === 'EQUINO') setEquinoSubView('TABLA');
-    if (tab === 'BOVINO') setBovinoSubView('TABLA');
+    let subView: SubView = 'TABLA';
+    let sec = settingsSection;
+    if (tab === 'EQUINO') {
+      setEquinoSubView('TABLA');
+      subView = 'TABLA';
+    } else if (tab === 'BOVINO') {
+      setBovinoSubView('TABLA');
+      subView = 'TABLA';
+    } else if (tab === 'AJUSTES') {
+      sec = settingsSection || 'ESTADISTICAS';
+    }
+    updateBrowserUrl({
+      tab,
+      subView: (tab === 'EQUINO' || tab === 'BOVINO') ? subView : undefined,
+      settingsSection: tab === 'AJUSTES' ? sec : undefined,
+    });
   };
 
-  const [equinoSubView, setEquinoSubView] = useState<'TABLA' | 'SEMENTALES'>('TABLA');
-  const [bovinoSubView, setBovinoSubView] = useState<'TABLA' | 'SEMENTALES'>('TABLA');
+  const handleSelectSettingsSection = (sec: SettingsSection) => {
+    setSettingsSection(sec);
+    updateBrowserUrl({
+      tab: 'AJUSTES',
+      settingsSection: sec,
+    });
+  };
   const [stallionsInitialType, setStallionsInitialType] = useState<'TODOS' | 'EQUINO' | 'BOVINO'>('TODOS');
   const [activeCampaign, setActiveCampaign] = useState<string>('2025-2026');
   const [campaigns, setCampaigns] = useState<string[]>([]);
@@ -231,6 +285,10 @@ export default function App() {
       }
 
       await loadAllData(false);
+      dialogService.showSuccess(
+        `La campaña ganadera "${campana}" ha sido eliminada correctamente.`,
+        'Campaña Eliminada'
+      );
     } catch (e: any) {
       console.warn('Error al eliminar campaña:', e);
       dialogService.showError(`Error al eliminar campaña: ${e.message}`);
@@ -257,6 +315,12 @@ export default function App() {
     try {
       await ApiService.deleteAnimal(animal.id);
       setAnimals((prev) => prev.filter((a) => a.id !== animal.id));
+      dialogService.showSuccess(
+        animal.esPlazaVacante
+          ? `La plaza vacante ${animal.plazaNumero} ha sido retirada del censo municipal.`
+          : `El animal "${animal.nombreAnimal || animal.identificacion1 || animal.plazaNumero}" ha sido eliminado correctamente del censo municipal.`,
+        animal.esPlazaVacante ? 'Plaza Eliminada' : 'Animal Eliminado'
+      );
     } catch (e: any) {
       dialogService.showError(`Error al eliminar en la base de datos municipal: ${e.message}`);
     }
@@ -473,6 +537,7 @@ export default function App() {
 
   const handleDeleteAssociation = async (associationId: string, reassignTo?: string) => {
     try {
+      const asocToDelete = associations.find((a) => a.id === associationId);
       await ApiService.deleteAssociation(associationId, reassignTo);
       // Recargar asociaciones y propietarios tras la reasignación
       const [updatedAsocs, updatedOwners] = await Promise.all([
@@ -481,6 +546,10 @@ export default function App() {
       ]);
       setAssociations(updatedAsocs);
       setOwners(updatedOwners);
+      dialogService.showSuccess(
+        `La asociación "${asocToDelete?.nombre || 'seleccionada'}" ha sido eliminada correctamente.`,
+        'Asociación Eliminada'
+      );
     } catch (e: any) {
       console.warn('Error al eliminar asociación en backend:', e);
       dialogService.showError(`Error al eliminar asociación: ${e.message}`);
@@ -509,12 +578,18 @@ export default function App() {
   };
 
   const handleDeleteStallion = async (id: string) => {
+    const stallionToDelete = stallions.find((s) => s.id === id);
     setStallions((prev) => prev.filter((s) => s.id !== id));
     try {
       await ApiService.deleteStallion(id);
+      dialogService.showSuccess(
+        `El semental "${stallionToDelete?.nombre || 'seleccionado'}" ha sido eliminado correctamente del registro.`,
+        'Semental Eliminado'
+      );
     } catch (e) {
       console.warn('Error al eliminar semental en backend:', e);
       try { setStallions(await ApiService.getStallions()); } catch {}
+      dialogService.showError('No se pudo eliminar el semental en el servidor municipal.', 'Error al Eliminar');
     }
   };
 
@@ -538,6 +613,7 @@ export default function App() {
       return;
     }
 
+    const userToDelete = users.find((u) => u.id === userId);
     const isCurrent = currentUser?.id === userId;
     setUsers((prev) => prev.filter((u) => u.id !== userId));
 
@@ -552,9 +628,14 @@ export default function App() {
 
     try {
       await ApiService.deleteUser(userId);
+      dialogService.showSuccess(
+        `El usuario "${userToDelete?.nombreCompleto || userToDelete?.username || 'seleccionado'}" ha sido eliminado del sistema.`,
+        'Usuario Eliminado'
+      );
     } catch (e) {
       console.warn('Error al eliminar usuario en backend:', e);
       try { setUsers(await ApiService.getUsers()); } catch {}
+      dialogService.showError('No se pudo eliminar el usuario en el servidor municipal.', 'Error al Eliminar');
     }
   };
 
@@ -591,6 +672,8 @@ export default function App() {
     } catch {}
     setCurrentUser(null);
     setCurrentTab('EQUINO');
+    setEquinoSubView('TABLA');
+    updateBrowserUrl({ tab: 'EQUINO', subView: 'TABLA' }, true);
     try {
       localStorage.removeItem('marisma_auth_token');
       localStorage.removeItem('marisma_hinojos_current_user_v1');
@@ -657,6 +740,14 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f0f4f2] text-gray-900 font-sans antialiased">
+      {/* Skip link para navegación rápida por teclado */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:px-4 focus:py-2 focus:bg-emerald-900 focus:text-white focus:rounded-lg focus:shadow-lg focus:font-bold focus:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300"
+      >
+        Saltar al contenido principal
+      </a>
+
       {/* Top Municipal Navigation Bar */}
       <Header
         currentTab={currentTab}
@@ -669,7 +760,11 @@ export default function App() {
       <ServerStatusBanner />
 
       {/* Main Content Body */}
-      <main className={`flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-6 sm:py-8 ${isDetailModalOpen ? 'print:hidden' : ''}`}>
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className={`flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-6 sm:py-8 focus:outline-none ${isDetailModalOpen ? 'print:hidden' : ''}`}
+      >
         {/* TAB: EQUINO */}
         {currentTab === 'EQUINO' && (
           <>
@@ -692,6 +787,7 @@ export default function App() {
                 onOpenStallions={() => {
                   setStallionsInitialType('EQUINO');
                   setEquinoSubView('SEMENTALES');
+                  updateBrowserUrl({ tab: 'EQUINO', subView: 'SEMENTALES' });
                 }}
                 onSwapPlazas={handleSwapPlazas}
               />
@@ -707,7 +803,10 @@ export default function App() {
                 backLabel="← Volver al Listado de Equinos"
                 onSaveStallion={handleSaveStallion}
                 onDeleteStallion={handleDeleteStallion}
-                onBack={() => setEquinoSubView('TABLA')}
+                onBack={() => {
+                  setEquinoSubView('TABLA');
+                  updateBrowserUrl({ tab: 'EQUINO', subView: 'TABLA' });
+                }}
               />
             )}
           </>
@@ -735,6 +834,7 @@ export default function App() {
                 onOpenStallions={() => {
                   setStallionsInitialType('BOVINO');
                   setBovinoSubView('SEMENTALES');
+                  updateBrowserUrl({ tab: 'BOVINO', subView: 'SEMENTALES' });
                 }}
                 onSwapPlazas={handleSwapPlazas}
               />
@@ -750,7 +850,10 @@ export default function App() {
                 backLabel="← Volver al Listado de Bovinos"
                 onSaveStallion={handleSaveStallion}
                 onDeleteStallion={handleDeleteStallion}
-                onBack={() => setBovinoSubView('TABLA')}
+                onBack={() => {
+                  setBovinoSubView('TABLA');
+                  updateBrowserUrl({ tab: 'BOVINO', subView: 'TABLA' });
+                }}
               />
             )}
           </>
@@ -840,6 +943,8 @@ export default function App() {
             <SettingsView
               campaigns={campaigns}
               activeCampaign={activeCampaign}
+              activeSection={settingsSection}
+              onSelectSection={handleSelectSettingsSection}
               onAddCampaign={handleAddCampaign}
               onUpdateCampaign={handleUpdateCampaign}
               onDeleteCampaign={handleDeleteCampaign}

@@ -13,6 +13,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { apiClient } from '../services/apiClient';
+import { formatDateDDMMYYYY } from '../utils/dateUtils';
 
 export interface DocumentToView {
   nombre: string;
@@ -86,14 +87,26 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
       setLoadError(null);
 
       const targetUrl = apiClient.getAuthenticatedUrl(doc.url);
-      fetch(targetUrl, {
+      const urlLookup = `${targetUrl}${targetUrl.includes('?') ? '&' : '?'}mode=url`;
+      fetch(urlLookup, {
         headers: apiClient.getToken() ? { Authorization: `Bearer ${apiClient.getToken()}` } : {},
       })
         .then(async (response) => {
           if (!response.ok) {
             throw new Error(`El servidor respondió con código ${response.status} (${response.statusText || 'Error al obtener el documento'})`);
           }
-          const blob = await response.blob();
+          const respType = response.headers.get('content-type') || '';
+          let blob: Blob;
+          if (respType.includes('application/json')) {
+            const payload = await response.json();
+            const r2Res = await fetch(payload.url);
+            if (!r2Res.ok) {
+              throw new Error(`Error ${r2Res.status} al descargar el documento desde R2`);
+            }
+            blob = await r2Res.blob();
+          } else {
+            blob = await response.blob();
+          }
           const isPdfFile =
             (doc.nombre || '').toLowerCase().endsWith('.pdf') ||
             (doc.url || '').toLowerCase().endsWith('.pdf');
@@ -218,7 +231,7 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
                 )}
               </div>
               <p className="text-[11px] text-slate-400 truncate">
-                {doc.fechaSubida ? `Fecha: ${doc.fechaSubida}` : 'Documento oficial de censo'}
+                {doc.fechaSubida ? `Fecha: ${formatDateDDMMYYYY(doc.fechaSubida)}` : 'Documento oficial de censo'}
                 {doc.tamano ? ` · ${doc.tamano}` : ''}
               </p>
             </div>

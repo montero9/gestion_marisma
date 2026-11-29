@@ -57,13 +57,15 @@ export const EnviandoEmailModal: React.FC<EnviandoEmailModalProps> = ({
       className="fixed inset-0 z-[9999] bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4 select-none"
       role="dialog"
       aria-modal="true"
+      aria-labelledby="enviando-email-title"
+      aria-live="polite"
     >
       <div className="bg-white rounded-2xl shadow-2xl border border-gray-200 max-w-md w-full p-6 text-center animate-in fade-in zoom-in-95 duration-200">
         {/* ================= ESTADO 1: ENVIANDO ================= */}
         {status === 'sending' && (
           <>
             {/* Icono animado */}
-            <div className="relative mx-auto w-16 h-16 mb-4 flex items-center justify-center">
+            <div className="relative mx-auto w-16 h-16 mb-4 flex items-center justify-center" aria-hidden="true">
               <div className="absolute inset-0 rounded-full bg-emerald-100 animate-ping opacity-40" />
               <div className="relative w-16 h-16 rounded-full bg-emerald-50 border-2 border-emerald-500/40 flex items-center justify-center shadow-inner">
                 <Mail className="w-8 h-8 text-emerald-700 animate-pulse" />
@@ -80,9 +82,9 @@ export const EnviandoEmailModal: React.FC<EnviandoEmailModalProps> = ({
             )}
 
             <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 my-3 text-emerald-950">
-              <p className="font-extrabold text-base tracking-tight text-emerald-900">
-                Enviando entradas...
-              </p>
+              <h2 id="enviando-email-title" className="font-extrabold text-base tracking-tight text-emerald-900">
+                Enviando entradas…
+              </h2>
               <p className="text-xs font-semibold text-emerald-800 mt-1 leading-relaxed">
                 Por favor, espere unos segundos sin cerrar la ventana
               </p>
@@ -91,19 +93,19 @@ export const EnviandoEmailModal: React.FC<EnviandoEmailModalProps> = ({
             <div className="mt-4 mb-2">
               <div className="flex justify-between items-center text-xs font-bold text-slate-600 mb-1.5 px-0.5">
                 <span className="flex items-center gap-1.5 text-emerald-700">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                   {segundosRestantes > 0
-                    ? 'Generando ODS y transmitiendo...'
-                    : 'Finalizando confirmación en Doñana...'}
+                    ? 'Generando ODS y transmitiendo…'
+                    : 'Finalizando confirmación en Doñana…'}
                 </span>
-                <span className="font-mono text-emerald-800 bg-emerald-100/70 px-2 py-0.5 rounded text-[11px]">
-                  {segundosRestantes > 0 ? `~${segundosRestantes}s` : 'Un momento...'}
+                <span className="font-mono text-emerald-800 bg-emerald-100/70 px-2 py-0.5 rounded text-[11px] tabular-nums">
+                  {segundosRestantes > 0 ? `~${segundosRestantes}s` : 'Un momento…'}
                 </span>
               </div>
 
               <div className="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden p-0.5 shadow-inner border border-slate-200">
                 <div
-                  className="bg-gradient-to-r from-emerald-500 to-teal-500 h-full rounded-full transition-all duration-1000 ease-linear shadow-xs"
+                  className="bg-gradient-to-r from-emerald-500 to-teal-500 h-full rounded-full transition-[width] duration-1000 ease-linear shadow-xs"
                   style={{ width: `${progressPercent}%` }}
                 />
               </div>
@@ -114,14 +116,14 @@ export const EnviandoEmailModal: React.FC<EnviandoEmailModalProps> = ({
         {/* ================= ESTADO 2: ÉXITO ================= */}
         {status === 'success' && (
           <div className="space-y-4">
-            <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 border-2 border-emerald-300 flex items-center justify-center mx-auto shadow-sm">
+            <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 border-2 border-emerald-300 flex items-center justify-center mx-auto shadow-sm" aria-hidden="true">
               <CheckCircle2 className="w-9 h-9" />
             </div>
 
             <div>
-              <h3 className="text-lg font-black text-gray-900 tracking-tight">
+              <h2 id="enviando-email-title" className="text-lg font-black text-gray-900 tracking-tight">
                 ¡Correo Enviado con Éxito a Doñana!
-              </h3>
+              </h2>
               {tituloOficial && (
                 <p className="text-xs text-gray-500 font-bold mt-1 truncate">
                   {tituloOficial}
@@ -159,10 +161,10 @@ export const EnviandoEmailModal: React.FC<EnviandoEmailModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-full py-3 px-4 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs sm:text-sm font-bold transition flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                className="w-full py-3 px-4 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs sm:text-sm font-bold transition-colors flex items-center justify-center gap-2 shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
               >
                 <span>Aceptar y Continuar</span>
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -171,14 +173,14 @@ export const EnviandoEmailModal: React.FC<EnviandoEmailModalProps> = ({
         {/* ================= ESTADO 3: ERROR ================= */}
         {status === 'error' && (
           <div className="space-y-4">
-            <div className="w-16 h-16 rounded-full bg-rose-100 text-rose-700 border-2 border-rose-300 flex items-center justify-center mx-auto shadow-sm">
+            <div className="w-16 h-16 rounded-full bg-rose-100 text-rose-700 border-2 border-rose-300 flex items-center justify-center mx-auto shadow-sm" aria-hidden="true">
               <XCircle className="w-9 h-9" />
             </div>
 
             <div>
-              <h3 className="text-lg font-black text-gray-900 tracking-tight">
+              <h2 id="enviando-email-title" className="text-lg font-black text-gray-900 tracking-tight">
                 Error al enviar el correo
-              </h3>
+              </h2>
               <p className="text-xs text-gray-500 mt-1">
                 No se pudo completar el envío hacia el Espacio Natural de Doñana
               </p>
@@ -194,7 +196,7 @@ export const EnviandoEmailModal: React.FC<EnviandoEmailModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-full py-2.5 px-4 bg-gray-800 hover:bg-gray-900 text-white rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer"
+                className="w-full py-2.5 px-4 bg-gray-800 hover:bg-gray-900 text-white rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
               >
                 <span>Cerrar</span>
               </button>

@@ -211,13 +211,13 @@ export const OwnersView: React.FC<OwnersViewProps> = ({
       )}
 
       {/* Header Card */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 sm:p-5">
+      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-5 sm:p-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 shrink-0">
-            <h1 className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight whitespace-nowrap">
+          <div className="flex items-center gap-3 shrink-0">
+            <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight whitespace-nowrap">
               CENSO DE PROPIETARIOS
             </h1>
-            <span className="bg-emerald-100 text-emerald-800 text-xs font-bold px-2 py-0.5 rounded-full border border-emerald-300 whitespace-nowrap">
+            <span className="bg-emerald-100 text-emerald-800 text-xs font-bold px-2.5 py-0.5 rounded-full border border-emerald-300 whitespace-nowrap">
               {campaignOwners.length} Titulares ({activeCampaign})
             </span>
           </div>
@@ -226,22 +226,24 @@ export const OwnersView: React.FC<OwnersViewProps> = ({
             {/* Search - justo antes de asociaciones */}
             <div className="relative w-56 sm:w-64 lg:w-72">
               <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-gray-400">
-                <Search className="w-3.5 h-3.5" />
+                <Search className="w-3.5 h-3.5" aria-hidden="true" />
               </div>
               <input
                 type="text"
+                aria-label="Buscar propietarios por nombre, DNI o REGA"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar por Nombre, DNI, REGA..."
-                className="w-full pl-8 pr-7 py-2 border border-gray-300 rounded-lg text-xs sm:text-sm bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none transition"
+                placeholder="Buscar por Nombre, DNI, REGA…"
+                className="w-full pl-8 pr-7 py-2 border border-gray-300 rounded-lg text-xs sm:text-sm bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 transition-colors"
               />
               {search && (
                 <button
                   type="button"
                   onClick={() => setSearch('')}
-                  className="absolute inset-y-0 right-0 pr-2 flex items-center text-gray-400 hover:text-gray-600"
+                  aria-label="Limpiar búsqueda de propietarios"
+                  className="absolute inset-y-0 right-0 pr-2 flex items-center text-gray-400 hover:text-gray-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -318,62 +320,80 @@ export const OwnersView: React.FC<OwnersViewProps> = ({
               <tr className="bg-[#111827] text-white border-b border-gray-800 text-[11px] font-bold tracking-wider uppercase leading-tight select-none">
                 {/* 1. Nombre y Apellidos (Sortable) */}
                 <th
-                  onClick={() => handleSort('nombre')}
-                  className="py-2.5 px-4 min-w-[240px] cursor-pointer hover:bg-gray-800 transition"
-                  title="Ordenar por Nombre y Apellidos"
+                  aria-sort={sortField === 'nombre' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  className="py-1 px-2 min-w-[240px]"
                 >
-                  <div className="inline-flex items-center gap-1.5">
-                    <span>NOMBRE Y APELLIDOS</span>
-                    {sortField === 'nombre' ? (
-                      sortDirection === 'asc' ? (
-                        <ArrowUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <button
+                    type="button"
+                    onClick={() => handleSort('nombre')}
+                    className="w-full text-left py-1.5 px-2 rounded hover:bg-gray-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    title="Ordenar por Nombre y Apellidos"
+                  >
+                    <div className="inline-flex items-center gap-1.5">
+                      <span>NOMBRE Y APELLIDOS</span>
+                      {sortField === 'nombre' ? (
+                        sortDirection === 'asc' ? (
+                          <ArrowUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <ArrowDown className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                        )
                       ) : (
-                        <ArrowDown className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      )
-                    ) : (
-                      <ArrowUpDown className="w-3 h-3 text-gray-400 shrink-0 opacity-70" />
-                    )}
-                  </div>
+                        <ArrowUpDown className="w-3 h-3 text-gray-400 shrink-0 opacity-70" aria-hidden="true" />
+                      )}
+                    </div>
+                  </button>
                 </th>
 
                 {/* 2. Asociación (Sortable) */}
                 <th
-                  onClick={() => handleSort('asociacion')}
-                  className="py-2.5 px-3 whitespace-nowrap min-w-[140px] cursor-pointer hover:bg-gray-800 transition"
-                  title="Ordenar por Asociación"
+                  aria-sort={sortField === 'asociacion' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  className="py-1 px-2 whitespace-nowrap min-w-[140px]"
                 >
-                  <div className="inline-flex items-center gap-1.5">
-                    <span>ASOCIACIÓN</span>
-                    {sortField === 'asociacion' ? (
-                      sortDirection === 'asc' ? (
-                        <ArrowUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <button
+                    type="button"
+                    onClick={() => handleSort('asociacion')}
+                    className="w-full text-left py-1.5 px-2 rounded hover:bg-gray-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    title="Ordenar por Asociación"
+                  >
+                    <div className="inline-flex items-center gap-1.5">
+                      <span>ASOCIACIÓN</span>
+                      {sortField === 'asociacion' ? (
+                        sortDirection === 'asc' ? (
+                          <ArrowUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <ArrowDown className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                        )
                       ) : (
-                        <ArrowDown className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      )
-                    ) : (
-                      <ArrowUpDown className="w-3 h-3 text-gray-400 shrink-0 opacity-70" />
-                    )}
-                  </div>
+                        <ArrowUpDown className="w-3 h-3 text-gray-400 shrink-0 opacity-70" aria-hidden="true" />
+                      )}
+                    </div>
+                  </button>
                 </th>
 
                 {/* 3. Ganado Asignado (Sortable) */}
                 <th
-                  onClick={() => handleSort('animales')}
-                  className="py-2.5 px-3 text-center whitespace-nowrap min-w-[140px] cursor-pointer hover:bg-gray-800 transition"
-                  title="Ordenar por cantidad de animales asignados"
+                  aria-sort={sortField === 'animales' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  className="py-1 px-2 text-center whitespace-nowrap min-w-[140px]"
                 >
-                  <div className="inline-flex items-center gap-1.5 justify-center">
-                    <span>GANADO ({activeCampaign})</span>
-                    {sortField === 'animales' ? (
-                      sortDirection === 'asc' ? (
-                        <ArrowUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <button
+                    type="button"
+                    onClick={() => handleSort('animales')}
+                    className="w-full py-1.5 px-2 rounded hover:bg-gray-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    title="Ordenar por cantidad de animales asignados"
+                  >
+                    <div className="inline-flex items-center gap-1.5 justify-center">
+                      <span>GANADO ({activeCampaign})</span>
+                      {sortField === 'animales' ? (
+                        sortDirection === 'asc' ? (
+                          <ArrowUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <ArrowDown className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                        )
                       ) : (
-                        <ArrowDown className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      )
-                    ) : (
-                      <ArrowUpDown className="w-3 h-3 text-gray-400 shrink-0 opacity-70" />
-                    )}
-                  </div>
+                        <ArrowUpDown className="w-3 h-3 text-gray-400 shrink-0 opacity-70" aria-hidden="true" />
+                      )}
+                    </div>
+                  </button>
                 </th>
 
                 {/* 4. Acciones */}
@@ -414,7 +434,9 @@ export const OwnersView: React.FC<OwnersViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setExpandedOwnerId(isExpanded ? null : owner.id)}
-                              className={`p-1 rounded hover:bg-gray-200 transition cursor-pointer shrink-0 ${
+                              aria-expanded={isExpanded}
+                              aria-label={isExpanded ? `Ocultar ganado de ${owner.nombreCompleto}` : `Ver ganado de ${owner.nombreCompleto}`}
+                              className={`p-1 rounded hover:bg-gray-200 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                                 isExpanded ? 'text-emerald-700 bg-emerald-100' : 'text-gray-400'
                               }`}
                               title={isExpanded ? 'Ocultar ganado' : 'Ver ganado'}
@@ -423,6 +445,7 @@ export const OwnersView: React.FC<OwnersViewProps> = ({
                                 className={`w-3.5 h-3.5 transition-transform duration-200 ${
                                   isExpanded ? 'rotate-90' : ''
                                 }`}
+                                aria-hidden="true"
                               />
                             </button>
                             <div className="min-w-0">
@@ -437,7 +460,7 @@ export const OwnersView: React.FC<OwnersViewProps> = ({
                         <td className="py-3 px-3 whitespace-nowrap">
                           {owner.asociacion ? (
                             <span className="text-[11px] bg-blue-50 text-blue-800 px-2 py-0.5 rounded border border-blue-200 font-semibold inline-flex items-center gap-1">
-                              <Building2 className="w-3 h-3 text-blue-700 shrink-0" />
+                              <Building2 className="w-3 h-3 text-blue-700 shrink-0" aria-hidden="true" />
                               <span>{owner.asociacion}</span>
                             </span>
                           ) : (
@@ -450,7 +473,9 @@ export const OwnersView: React.FC<OwnersViewProps> = ({
                           <button
                             type="button"
                             onClick={() => setExpandedOwnerId(isExpanded ? null : owner.id)}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
+                            aria-expanded={isExpanded}
+                            aria-label={isExpanded ? `Ocultar ${currentCampaignAnimals.length} animales de ${owner.nombreCompleto}` : `Ver ${currentCampaignAnimals.length} animales de ${owner.nombreCompleto}`}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                               currentCampaignAnimals.length > 0
                                 ? 'bg-emerald-100 text-emerald-900 border border-emerald-300 hover:bg-emerald-200 shadow-2xs'
                                 : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
@@ -465,6 +490,7 @@ export const OwnersView: React.FC<OwnersViewProps> = ({
                               className={`w-3 h-3 transition-transform duration-200 ${
                                 isExpanded ? 'rotate-180' : ''
                               }`}
+                              aria-hidden="true"
                             />
                           </button>
                         </td>
@@ -476,18 +502,20 @@ export const OwnersView: React.FC<OwnersViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleOpenEdit(owner)}
-                                className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition cursor-pointer"
+                                aria-label={`Editar propietario ${owner.nombreCompleto}`}
+                                className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                                 title="Editar datos del propietario"
                               >
-                                <Edit2 className="w-3.5 h-3.5" />
+                                <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleInitiateDeleteOwner(owner)}
-                                className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
+                                aria-label={`Eliminar propietario ${owner.nombreCompleto}`}
+                                className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
                                 title="Eliminar propietario"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                               </button>
                             </div>
                           </td>

@@ -1,6 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { supabase, DOCUMENTS_BUCKET } from './supabaseClient.js';
+import { supabase } from './supabaseClient.js';
+import {
+  uploadToR2,
+  downloadFromR2,
+  downloadRangeFromR2,
+  headR2Object,
+  deleteFromR2,
+  deleteManyFromR2,
+  listR2Objects,
+  getPresignedUploadUrl as createR2PresignedUploadUrl,
+  getPresignedDownloadUrl as createR2PresignedDownloadUrl,
+} from './r2Client.js';
 import {
   Animal,
   Owner,
@@ -434,23 +445,19 @@ export const dataAdapter = {
         }
       }
 
-      // 2. Localizar por prefijo `${id}_` cualquier archivo en Supabase Storage
+      // 2. Localizar por prefijo `${id}_` cualquier archivo en Cloudflare R2
       try {
-        const { data: matchedFiles } = await supabase.storage
-          .from(DOCUMENTS_BUCKET)
-          .list('', { search: id });
-        if (Array.isArray(matchedFiles)) {
-          for (const f of matchedFiles) {
-            if (f.name && f.name.startsWith(`${id}_`)) {
-              filesToDelete.add(f.name);
-            }
+        const matchedFiles = await listR2Objects(`${id}_`);
+        for (const f of matchedFiles) {
+          if (f.key) {
+            filesToDelete.add(f.key);
           }
         }
       } catch (err: any) {
         console.warn('Error listando archivos asociados al animal:', err.message);
       }
 
-      // 3. Eliminar los archivos físicos de Supabase Storage
+      // 3. Eliminar los archivos físicos de Cloudflare R2
       if (filesToDelete.size > 0) {
         await this.deleteDocuments(Array.from(filesToDelete));
       }
@@ -661,29 +668,55 @@ export const dataAdapter = {
     }
   },
 
-  // 10. ALMACENAMIENTO DE DOCUMENTOS (SUPABASE STORAGE)
+  // 10. ALMACENAMIENTO DE DOCUMENTOS (CLOUDFLARE R2)
   async uploadDocument(filename: string, buffer: Buffer, mimeType: string) {
-    const { data, error } = await supabase.storage
-      .from(DOCUMENTS_BUCKET)
-      .upload(filename, buffer, {
-        contentType: mimeType,
-        upsert: true,
-      });
-    if (error) throw error;
-    return data;
+    await uploadToR2(filename, buffer, mimeType);
+    return { key: filename };
   },
 
-  async downloadDocument(filename: string): Promise<{ data: Blob | null; error: any }> {
-    return await supabase.storage.from(DOCUMENTS_BUCKET).download(filename);
+  async downloadDocument(
+    filename: string
+  ): Promise<{ data: Buffer | null; contentType?: string; error: any }> {
+    try {
+      const result = await downloadFromR2(filename);
+      if (!result) return { data: null, error: new Error('Documento no encontrado en R2') };
+      return { data: result.buffer, contentType: result.contentType, error: null };
+    } catch (error: any) {
+      return { data: null, error };
+    }
+  },
+
+  async downloadDocumentRange(filename: string, start: number, end: number): Promise<Buffer | null> {
+    return await downloadRangeFromR2(filename, start, end);
+  },
+
+  async headDocument(filename: string) {
+    return await headR2Object(filename);
+  },
+
+  async getPresignedUploadUrl(filename: string, mimeType: string, expiresIn = 300): Promise<string> {
+    return await createR2PresignedUploadUrl(filename, mimeType, expiresIn);
+  },
+
+  async getPresignedDownloadUrl(
+    filename: string,
+    options: { expiresIn?: number; downloadFilename?: string; contentType?: string } = {}
+  ): Promise<string> {
+    return await createR2PresignedDownloadUrl(filename, options);
+  },
+
+  async listDocuments(prefix?: string) {
+    return await listR2Objects(prefix);
   },
 
   async deleteDocument(filename: string) {
-    return await supabase.storage.from(DOCUMENTS_BUCKET).remove([filename]);
+    await deleteFromR2(filename);
+    return { key: filename };
   },
 
   async deleteDocuments(filenames: string[]) {
     if (!filenames || filenames.length === 0) return;
-    return await supabase.storage.from(DOCUMENTS_BUCKET).remove(filenames);
+    await deleteManyFromR2(filenames);
   },
 
   // 11. MÓDULO ENTRADAS (COMUNICACIONES MARISMA DE HINOJOS - DOÑANA)
@@ -868,6 +901,34 @@ export const dataAdapter = {
 
   async deleteEntradaRemesa(id: string): Promise<void> {
     try {
+      // 0. Si la remesa tenía un archivo ODS persistido, eliminarlo del hosting y disco local
+      const { data: remRow } = await supabase
+        .from('entradas_remesas')
+        .select('archivo_ods_url')
+        .eq('id', id)
+        .maybeSingle();
+
+      if (remRow?.archivo_ods_url) {
+        const parts = remRow.archivo_ods_url.split('/');
+        const odsFilename = parts[parts.length - 1];
+        if (odsFilename) {
+          try {
+            await this.deleteDocument(odsFilename);
+          } catch (storageErr: any) {
+            console.warn(`[deleteEntradaRemesa] Aviso al borrar ODS remoto ${odsFilename}:`, storageErr.message);
+          }
+          try {
+            const localDocsDir = path.resolve(process.cwd(), 'uploads', 'documents');
+            const localOdsPath = path.join(localDocsDir, odsFilename);
+            if (fs.existsSync(localOdsPath)) {
+              fs.unlinkSync(localOdsPath);
+            }
+          } catch (localErr: any) {
+            console.warn(`[deleteEntradaRemesa] Aviso al borrar ODS local ${odsFilename}:`, localErr.message);
+          }
+        }
+      }
+
       // 1. Obtener animales de esta remesa que tengan guía de traslado para borrar los ficheros del hosting
       const { data: aniRows } = await supabase
         .from('entradas_animales')

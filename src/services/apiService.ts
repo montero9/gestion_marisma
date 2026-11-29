@@ -70,26 +70,90 @@ export const ApiService = {
     });
   },
 
-  // Subida de Archivos y Documentos
+  // Subida de Archivos y Documentos (Presigned URLs -> Cloudflare R2)
+  async uploadFileDirectToR2<T = any>(
+    presignEndpoint: string,
+    confirmEndpoint: string,
+    file: File,
+    extraPayload: Record<string, any> = {}
+  ): Promise<T> {
+    const lowerName = file.name.toLowerCase();
+    let contentType = file.type;
+    if (!contentType || (lowerName.endsWith('.zip') && contentType !== 'application/zip')) {
+      if (lowerName.endsWith('.pdf')) contentType = 'application/pdf';
+      else if (lowerName.endsWith('.png')) contentType = 'image/png';
+      else if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) contentType = 'image/jpeg';
+      else if (lowerName.endsWith('.zip')) contentType = 'application/zip';
+      else contentType = 'application/octet-stream';
+    }
+
+    const presign = await apiClient.request<{
+      uploadUrl: string;
+      storageFilename: string;
+      contentType: string;
+    }>(presignEndpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filename: file.name,
+        contentType,
+        size: file.size,
+        ...extraPayload,
+      }),
+    });
+
+    const putResponse = await fetch(presign.uploadUrl, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': presign.contentType,
+      },
+      body: file,
+    });
+
+    if (!putResponse.ok) {
+      throw new Error(`Error subiendo archivo al almacenamiento R2 (HTTP ${putResponse.status})`);
+    }
+
+    return apiClient.request<T>(confirmEndpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        storageFilename: presign.storageFilename,
+        originalName: file.name,
+        contentType: presign.contentType,
+        size: file.size,
+        ...extraPayload,
+      }),
+      timeoutMs: 120000,
+    });
+  },
+
   async uploadAnimalDocument(
     animalId: string,
     file: File,
     tipo: string,
-    nombre?: string
-  ): Promise<{ success: boolean; document: AnimalDocument; documents: AnimalDocument[] }> {
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('tipo', tipo);
-    if (nombre) formData.append('nombre', nombre);
-
-    return apiClient.uploadFile(`/api/animals/${animalId}/documents`, formData);
+    nombre?: string,
+    attachToAnimal = false
+  ): Promise<{ success: boolean; document: AnimalDocument; animal?: Animal }> {
+    return this.uploadFileDirectToR2(
+      `/api/animals/${encodeURIComponent(animalId)}/documents/presign`,
+      `/api/animals/${encodeURIComponent(animalId)}/documents/confirm`,
+      file,
+      { tipo, nombre, attachToAnimal }
+    );
   },
 
   async deleteAnimalDocument(
     animalId: string,
     docId: string
   ): Promise<{ success: boolean; documents: AnimalDocument[] }> {
-    return apiClient.request(`/api/animals/${animalId}/documents/${docId}`, {
+    return apiClient.request(`/api/animals/${encodeURIComponent(animalId)}/documents/${encodeURIComponent(docId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async deleteOrphanDocument(filename: string): Promise<{ success: boolean }> {
+    return apiClient.request(`/api/uploads/documents/${encodeURIComponent(filename)}`, {
       method: 'DELETE',
     });
   },
@@ -427,8 +491,12 @@ export const ApiService = {
   async getBackupStats(): Promise<{
     databaseSize: number;
     databaseLastModified: string;
+    databaseProvider?: string;
+    storageProvider?: string;
     documentsCount: number;
     documentsTotalSize: number;
+    documentsSizeBytes?: number;
+    documentsSizeFormatted?: string;
     animalsCount: number;
     movementsCount: number;
     ownersCount: number;
@@ -439,26 +507,29 @@ export const ApiService = {
   },
 
   async downloadBackupZip(): Promise<void> {
-    const url = `${apiClient.getBaseUrl()}/api/admin/backup/export`;
-    const token = apiClient.getToken();
-    const headers: Record<string, string> = {};
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const { downloadUrl, filename } = await apiClient.request<{
+      downloadUrl: string;
+      filename: string;
+    }>('/api/admin/backup/export-url', {
+      method: 'POST',
+      timeoutMs: 120000,
+    });
 
-    const res = await fetch(url, { headers });
+    const res = await fetch(downloadUrl);
     if (!res.ok) {
-      throw new Error(`Error ${res.status}: no se pudo generar la copia de seguridad`);
+      throw new Error(`Error ${res.status}: no se pudo descargar la copia de seguridad desde R2`);
     }
 
     const blob = await res.blob();
-    const downloadUrl = window.URL.createObjectURL(blob);
+    const objectUrl = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = downloadUrl;
+    a.href = objectUrl;
     const nowStr = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    a.download = `Copia_Seguridad_Marisma_Hinojos_${nowStr}.zip`;
+    a.download = filename || `Copia_Seguridad_Marisma_Hinojos_${nowStr}.zip`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    window.URL.revokeObjectURL(downloadUrl);
+    window.URL.revokeObjectURL(objectUrl);
   },
 
   async restoreBackupZip(file: File): Promise<{
@@ -467,9 +538,11 @@ export const ApiService = {
     documentosRestaurados?: number;
     copiaEmergenciaPrevia?: string;
   }> {
-    const formData = new FormData();
-    formData.append('file', file);
-    return apiClient.uploadFile('/api/admin/backup/restore-zip', formData);
+    return this.uploadFileDirectToR2(
+      '/api/admin/backup/restore-zip/presign',
+      '/api/admin/backup/restore-zip/process',
+      file
+    );
   },
 
   // 14. Módulo Entradas (Comunicaciones a Doñana)
@@ -531,14 +604,29 @@ export const ApiService = {
     });
   },
 
-  async uploadGuiaTraslado(formData: FormData): Promise<{
+  async uploadGuiaTraslado(
+    file: File,
+    metadata: {
+      animalId?: string;
+      remesaId?: string;
+      personaEntradaId?: string;
+      faena?: string;
+      plazaNumero?: string;
+      chip?: string;
+    }
+  ): Promise<{
     success: boolean;
     documentId: string;
     documentName: string;
     documentUrl: string;
     size: string;
   }> {
-    return apiClient.uploadFile('/api/entradas/upload-guia', formData);
+    return this.uploadFileDirectToR2(
+      '/api/entradas/upload-guia/presign',
+      '/api/entradas/upload-guia/confirm',
+      file,
+      metadata
+    );
   },
 
   async getAnimalEntradas(animalId: string): Promise<any[]> {

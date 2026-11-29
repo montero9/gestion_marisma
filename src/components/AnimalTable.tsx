@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Animal, AnimalType, Owner, User } from '../types/marisma';
 import { CAPAS_PELAJES } from '../constants/capas';
 import {
@@ -70,6 +70,18 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
   const [animalToDelete, setAnimalToDelete] = useState<Animal | null>(null);
   const [isSwapModalOpen, setIsSwapModalOpen] = useState(false);
   const [swapTargetAnimal, setSwapTargetAnimal] = useState<Animal | null>(null);
+
+  useEffect(() => {
+    if (!animalToDelete) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setAnimalToDelete(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [animalToDelete]);
 
   // Field-specific search filters
   const [filterPlaza, setFilterPlaza] = useState('');
@@ -317,21 +329,24 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
           {/* Narrower Search bar */}
           <div className="relative w-44 sm:w-56 md:w-60 shrink-0">
             <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-gray-400">
-              <Search className="w-3.5 h-3.5" />
+              <Search className="w-3.5 h-3.5" aria-hidden="true" />
             </div>
             <input
               type="text"
+              aria-label={tipo === 'BOVINO' ? 'Buscar plaza, ganadero, crotal' : 'Buscar plaza, ganadero, chip'}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={tipo === 'BOVINO' ? 'Buscar plaza, ganadero, crotal...' : 'Buscar plaza, ganadero, chip...'}
-              className="w-full pl-8 pr-7 py-1.5 border border-gray-300 rounded-lg text-xs sm:text-sm text-gray-900 bg-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 transition"
+              placeholder={tipo === 'BOVINO' ? 'Buscar plaza, ganadero, crotal…' : 'Buscar plaza, ganadero, chip…'}
+              className="w-full pl-8 pr-7 py-1.5 border border-gray-300 rounded-lg text-xs sm:text-sm text-gray-900 bg-white placeholder-gray-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:border-emerald-600 transition-colors"
             />
             {searchQuery && (
               <button
+                type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute inset-y-0 right-0 pr-2 flex items-center text-gray-400 hover:text-gray-600"
+                aria-label="Limpiar búsqueda"
+                className="absolute inset-y-0 right-0 pr-2 flex items-center text-gray-400 hover:text-gray-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             )}
           </div>
@@ -551,63 +566,75 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
             <thead>
               <tr className="bg-[#111827] text-white border-b border-gray-800 text-[11px] font-bold tracking-wider uppercase leading-tight">
                 <th
-                  onClick={() => {
-                    if (sortBy === 'plaza') {
-                      setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-                    } else {
-                      setSortBy('plaza');
-                      setSortDirection('asc');
-                    }
-                  }}
-                  className={`py-2.5 px-2 text-center whitespace-nowrap cursor-pointer transition select-none group ${
-                    sortBy === 'plaza'
-                      ? 'bg-gray-800 text-emerald-400 font-black'
-                      : 'hover:bg-gray-800/80 text-gray-200'
-                  }`}
-                  title="Ordenar por Nº de Plaza (haz clic para alternar ascendente/descendente o volver al orden de plazas original)"
+                  aria-sort={sortBy === 'plaza' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  className="py-1 px-1 text-center whitespace-nowrap"
                 >
-                  <div className="inline-flex items-center gap-1.5 justify-center">
-                    <span>Nº PLAZA</span>
-                    {sortBy === 'plaza' ? (
-                      sortDirection === 'asc' ? (
-                        <ArrowUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (sortBy === 'plaza') {
+                        setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+                      } else {
+                        setSortBy('plaza');
+                        setSortDirection('asc');
+                      }
+                    }}
+                    className={`w-full py-1.5 px-2 rounded cursor-pointer transition-colors select-none group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                      sortBy === 'plaza'
+                        ? 'bg-gray-800 text-emerald-400 font-black'
+                        : 'hover:bg-gray-800/80 text-gray-200'
+                    }`}
+                    title="Ordenar por Nº de Plaza (haz clic para alternar ascendente/descendente)"
+                  >
+                    <div className="inline-flex items-center gap-1.5 justify-center">
+                      <span>Nº PLAZA</span>
+                      {sortBy === 'plaza' ? (
+                        sortDirection === 'asc' ? (
+                          <ArrowUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <ArrowDown className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                        )
                       ) : (
-                        <ArrowDown className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      )
-                    ) : (
-                      <ArrowUpDown className="w-3 h-3 text-gray-400 group-hover:text-white shrink-0 opacity-70" />
-                    )}
-                  </div>
+                        <ArrowUpDown className="w-3 h-3 text-gray-400 group-hover:text-white shrink-0 opacity-70" aria-hidden="true" />
+                      )}
+                    </div>
+                  </button>
                 </th>
 
                 <th
-                  onClick={() => {
-                    if (sortBy === 'propietario') {
-                      setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-                    } else {
-                      setSortBy('propietario');
-                      setSortDirection('asc');
-                    }
-                  }}
-                  className={`py-2.5 px-2 w-[180px] max-w-[180px] leading-tight cursor-pointer transition select-none group ${
-                    sortBy === 'propietario'
-                      ? 'bg-gray-800 text-emerald-400 font-black'
-                      : 'hover:bg-gray-800/80 text-gray-200'
-                  }`}
-                  title="Ordenar alfabéticamente por Titular / Ganadero (agrupa todos los animales del mismo titular)"
+                  aria-sort={sortBy === 'propietario' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  className="py-1 px-1 w-[180px] max-w-[180px] leading-tight"
                 >
-                  <div className="flex items-center justify-between gap-1">
-                    <span>PROPIETARIO / GANADERO</span>
-                    {sortBy === 'propietario' ? (
-                      sortDirection === 'asc' ? (
-                        <ArrowUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (sortBy === 'propietario') {
+                        setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+                      } else {
+                        setSortBy('propietario');
+                        setSortDirection('asc');
+                      }
+                    }}
+                    className={`w-full text-left py-1.5 px-2 rounded cursor-pointer transition-colors select-none group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                      sortBy === 'propietario'
+                        ? 'bg-gray-800 text-emerald-400 font-black'
+                        : 'hover:bg-gray-800/80 text-gray-200'
+                    }`}
+                    title="Ordenar alfabéticamente por Titular / Ganadero"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span>PROPIETARIO / GANADERO</span>
+                      {sortBy === 'propietario' ? (
+                        sortDirection === 'asc' ? (
+                          <ArrowUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <ArrowDown className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                        )
                       ) : (
-                        <ArrowDown className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      )
-                    ) : (
-                      <ArrowUpDown className="w-3 h-3 text-gray-400 group-hover:text-white shrink-0 opacity-70" />
-                    )}
-                  </div>
+                        <ArrowUpDown className="w-3 h-3 text-gray-400 group-hover:text-white shrink-0 opacity-70" aria-hidden="true" />
+                      )}
+                    </div>
+                  </button>
                 </th>
                 <th className="py-2.5 px-2 whitespace-nowrap">
                   <div>IDENTIFICACIÓN</div>
@@ -740,10 +767,11 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
                             <button
                               type="button"
                               onClick={() => setAnimalToDelete(animal)}
-                              className="p-1.5 text-rose-600 hover:text-rose-800 hover:bg-rose-100 rounded transition cursor-pointer"
+                              aria-label={`Eliminar plaza vacante ${animal.plazaNumero}`}
+                              className="p-1.5 text-rose-600 hover:text-rose-800 hover:bg-rose-100 rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
                               title="Eliminar plaza vacante del censo"
                             >
-                              <Trash2 className="w-4 h-4" />
+                              <Trash2 className="w-4 h-4" aria-hidden="true" />
                             </button>
                           </div>
                         </td>
@@ -902,37 +930,45 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
                       >
                         <div className="flex items-center justify-center gap-1">
                           <button
+                            type="button"
                             onClick={() => onViewAnimal(animal)}
-                            className="p-1.5 text-gray-500 hover:text-emerald-700 hover:bg-emerald-50 rounded transition"
+                            aria-label={`Ver ficha oficial de plaza ${animal.plazaNumero}`}
+                            className="p-1.5 text-gray-500 hover:text-emerald-700 hover:bg-emerald-50 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                             title="Ver Ficha Oficial de Censo"
                           >
-                            <Eye className="w-4 h-4" />
+                            <Eye className="w-4 h-4" aria-hidden="true" />
                           </button>
 
                           {!isReadOnly && (
                             <>
                               <button
+                                type="button"
                                 onClick={() => onEditAnimal(animal)}
-                                className="p-1.5 text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded transition"
+                                aria-label={`Editar animal de plaza ${animal.plazaNumero}`}
+                                className="p-1.5 text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                                 title="Editar datos del animal o rastra"
                               >
-                                <Edit2 className="w-4 h-4" />
+                                <Edit2 className="w-4 h-4" aria-hidden="true" />
                               </button>
 
                               <button
+                                type="button"
                                 onClick={() => onRegisterMovement(animal)}
-                                className="p-1.5 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 rounded transition"
+                                aria-label={`Registrar movimiento para plaza ${animal.plazaNumero}`}
+                                className="p-1.5 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                                 title="Registrar Entrada / Salida de la Marisma"
                               >
-                                <ArrowLeftRight className="w-4 h-4" />
+                                <ArrowLeftRight className="w-4 h-4" aria-hidden="true" />
                               </button>
 
                               <button
+                                type="button"
                                 onClick={() => setAnimalToDelete(animal)}
-                                className="p-1.5 text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded transition cursor-pointer"
+                                aria-label={`Eliminar ${tipo === 'BOVINO' ? 'bovino' : 'animal'} plaza ${animal.plazaNumero} del censo`}
+                                className="p-1.5 text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
                                 title={`Eliminar ${tipo === 'BOVINO' ? 'bovino' : 'animal'} del censo`}
                               >
-                                <Trash2 className="w-4 h-4" />
+                                <Trash2 className="w-4 h-4" aria-hidden="true" />
                               </button>
                             </>
                           )}
@@ -974,18 +1010,28 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
 
       {/* Modal de confirmación para eliminar animal o plaza vacante */}
       {animalToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs overscroll-contain"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-animal-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setAnimalToDelete(null);
+            }
+          }}
+        >
           <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-gray-200 p-6 space-y-4 animate-in fade-in zoom-in-95">
             <div className="flex items-start gap-3">
-              <div className="p-3 bg-rose-100 text-rose-700 rounded-xl shrink-0">
+              <div className="p-3 bg-rose-100 text-rose-700 rounded-xl shrink-0" aria-hidden="true">
                 <Trash2 className="w-6 h-6" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-base font-black text-gray-900">
+                <h2 id="delete-animal-modal-title" className="text-base font-black text-gray-900">
                   {animalToDelete.esPlazaVacante
                     ? '¿Eliminar Plaza Vacante?'
                     : `¿Eliminar ${animalToDelete.tipo === 'BOVINO' ? 'Bovino' : 'Animal'} del Censo?`}
-                </h3>
+                </h2>
                 <p className="text-xs text-gray-600 leading-relaxed">
                   {animalToDelete.esPlazaVacante ? (
                     <>

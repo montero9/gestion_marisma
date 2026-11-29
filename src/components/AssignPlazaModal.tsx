@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Animal, AnimalType, User } from '../types/marisma';
 import { X, ArrowRight, Check, Plus, AlertCircle, Calendar, Sparkles } from 'lucide-react';
+import { dialogService } from '../services/dialogService';
 
 interface AssignPlazaModalProps {
   isOpen: boolean;
@@ -31,10 +32,20 @@ export const AssignPlazaModal: React.FC<AssignPlazaModalProps> = ({
     if (!isOpen) return;
     const originalOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
     return () => {
       document.body.style.overflow = originalOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen]);
+  }, [isOpen, onClose]);
 
   if (!isOpen || !vacantPlaza) return null;
 
@@ -49,7 +60,7 @@ export const AssignPlazaModal: React.FC<AssignPlazaModalProps> = ({
   const handleSubmitReentry = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedAnimal) {
-      alert('Por favor selecciona un animal para reincorporar a la plaza.');
+      dialogService.showWarning('Por favor selecciona un animal para reincorporar a la plaza.', 'Selección Requerida');
       return;
     }
     onConfirmReentry(vacantPlaza.id, selectedAnimal.id, fecha, numeroGuia.trim(), observaciones.trim());
@@ -57,7 +68,17 @@ export const AssignPlazaModal: React.FC<AssignPlazaModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs overscroll-contain">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs overscroll-contain"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="assign-plaza-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
+    >
       <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-gray-200 animate-in fade-in zoom-in-95">
         {/* Header */}
         <div className="bg-[#0b5333] text-white px-5 py-4 flex items-center justify-between shrink-0">
@@ -66,14 +87,19 @@ export const AssignPlazaModal: React.FC<AssignPlazaModalProps> = ({
               <span className="bg-amber-400 text-amber-950 font-black font-mono text-xs px-2 py-0.5 rounded">
                 PLAZA {vacantPlaza.plazaNumero}
               </span>
-              <h2 className="text-base font-bold">Asignar Animal a Plaza Vacante</h2>
+              <h2 id="assign-plaza-modal-title" className="text-base font-bold">Asignar Animal a Plaza Vacante</h2>
             </div>
             <p className="text-xs text-emerald-200 mt-0.5">
               Titular: {vacantPlaza.propietario} · Campaña {vacantPlaza.campana}
             </p>
           </div>
-          <button onClick={onClose} className="p-1 rounded text-emerald-200 hover:text-white">
-            <X className="w-5 h-5" />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Cerrar ventana"
+            className="p-1 rounded text-emerald-200 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+          >
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 

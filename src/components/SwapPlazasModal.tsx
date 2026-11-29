@@ -27,10 +27,20 @@ export const SwapPlazasModal: React.FC<SwapPlazasModalProps> = ({
     if (!isOpen) return;
     const originalOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
     return () => {
       document.body.style.overflow = originalOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen]);
+  }, [isOpen, onClose]);
 
   // Filter animals that have a valid plazaNumero in this campaign & type
   const availableAnimals = useMemo(() => {
@@ -77,18 +87,28 @@ export const SwapPlazasModal: React.FC<SwapPlazasModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs overscroll-contain">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs overscroll-contain"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="swap-plazas-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
+    >
       <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col border border-gray-200 overflow-hidden animate-in fade-in zoom-in-95 my-8">
         {/* Header */}
         <div className="bg-gradient-to-r from-indigo-900 to-indigo-800 text-white px-6 py-4 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-indigo-700/80 rounded-xl text-indigo-200">
+            <div className="p-2 bg-indigo-700/80 rounded-xl text-indigo-200" aria-hidden="true">
               <Repeat className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-bold text-base sm:text-lg">
+              <h2 id="swap-plazas-modal-title" className="font-bold text-base sm:text-lg">
                 Intercambio de Animales entre Plazas ({tipo})
-              </h3>
+              </h2>
               <p className="text-xs text-indigo-200">
                 Campaña {activeCampaign} · Los propietarios conservan la titularidad de su plaza
               </p>
@@ -97,9 +117,11 @@ export const SwapPlazasModal: React.FC<SwapPlazasModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="text-indigo-200 hover:text-white p-1 rounded-lg transition"
+            aria-label="Cerrar ventana"
+            className="text-indigo-200 hover:text-white p-1 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
+            title="Cerrar"
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -118,13 +140,15 @@ export const SwapPlazasModal: React.FC<SwapPlazasModalProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Plaza A Selector */}
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
-              <label className="block text-xs font-black uppercase text-slate-700">
+              <label htmlFor="swap-plaza-a" className="block text-xs font-black uppercase text-slate-700">
                 1. Primera Plaza (Plaza A)
               </label>
               <select
+                id="swap-plaza-a"
+                name="plazaA"
                 value={selectedAId}
                 onChange={(e) => setSelectedAId(e.target.value)}
-                className="w-full text-xs font-semibold p-2.5 bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                className="w-full text-xs font-semibold p-2.5 bg-white border border-slate-300 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
               >
                 {availableAnimals.map((a) => (
                   <option key={a.id} value={a.id} disabled={a.id === selectedBId}>
@@ -151,13 +175,15 @@ export const SwapPlazasModal: React.FC<SwapPlazasModalProps> = ({
 
             {/* Plaza B Selector */}
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
-              <label className="block text-xs font-black uppercase text-slate-700">
+              <label htmlFor="swap-plaza-b" className="block text-xs font-black uppercase text-slate-700">
                 2. Segunda Plaza (Plaza B)
               </label>
               <select
+                id="swap-plaza-b"
+                name="plazaB"
                 value={selectedBId}
                 onChange={(e) => setSelectedBId(e.target.value)}
-                className="w-full text-xs font-semibold p-2.5 bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                className="w-full text-xs font-semibold p-2.5 bg-white border border-slate-300 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
               >
                 {availableAnimals.map((a) => (
                   <option key={a.id} value={a.id} disabled={a.id === selectedAId}>
@@ -229,15 +255,18 @@ export const SwapPlazasModal: React.FC<SwapPlazasModalProps> = ({
 
           {/* Motivo del intercambio */}
           <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1">
+            <label htmlFor="swap-motivo" className="block text-xs font-bold text-gray-700 mb-1">
               Motivo u Observación de la Permuta (se añadirá a la ficha de ambos):
             </label>
             <input
+              id="swap-motivo"
+              name="motivo"
               type="text"
+              autoComplete="off"
               value={motivo}
               onChange={(e) => setMotivo(e.target.value)}
-              placeholder="ej. Permuta acordada entre ganaderos..."
-              className="w-full text-xs p-2.5 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+              placeholder="ej. Permuta acordada entre ganaderos…"
+              className="w-full text-xs p-2.5 bg-white border border-gray-300 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
             />
           </div>
 

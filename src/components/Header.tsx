@@ -32,7 +32,12 @@ export const Header: React.FC<HeaderProps> = ({
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-20 gap-4">
           {/* Logo & Municipal Title */}
-          <div className="flex items-center gap-3 cursor-pointer select-none" onClick={() => onSelectTab('EQUINO')}>
+          <button
+            type="button"
+            onClick={() => onSelectTab('EQUINO')}
+            aria-label="Ir al inicio: Censo Equino"
+            className="flex items-center gap-3 cursor-pointer select-none text-left rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+          >
             <HinojosLogo className="w-11 h-14" />
             <div>
               <div className="flex items-center gap-2">
@@ -44,79 +49,91 @@ export const Header: React.FC<HeaderProps> = ({
                 Control Ganadero
               </p>
             </div>
-          </div>
+          </button>
 
           {/* Navigation Tabs - Fixed, no slider */}
-          <nav className="hidden md:flex items-center space-x-1 lg:space-x-2 py-2">
+          <nav aria-label="Navegación principal" className="hidden md:flex items-center space-x-1 lg:space-x-2 py-2">
             <button
+              type="button"
               onClick={() => onSelectTab('EQUINO')}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+              aria-current={currentTab === 'EQUINO' ? 'page' : undefined}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
                 currentTab === 'EQUINO'
                   ? 'bg-emerald-800 text-white shadow-inner font-semibold'
                   : 'text-emerald-100 hover:bg-emerald-800/60 hover:text-white'
               }`}
             >
-              <span className="text-base">🐎</span>
+              <span className="text-base" aria-hidden="true">🐎</span>
               <span>Equino</span>
             </button>
 
             <button
+              type="button"
               onClick={() => onSelectTab('BOVINO')}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+              aria-current={currentTab === 'BOVINO' ? 'page' : undefined}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
                 currentTab === 'BOVINO'
                   ? 'bg-emerald-800 text-white shadow-inner font-semibold'
                   : 'text-emerald-100 hover:bg-emerald-800/60 hover:text-white'
               }`}
             >
-              <span className="text-base">🐂</span>
+              <span className="text-base" aria-hidden="true">🐂</span>
               <span>Bovino</span>
             </button>
 
             <button
+              type="button"
               onClick={() => onSelectTab('PROPIETARIOS')}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+              aria-current={currentTab === 'PROPIETARIOS' ? 'page' : undefined}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
                 currentTab === 'PROPIETARIOS'
                   ? 'bg-emerald-800 text-white shadow-inner font-semibold'
                   : 'text-emerald-100 hover:bg-emerald-800/60 hover:text-white'
               }`}
             >
-              <Users className="w-4 h-4" />
+              <Users className="w-4 h-4" aria-hidden="true" />
               <span>Propietarios</span>
             </button>
 
             <button
+              type="button"
               onClick={() => onSelectTab('HISTORICO')}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+              aria-current={currentTab === 'HISTORICO' ? 'page' : undefined}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
                 currentTab === 'HISTORICO'
                   ? 'bg-emerald-800 text-white shadow-inner font-semibold'
                   : 'text-emerald-100 hover:bg-emerald-800/60 hover:text-white'
               }`}
             >
-              <History className="w-4 h-4" />
+              <History className="w-4 h-4" aria-hidden="true" />
               <span>Histórico</span>
             </button>
 
             <button
+              type="button"
               onClick={() => onSelectTab('ENTRADAS')}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+              aria-current={currentTab === 'ENTRADAS' ? 'page' : undefined}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
                 currentTab === 'ENTRADAS'
                   ? 'bg-emerald-800 text-white shadow-inner font-semibold'
                   : 'text-emerald-100 hover:bg-emerald-800/60 hover:text-white'
               }`}
             >
-              <FileText className="w-4 h-4" />
+              <FileText className="w-4 h-4" aria-hidden="true" />
               <span>Entradas</span>
             </button>
 
             <button
+              type="button"
               onClick={() => onSelectTab('AJUSTES')}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+              aria-current={currentTab === 'AJUSTES' ? 'page' : undefined}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
                 currentTab === 'AJUSTES'
                   ? 'bg-emerald-800 text-white shadow-inner font-semibold'
                   : 'text-emerald-100 hover:bg-emerald-800/60 hover:text-white'
               }`}
             >
-              <Settings className="w-4 h-4" />
+              <Settings className="w-4 h-4" aria-hidden="true" />
               <span>Ajustes</span>
             </button>
           </nav>
@@ -138,7 +155,7 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
 
               {/* Avatar circle */}
-              <div className="w-8 h-8 rounded-full bg-emerald-600 text-white font-bold text-xs flex items-center justify-center border border-emerald-400 select-none">
+              <div className="w-8 h-8 rounded-full bg-emerald-600 text-white font-bold text-xs flex items-center justify-center border border-emerald-400 select-none" aria-hidden="true">
                 {currentUser.avatarInitials}
               </div>
             </div>
@@ -147,66 +164,78 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={onLogout}
-              className="flex items-center gap-1.5 px-3 py-2 bg-rose-900/80 hover:bg-rose-800 text-white text-xs font-bold rounded-lg border border-rose-600/60 transition shadow-sm cursor-pointer"
+              className="flex items-center gap-1.5 px-3 py-2 bg-rose-900/80 hover:bg-rose-800 text-white text-xs font-bold rounded-lg border border-rose-600/60 transition-colors shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
               title="Cerrar sesión de forma segura"
             >
-              <LogOut className="w-3.5 h-3.5 text-rose-200" />
+              <LogOut className="w-3.5 h-3.5 text-rose-200" aria-hidden="true" />
               <span>Salir</span>
             </button>
           </div>
         </div>
 
         {/* Mobile Navigation bar - 6 items fully visible, no slider */}
-        <div className="grid grid-cols-6 md:hidden py-2 border-t border-emerald-700/60 gap-1">
+        <nav aria-label="Navegación móvil" className="grid grid-cols-6 md:hidden py-2 border-t border-emerald-700/60 gap-1">
           <button
+            type="button"
             onClick={() => onSelectTab('EQUINO')}
-            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate ${
+            aria-current={currentTab === 'EQUINO' ? 'page' : undefined}
+            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
               currentTab === 'EQUINO' ? 'bg-emerald-800 text-white font-bold' : 'text-emerald-100'
             }`}
           >
-            🐎 Equino
+            <span aria-hidden="true">🐎 </span>Equino
           </button>
           <button
+            type="button"
             onClick={() => onSelectTab('BOVINO')}
-            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate ${
+            aria-current={currentTab === 'BOVINO' ? 'page' : undefined}
+            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
               currentTab === 'BOVINO' ? 'bg-emerald-800 text-white font-bold' : 'text-emerald-100'
             }`}
           >
-            🐂 Bovino
+            <span aria-hidden="true">🐂 </span>Bovino
           </button>
           <button
+            type="button"
             onClick={() => onSelectTab('PROPIETARIOS')}
-            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate ${
+            aria-current={currentTab === 'PROPIETARIOS' ? 'page' : undefined}
+            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
               currentTab === 'PROPIETARIOS' ? 'bg-emerald-800 text-white font-bold' : 'text-emerald-100'
             }`}
           >
-            👥 Censo
+            <span aria-hidden="true">👥 </span>Censo
           </button>
           <button
+            type="button"
             onClick={() => onSelectTab('HISTORICO')}
-            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate ${
+            aria-current={currentTab === 'HISTORICO' ? 'page' : undefined}
+            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
               currentTab === 'HISTORICO' ? 'bg-emerald-800 text-white font-bold' : 'text-emerald-100'
             }`}
           >
-            📋 Histórico
+            <span aria-hidden="true">📋 </span>Histórico
           </button>
           <button
+            type="button"
             onClick={() => onSelectTab('ENTRADAS')}
-            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate ${
+            aria-current={currentTab === 'ENTRADAS' ? 'page' : undefined}
+            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
               currentTab === 'ENTRADAS' ? 'bg-emerald-800 text-white font-bold' : 'text-emerald-100'
             }`}
           >
-            ✉️ Entradas
+            <span aria-hidden="true">✉️ </span>Entradas
           </button>
           <button
+            type="button"
             onClick={() => onSelectTab('AJUSTES')}
-            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate ${
+            aria-current={currentTab === 'AJUSTES' ? 'page' : undefined}
+            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
               currentTab === 'AJUSTES' ? 'bg-emerald-800 text-white font-bold' : 'text-emerald-100'
             }`}
           >
-            ⚙️ Ajustes
+            <span aria-hidden="true">⚙️ </span>Ajustes
           </button>
-        </div>
+        </nav>
       </div>
     </header>
   );

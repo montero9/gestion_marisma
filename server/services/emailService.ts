@@ -265,15 +265,14 @@ export async function sendEntradaEmail(params: {
               attachedFilesSet.add(rawFilename);
 
               let fileBuffer: Buffer | null = null;
-              // 1. Intentar descargar de Supabase Storage
+              // 1. Intentar descargar de Cloudflare R2
               try {
                 const { data, error } = await dataAdapter.downloadDocument(rawFilename);
                 if (data && !error) {
-                  const arrayBuffer = await data.arrayBuffer();
-                  fileBuffer = Buffer.from(arrayBuffer);
+                  fileBuffer = data;
                 }
               } catch (storageErr) {
-                console.warn(`[sendEntradaEmail] Error recuperando documento ${rawFilename} de storage:`, storageErr);
+                console.warn(`[sendEntradaEmail] Error recuperando documento ${rawFilename} de R2:`, storageErr);
               }
 
               // 2. Si no se descargó de Storage, probar en almacenamiento local (uploads/documents)
