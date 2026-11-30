@@ -114699,6 +114699,15 @@ var dataAdapter = {
     if (error3) throw error3;
     return mapMovementRow(data);
   },
+  async getMovementById(id) {
+    const { data, error: error3 } = await supabase.from("movements").select("*").eq("id", id).maybeSingle();
+    if (error3) throw error3;
+    return data ? mapMovementRow(data) : null;
+  },
+  async deleteMovement(id) {
+    const { error: error3 } = await supabase.from("movements").delete().eq("id", id);
+    if (error3) throw error3;
+  },
   // 9. AUDITORÍA
   async getAuditLogs(limit = 500) {
     const { data, error: error3 } = await supabase.from("audit_logs").select("*").order("fecha", { ascending: false }).limit(limit);
@@ -115639,25 +115648,6 @@ app.get("/api/animals/:id", async (req, res) => {
     res.status(500).json({ error: error3.message });
   }
 });
-app.post("/api/animals", async (req, res) => {
-  try {
-    const a5 = req.body;
-    if (a5.tipo === "BOVINO") a5.nombreAnimal = "";
-    const saved = await dataAdapter.saveAnimal(a5);
-    await auditLog(req, "ALTA", "ANIMAL", saved.plazaNumero || saved.id, {
-      tipo: saved.tipo,
-      plaza: saved.plazaNumero,
-      nombre: saved.nombreAnimal,
-      titular: saved.propietario,
-      crotal: saved.identificacion1,
-      campana: saved.campana
-    });
-    res.status(201).json(saved);
-  } catch (error3) {
-    console.error("Error en POST /api/animals:", error3);
-    res.status(500).json({ error: error3.message });
-  }
-});
 function isEntradaLinkedDocument(doc) {
   if (!doc) return false;
   if (doc.id && String(doc.id).startsWith("guia-")) return true;
@@ -115667,37 +115657,75 @@ function isEntradaLinkedDocument(doc) {
   }
   return false;
 }
-app.put("/api/animals/:id", async (req, res) => {
-  try {
-    const a5 = req.body;
-    a5.id = req.params.id;
-    if (a5.tipo === "BOVINO") a5.nombreAnimal = "";
-    const existing = await dataAdapter.getAnimalById(a5.id);
-    if (existing && Array.isArray(existing.documentos)) {
-      const nextIds = new Set((a5.documentos || []).map((d5) => d5.id).filter(Boolean));
-      const nextUrls = new Set((a5.documentos || []).map((d5) => d5.url).filter(Boolean));
-      for (const oldDoc of existing.documentos) {
-        const stillPresent = oldDoc.id && nextIds.has(oldDoc.id) || oldDoc.url && nextUrls.has(oldDoc.url);
-        if (!stillPresent && isEntradaLinkedDocument(oldDoc)) {
-          return res.status(400).json({
+async function saveAnimalWithLifecycle(req, a5) {
+  if (a5.tipo === "BOVINO") a5.nombreAnimal = "";
+  const existing = a5.id ? await dataAdapter.getAnimalById(a5.id) : null;
+  if (existing && Array.isArray(existing.documentos)) {
+    const nextIds = new Set((a5.documentos || []).map((d5) => d5.id).filter(Boolean));
+    const nextUrls = new Set((a5.documentos || []).map((d5) => d5.url).filter(Boolean));
+    for (const oldDoc of existing.documentos) {
+      const stillPresent = oldDoc.id && nextIds.has(oldDoc.id) || oldDoc.url && nextUrls.has(oldDoc.url);
+      if (!stillPresent && isEntradaLinkedDocument(oldDoc)) {
+        return {
+          status: 400,
+          body: {
             error: "No se puede eliminar desde la ficha del animal un documento subido desde Permisos de Entrada. Debe retirarlo desde la solicitud correspondiente en el m\xF3dulo de Entradas."
+          }
+        };
+      }
+    }
+  }
+  const oldProp = (existing?.propietario || "").trim();
+  const newProp = (a5.propietario || "").trim();
+  const isOwnerChangedManually = Boolean(
+    existing && !existing.esPlazaVacante && !a5.esPlazaVacante && oldProp && newProp && oldProp.toLowerCase() !== newProp.toLowerCase()
+  );
+  if (isOwnerChangedManually) {
+    a5.anotaciones = [
+      ...a5.anotaciones || [],
+      {
+        id: `ant-${Date.now()}-prop`,
+        fecha: getTodayDDMMYYYY(),
+        autor: req.user?.username || "Administrador",
+        categoria: "DOCUMENTAL",
+        texto: `Cambio de propietario: Titular anterior "${oldProp}" \u2192 Nuevo titular "${newProp}" (Plaza ${a5.plazaNumero}).`
+      }
+    ];
+  }
+  const saved = await dataAdapter.saveAnimal(a5);
+  if (existing && Array.isArray(existing.documentos)) {
+    const nextUrls = new Set((a5.documentos || []).map((d5) => d5.url).filter(Boolean));
+    for (const oldDoc of existing.documentos) {
+      if (oldDoc?.url && oldDoc.url.startsWith("/uploads/documents/") && !nextUrls.has(oldDoc.url)) {
+        const filename = path7.basename(oldDoc.url.split("?")[0]);
+        if (filename && !filename.startsWith("guia_")) {
+          await dataAdapter.deleteDocument(filename).catch(() => {
           });
         }
       }
     }
-    const saved = await dataAdapter.saveAnimal(a5);
-    if (existing && Array.isArray(existing.documentos)) {
-      const nextUrls = new Set((a5.documentos || []).map((d5) => d5.url).filter(Boolean));
-      for (const oldDoc of existing.documentos) {
-        if (oldDoc?.url && oldDoc.url.startsWith("/uploads/documents/") && !nextUrls.has(oldDoc.url)) {
-          const filename = path7.basename(oldDoc.url.split("?")[0]);
-          if (filename && !filename.startsWith("guia_")) {
-            await dataAdapter.deleteDocument(filename).catch(() => {
-            });
-          }
-        }
-      }
-    }
+  }
+  if (!existing) {
+    await auditLog(req, "ALTA", "ANIMAL", saved.plazaNumero || saved.id, {
+      tipo: saved.tipo,
+      plaza: saved.plazaNumero,
+      nombre: saved.nombreAnimal,
+      titular: saved.propietario,
+      crotal: saved.identificacion1,
+      campana: saved.campana
+    });
+    return { status: 201, body: saved };
+  }
+  if (isOwnerChangedManually) {
+    await auditLog(req, "CAMBIO_PROPIETARIO", "ANIMAL", saved.plazaNumero || saved.id, {
+      tipo: saved.tipo,
+      plaza: saved.plazaNumero,
+      nombre: saved.nombreAnimal,
+      propietarioAnterior: oldProp,
+      propietarioNuevo: newProp,
+      campana: saved.campana
+    });
+  } else {
     await auditLog(req, "MODIFICACION", "ANIMAL", saved.plazaNumero || saved.id, {
       tipo: saved.tipo,
       plaza: saved.plazaNumero,
@@ -115705,7 +115733,24 @@ app.put("/api/animals/:id", async (req, res) => {
       titular: saved.propietario,
       campana: saved.campana
     });
-    res.json(saved);
+  }
+  return { status: 200, body: saved };
+}
+app.post("/api/animals", async (req, res) => {
+  try {
+    const result = await saveAnimalWithLifecycle(req, req.body);
+    res.status(result.status).json(result.body);
+  } catch (error3) {
+    console.error("Error en POST /api/animals:", error3);
+    res.status(500).json({ error: error3.message });
+  }
+});
+app.put("/api/animals/:id", async (req, res) => {
+  try {
+    const a5 = req.body;
+    a5.id = req.params.id;
+    const result = await saveAnimalWithLifecycle(req, a5);
+    res.status(result.status).json(result.body);
   } catch (error3) {
     res.status(500).json({ error: error3.message });
   }
@@ -115744,7 +115789,7 @@ app.post("/api/animals/swap", async (req, res) => {
     const propA = animalA.propietario;
     const plazaB = animalB.plazaNumero;
     const propB = animalB.propietario;
-    const dateStr = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+    const dateStr = getTodayDDMMYYYY();
     const annotationTextA = motivo?.trim() ? `Permuta de plaza: El animal pasa a la Plaza ${plazaB} (Titular: ${propB}). Motivo: ${motivo.trim()}` : `Permuta de plaza: El animal pasa a la Plaza ${plazaB} (Titular: ${propB}).`;
     const annotationTextB = motivo?.trim() ? `Permuta de plaza: El animal pasa a la Plaza ${plazaA} (Titular: ${propA}). Motivo: ${motivo.trim()}` : `Permuta de plaza: El animal pasa a la Plaza ${plazaA} (Titular: ${propA}).`;
     animalA.anotaciones = [
@@ -116111,6 +116156,38 @@ app.get("/api/movements", async (req, res) => {
     res.status(500).json({ error: error3.message });
   }
 });
+async function getAnimalMovementsSorted(animal) {
+  const allMovements = await dataAdapter.getMovements();
+  const chip = (animal.identificacion1 || "").trim().toUpperCase();
+  return allMovements.filter((m3) => {
+    if (m3.animalId === animal.id) return true;
+    if (chip && m3.identificacion1 && m3.identificacion1.trim().toUpperCase() === chip) return true;
+    return false;
+  }).sort((a5, b5) => {
+    const dateA = new Date(a5.fecha).getTime();
+    const dateB = new Date(b5.fecha).getTime();
+    if (dateB !== dateA) return dateB - dateA;
+    return (b5.id || "").localeCompare(a5.id || "");
+  });
+}
+function applyLatestMovementToAnimal(animal, latestMovement) {
+  if (!latestMovement) {
+    animal.estadoPresencia = "DENTRO";
+    animal.fechaSalidaMarisma = void 0;
+    animal.esPlazaVacante = false;
+    return;
+  }
+  if (latestMovement.tipoMovimiento === "SALIDA") {
+    animal.estadoPresencia = "FUERA";
+    animal.fechaSalidaMarisma = latestMovement.fecha;
+    animal.esPlazaVacante = Boolean(latestMovement.liberarPlaza);
+  } else {
+    animal.estadoPresencia = "DENTRO";
+    animal.fechaEntradaMarisma = latestMovement.fecha;
+    animal.fechaSalidaMarisma = void 0;
+    animal.esPlazaVacante = false;
+  }
+}
 app.post("/api/movements", async (req, res) => {
   try {
     const m3 = req.body;
@@ -116145,6 +116222,107 @@ app.post("/api/movements", async (req, res) => {
     res.status(201).json(savedMovement);
   } catch (error3) {
     console.error("Error en POST /api/movements:", error3);
+    res.status(500).json({ error: error3.message });
+  }
+});
+app.put("/api/movements/:id", async (req, res) => {
+  try {
+    const existingMov = await dataAdapter.getMovementById(req.params.id);
+    if (!existingMov) {
+      return res.status(404).json({ error: "Movimiento no encontrado" });
+    }
+    const animal = await dataAdapter.getAnimalById(existingMov.animalId);
+    if (!animal) {
+      return res.status(404).json({ error: "El animal asociado al movimiento no existe" });
+    }
+    const animalMovements = await getAnimalMovementsSorted(animal);
+    if (animalMovements[0]?.id !== existingMov.id) {
+      return res.status(400).json({
+        error: "Solo se puede editar el \xFAltimo movimiento registrado de este animal para mantener la coherencia del historial."
+      });
+    }
+    const incoming = req.body || {};
+    const nextTipo = incoming.tipoMovimiento || existingMov.tipoMovimiento;
+    const nextLiberar = nextTipo === "SALIDA" ? Boolean(incoming.liberarPlaza) : false;
+    if (existingMov.liberarPlaza && (!nextLiberar || nextTipo === "ENTRADA")) {
+      const allAnimals = await dataAdapter.getAnimals();
+      const targetCampana = existingMov.campana || animal.campana;
+      const occupiedByOther = allAnimals.some(
+        (a5) => a5.id !== animal.id && !a5.esPlazaVacante && a5.campana === targetCampana && a5.plazaNumero === existingMov.plazaNumero
+      );
+      if (occupiedByOther) {
+        return res.status(400).json({
+          error: `No se puede revertir este movimiento porque la plaza ${existingMov.plazaNumero} ya ha sido reasignada a otro animal.`
+        });
+      }
+    }
+    const updatedMov = {
+      ...existingMov,
+      ...incoming,
+      id: existingMov.id,
+      animalId: existingMov.animalId,
+      campana: existingMov.campana || animal.campana,
+      identificacion1: existingMov.identificacion1 || animal.identificacion1,
+      tipoMovimiento: nextTipo,
+      liberarPlaza: nextLiberar
+    };
+    const saved = await dataAdapter.saveMovement(updatedMov);
+    applyLatestMovementToAnimal(animal, saved);
+    await dataAdapter.saveAnimal(animal);
+    await auditLog(req, "EDICION_MOVIMIENTO", "MOVIMIENTO", saved.id, {
+      tipo: saved.tipoMovimiento,
+      plaza: saved.plazaNumero,
+      animal: saved.nombreAnimal || saved.identificacion1,
+      fecha: saved.fecha,
+      motivo: saved.motivo
+    });
+    res.json(saved);
+  } catch (error3) {
+    console.error("Error en PUT /api/movements/:id:", error3);
+    res.status(500).json({ error: error3.message });
+  }
+});
+app.delete("/api/movements/:id", async (req, res) => {
+  try {
+    const existingMov = await dataAdapter.getMovementById(req.params.id);
+    if (!existingMov) {
+      return res.status(404).json({ error: "Movimiento no encontrado" });
+    }
+    const animal = await dataAdapter.getAnimalById(existingMov.animalId);
+    if (!animal) {
+      return res.status(404).json({ error: "El animal asociado al movimiento no existe" });
+    }
+    const animalMovements = await getAnimalMovementsSorted(animal);
+    if (animalMovements[0]?.id !== existingMov.id) {
+      return res.status(400).json({
+        error: "Solo se puede eliminar el \xFAltimo movimiento registrado de este animal para mantener la coherencia del historial."
+      });
+    }
+    if (existingMov.liberarPlaza) {
+      const allAnimals = await dataAdapter.getAnimals();
+      const targetCampana = existingMov.campana || animal.campana;
+      const occupiedByOther = allAnimals.some(
+        (a5) => a5.id !== animal.id && !a5.esPlazaVacante && a5.campana === targetCampana && a5.plazaNumero === existingMov.plazaNumero
+      );
+      if (occupiedByOther) {
+        return res.status(400).json({
+          error: `No se puede eliminar este movimiento porque la plaza ${existingMov.plazaNumero} ya ha sido reasignada a otro animal.`
+        });
+      }
+    }
+    await dataAdapter.deleteMovement(existingMov.id);
+    const remainingMovements = animalMovements.filter((m3) => m3.id !== existingMov.id);
+    applyLatestMovementToAnimal(animal, remainingMovements[0]);
+    await dataAdapter.saveAnimal(animal);
+    await auditLog(req, "ELIMINACION_MOVIMIENTO", "MOVIMIENTO", existingMov.id, {
+      tipo: existingMov.tipoMovimiento,
+      plaza: existingMov.plazaNumero,
+      animal: existingMov.nombreAnimal || existingMov.identificacion1,
+      fecha: existingMov.fecha
+    });
+    res.json({ success: true, id: existingMov.id });
+  } catch (error3) {
+    console.error("Error en DELETE /api/movements/:id:", error3);
     res.status(500).json({ error: error3.message });
   }
 });

@@ -267,8 +267,8 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
     });
   }, [remesas, filterEstado, searchTerm]);
 
-  // Paginación (máximo 15 remesas por página)
-  const ITEMS_PER_PAGE = 15;
+  // Paginación (máximo 5 remesas por página)
+  const ITEMS_PER_PAGE = 5;
   const [currentPage, setCurrentPage] = useState<number>(1);
 
   useEffect(() => {
@@ -290,6 +290,7 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
 
   return (
     <div className="space-y-6">
+      <div className={isConsultaOpen ? 'space-y-6 print:hidden' : 'space-y-6'}>
       {/* Cabecera del Módulo */}
       <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-5 sm:p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
@@ -682,6 +683,7 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
           </div>
         </div>
       )}
+      </div>
 
       {/* Modal Editor / Consulta */}
       <EntradaEditorModal

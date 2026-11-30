@@ -5,6 +5,7 @@ import {
   Owner,
   Animal,
 } from '../types/marisma';
+import { formatDateDDMMYYYY } from '../utils/dateUtils';
 import {
   X,
   Search,
@@ -253,9 +254,6 @@ export const EntradaConsultaPersonaModal: React.FC<EntradaConsultaPersonaModalPr
             <h1 className="text-lg font-black uppercase text-gray-900">
               AYUNTAMIENTO DE HINOJOS
             </h1>
-            <p className="text-xs uppercase font-bold text-gray-600">
-              Concejalía de Montes y Marisma de Hinojos · Espacio Natural de Doñana
-            </p>
             <h2 className="text-base font-bold mt-2 text-gray-900 underline">
               INFORME OFICIAL DE AUTORIZACIONES DE ACCESO A LA MARISMA
             </h2>
@@ -461,42 +459,50 @@ export const EntradaConsultaPersonaModal: React.FC<EntradaConsultaPersonaModalPr
           {accesosEncontrados.length > 0 ? (
             <div className="space-y-4">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl">
-                  <span className="text-[10px] font-bold text-emerald-800 uppercase block">
+                <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl flex flex-col justify-between">
+                  <span className="text-[10px] font-bold text-emerald-800 uppercase block min-h-[28px] leading-tight">
                     Total Entradas Autorizadas
                   </span>
-                  <span className="text-2xl font-black text-emerald-950">
-                    {metrics.total}{' '}
-                    <span className="text-xs font-normal text-emerald-700">veces</span>
-                  </span>
+                  <div className="mt-2">
+                    <span className="text-2xl font-black text-emerald-950">
+                      {metrics.total}{' '}
+                      <span className="text-xs font-normal text-emerald-700">veces</span>
+                    </span>
+                  </div>
                 </div>
 
-                <div className="p-3.5 bg-gray-50 border border-gray-200 rounded-xl">
-                  <span className="text-[10px] font-bold text-gray-500 uppercase block">
+                <div className="p-3.5 bg-gray-50 border border-gray-200 rounded-xl flex flex-col justify-between">
+                  <span className="text-[10px] font-bold text-gray-500 uppercase block min-h-[28px] leading-tight">
                     Como Titular Conductor
                   </span>
-                  <span className="text-2xl font-black text-gray-900">
-                    {metrics.titularCount}
-                  </span>
+                  <div className="mt-2">
+                    <span className="text-2xl font-black text-gray-900">
+                      {metrics.titularCount}
+                    </span>
+                  </div>
                 </div>
 
-                <div className="p-3.5 bg-gray-50 border border-gray-200 rounded-xl">
-                  <span className="text-[10px] font-bold text-gray-500 uppercase block">
+                <div className="p-3.5 bg-gray-50 border border-gray-200 rounded-xl flex flex-col justify-between">
+                  <span className="text-[10px] font-bold text-gray-500 uppercase block min-h-[28px] leading-tight">
                     Como Acompañante
                   </span>
-                  <span className="text-2xl font-black text-gray-900">
-                    {metrics.acompananteCount}
-                  </span>
+                  <div className="mt-2">
+                    <span className="text-2xl font-black text-gray-900">
+                      {metrics.acompananteCount}
+                    </span>
+                  </div>
                 </div>
 
-                <div className="p-3.5 bg-blue-50 border border-blue-200 rounded-xl">
-                  <span className="text-[10px] font-bold text-blue-800 uppercase block">
+                <div className="p-3.5 bg-blue-50 border border-blue-200 rounded-xl flex flex-col justify-between">
+                  <span className="text-[10px] font-bold text-blue-800 uppercase block min-h-[28px] leading-tight">
                     Equinos Movilizados
                   </span>
-                  <span className="text-2xl font-black text-blue-950">
-                    {metrics.animalesCount}{' '}
-                    <span className="text-xs font-normal text-blue-700">caballos</span>
-                  </span>
+                  <div className="mt-2">
+                    <span className="text-2xl font-black text-blue-950">
+                      {metrics.animalesCount}{' '}
+                      <span className="text-xs font-normal text-blue-700">caballos</span>
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -517,7 +523,7 @@ export const EntradaConsultaPersonaModal: React.FC<EntradaConsultaPersonaModalPr
               </div>
 
               {/* Tabla Detallada Cronológica de Accesos */}
-              <div className="border border-gray-200 rounded-xl overflow-hidden shadow-2xs">
+              <div className="border border-gray-200 rounded-xl overflow-hidden print:border print:border-gray-300 print:rounded-lg shadow-2xs print:shadow-none">
                 <div className="bg-gray-100 p-2.5 border-b border-gray-200 font-bold text-xs text-gray-800 flex items-center justify-between">
                   <span>Detalle Cronológico de Entradas Autorizadas</span>
                   <span className="text-[11px] text-gray-500 font-normal">
@@ -525,16 +531,16 @@ export const EntradaConsultaPersonaModal: React.FC<EntradaConsultaPersonaModalPr
                   </span>
                 </div>
 
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs text-left">
+                <div className="overflow-x-auto print:overflow-hidden">
+                  <table className="w-full text-xs text-left print:text-[10px] print:table-fixed">
                     <thead className="bg-gray-50 text-gray-600 text-[11px] border-b border-gray-200">
                       <tr>
-                        <th className="p-2.5">Fecha y Día</th>
-                        <th className="p-2.5">Rol en Vehículo</th>
-                        <th className="p-2.5">Matrícula(s)</th>
-                        <th className="p-2.5">Faena</th>
-                        <th className="p-2.5">Equinos Asociados</th>
-                        <th className="p-2.5 text-center">Estado Doñana</th>
+                        <th className="p-2.5 print:py-2 print:px-1.5 print:w-[22%]">Fecha y Día</th>
+                        <th className="p-2.5 print:py-2 print:px-1.5 print:w-[24%]">Rol en Vehículo</th>
+                        <th className="p-2.5 print:py-2 print:px-1.5 print:w-[11%]">Matrícula(s)</th>
+                        <th className="p-2.5 print:py-2 print:px-1.5 print:w-[13%]">Faena</th>
+                        <th className="p-2.5 print:py-2 print:px-1.5 print:w-[18%]">Equinos Asociados</th>
+                        <th className="p-2.5 print:py-2 print:px-1.5 text-center print:w-[12%]">Estado Doñana</th>
                         <th className="p-2.5 text-right print:hidden">Acción</th>
                       </tr>
                     </thead>
@@ -544,31 +550,31 @@ export const EntradaConsultaPersonaModal: React.FC<EntradaConsultaPersonaModalPr
                         const r = item.remesa;
                         return (
                           <tr key={`${p.id}-${idx}`} className="hover:bg-gray-50/80 transition">
-                            <td className="p-2.5">
+                            <td className="p-2.5 print:py-2 print:px-1.5 align-middle break-words">
                               <span className="font-bold text-gray-900 block">
-                                {p.diaSemana || ''} {p.fecha || ''}
+                                {p.diaSemana || ''} {p.fecha ? formatDateDDMMYYYY(p.fecha) : ''}
                               </span>
-                              <span className="text-[10px] text-gray-500 truncate block max-w-[140px]">
+                              <span className="text-[10px] text-gray-500 truncate block max-w-[140px] print:max-w-none">
                                 {r.tituloOficial}
                               </span>
                             </td>
-                            <td className="p-2.5">
+                            <td className="p-2.5 print:py-2 print:px-1.5 align-middle break-words">
                               {p.esTitular ? (
-                                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                                <span className="text-[10px] print:text-[9px] font-black uppercase px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 inline-block">
                                   Titular Conductor
                                 </span>
                               ) : (
-                                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-gray-100 text-gray-700">
+                                <span className="text-[10px] print:text-[9px] font-black uppercase px-2 py-0.5 rounded bg-gray-100 text-gray-700 inline-block">
                                   Acompañante {item.titularNombre ? `de ${item.titularNombre}` : ''}
                                 </span>
                               )}
                             </td>
-                            <td className="p-2.5 font-mono text-[11px] text-gray-700">
+                            <td className="p-2.5 print:py-2 print:px-1.5 align-middle font-mono text-[11px] print:text-[10px] text-gray-700 break-words">
                               {p.matriculas || '—'}
                             </td>
-                            <td className="p-2.5">
+                            <td className="p-2.5 print:py-2 print:px-1.5 align-middle">
                               <span
-                                className={`text-[11px] font-bold ${
+                                className={`text-[11px] print:text-[10px] font-bold ${
                                   p.faena === 'SOLTAR'
                                     ? 'text-emerald-700'
                                     : p.faena === 'RECOGER'
@@ -579,25 +585,25 @@ export const EntradaConsultaPersonaModal: React.FC<EntradaConsultaPersonaModalPr
                                 {p.faena}
                               </span>
                             </td>
-                            <td className="p-2.5">
+                            <td className="p-2.5 print:py-2 print:px-1.5 align-middle break-words">
                               {p.animales && p.animales.length > 0 ? (
                                 <div className="space-y-0.5">
                                   {p.animales.map((ani) => (
                                     <span
                                       key={ani.id}
-                                      className="inline-block text-[10px] bg-emerald-50 text-emerald-950 border border-emerald-200 px-1.5 py-0.5 rounded mr-1"
+                                      className="inline-block text-[10px] print:text-[9px] bg-emerald-50 text-emerald-950 border border-emerald-200 px-1.5 py-0.5 rounded mr-1 mb-0.5"
                                     >
                                       {ani.plazaNumero} ({ani.identificacionChip})
                                     </span>
                                   ))}
                                 </div>
                               ) : (
-                                <span className="text-gray-400 italic text-[11px]">Sin ganado</span>
+                                <span className="text-gray-400 italic text-[11px] print:text-[10px]">Sin ganado</span>
                               )}
                             </td>
-                            <td className="p-2.5 text-center">
+                            <td className="p-2.5 print:py-2 print:px-1.5 align-middle text-center">
                               <span
-                                className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                                className={`text-[10px] print:text-[9px] font-black uppercase px-2 py-0.5 rounded-full inline-block ${
                                   r.estado === 'ENVIADO'
                                     ? 'bg-emerald-100 text-emerald-800'
                                     : 'bg-amber-100 text-amber-900'

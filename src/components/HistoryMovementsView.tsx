@@ -8,7 +8,6 @@ import {
   FileSpreadsheet,
   MessageSquare,
   X,
-  RotateCcw,
   FolderOpen,
   FileText,
   Tag,
@@ -16,6 +15,8 @@ import {
   Layers,
   Baby,
   Calendar,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { formatDateDDMMYY } from '../utils/dateUtils';
 import { exportMovimientosODS } from '../utils/odsCronologicoExport';
@@ -391,6 +392,84 @@ export const HistoryMovementsView: React.FC<HistoryMovementsViewProps> = ({
       });
   }, [movements, animals, selectedEspecie, filterType, cronologicoCampana, movSearch]);
 
+  // Paginación: 6 expedientes por página y 10 movimientos en Libro Cronológico
+  const EXPEDIENTES_PER_PAGE = 6;
+  const MOVEMENTS_PER_PAGE = 10;
+  const [expedientePage, setExpedientePage] = useState<number>(1);
+  const [cronologicoPage, setCronologicoPage] = useState<number>(1);
+
+  const totalExpedientePages = Math.ceil(filteredAnimalRecords.length / EXPEDIENTES_PER_PAGE) || 1;
+  const paginatedAnimalRecords = useMemo(() => {
+    const start = (expedientePage - 1) * EXPEDIENTES_PER_PAGE;
+    return filteredAnimalRecords.slice(start, start + EXPEDIENTES_PER_PAGE);
+  }, [filteredAnimalRecords, expedientePage]);
+
+  const totalCronologicoPages = Math.ceil(filteredMovements.length / MOVEMENTS_PER_PAGE) || 1;
+  const paginatedMovements = useMemo(() => {
+    const start = (cronologicoPage - 1) * MOVEMENTS_PER_PAGE;
+    return filteredMovements.slice(start, start + MOVEMENTS_PER_PAGE);
+  }, [filteredMovements, cronologicoPage]);
+
+  useEffect(() => {
+    setExpedientePage(1);
+  }, [expedienteEspecie, expedienteEstado, expedienteCampana, expedienteSearch]);
+
+  useEffect(() => {
+    setCronologicoPage(1);
+  }, [selectedEspecie, filterType, cronologicoCampana, movSearch]);
+
+  useEffect(() => {
+    if (expedientePage > totalExpedientePages) setExpedientePage(totalExpedientePages);
+  }, [expedientePage, totalExpedientePages]);
+
+  useEffect(() => {
+    if (cronologicoPage > totalCronologicoPages) setCronologicoPage(totalCronologicoPages);
+  }, [cronologicoPage, totalCronologicoPages]);
+
+  const renderPaginationBar = (
+    page: number,
+    totalPages: number,
+    totalItems: number,
+    itemsPerPage: number,
+    unitLabel: string,
+    onPageChange: (nextPage: number) => void
+  ) => {
+    if (totalItems <= itemsPerPage) return null;
+    return (
+      <div className="px-4 py-3 bg-gray-50 border-t border-gray-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+        <span className="text-gray-500 font-medium">
+          Mostrando <span className="font-bold text-gray-800">{(page - 1) * itemsPerPage + 1}</span> a{' '}
+          <span className="font-bold text-gray-800">{Math.min(page * itemsPerPage, totalItems)}</span> de{' '}
+          <span className="font-bold text-gray-800">{totalItems}</span> {unitLabel}
+        </span>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onPageChange(Math.max(1, page - 1))}
+            disabled={page === 1}
+            className="px-3 py-1.5 border border-gray-300 rounded-lg text-xs font-bold text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1 cursor-pointer"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+            <span>Anterior</span>
+          </button>
+          <span className="px-2 font-semibold text-gray-600">
+            Página {page} de {totalPages}
+          </span>
+          <button
+            type="button"
+            onClick={() => onPageChange(Math.min(totalPages, page + 1))}
+            disabled={page === totalPages}
+            className="px-3 py-1.5 border border-gray-300 rounded-lg text-xs font-bold text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1 cursor-pointer"
+          >
+            <span>Siguiente</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   // ODS Export for Chronological movements
   const [isExportingOds, setIsExportingOds] = useState(false);
   const handleExportODS = async () => {
@@ -733,23 +812,6 @@ export const HistoryMovementsView: React.FC<HistoryMovementsViewProps> = ({
               <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
               <span>{isExportingOds ? 'Exportando…' : 'Exportar ODS'}</span>
             </button>
-
-            {/* Botón para limpiar filtros en Cronológico si hay búsqueda o filtros activos */}
-            {(movSearch || selectedEspecie !== 'TODOS' || filterType !== 'TODOS' || cronologicoCampana !== 'TODAS') && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMovSearch('');
-                  setSelectedEspecie('TODOS');
-                  setFilterType('TODOS');
-                  setCronologicoCampana('TODAS');
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs text-rose-700 hover:text-rose-900 hover:bg-rose-50 rounded-lg border border-rose-200 transition font-bold cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-                <span>Restablecer Filtros</span>
-              </button>
-            )}
           </div>
         )}
       </div>
@@ -767,19 +829,18 @@ export const HistoryMovementsView: React.FC<HistoryMovementsViewProps> = ({
                   <th className="py-3 px-4 text-center">ESTADO Y PLAZA</th>
                   <th className="py-3 px-4 text-center">HISTORIAL MOVIMIENTOS</th>
                   <th className="py-3 px-4 text-center">EXPEDIENTE (DOCS & NOTAS)</th>
-                  <th className="py-3 px-4 text-center">ACCIONES</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-200 bg-white">
                 {filteredAnimalRecords.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-12 text-center text-gray-500 font-medium">
+                    <td colSpan={6} className="py-12 text-center text-gray-500 font-medium">
                       <FolderOpen className="w-10 h-10 text-gray-300 mx-auto mb-2" />
                       No se encontraron expedientes con los filtros seleccionados.
                     </td>
                   </tr>
                 ) : (
-                  filteredAnimalRecords.map((rec) => {
+                  paginatedAnimalRecords.map((rec) => {
                     const isEquino = rec.animal.tipo === 'EQUINO';
                     const hasMicrochip = Boolean(rec.animal.identificacion1 && rec.animal.identificacion1.trim());
                     const hasUeln = Boolean(rec.animal.identificacion2 && rec.animal.identificacion2.trim());
@@ -954,23 +1015,6 @@ export const HistoryMovementsView: React.FC<HistoryMovementsViewProps> = ({
                             </span>
                           </div>
                         </td>
-
-                        {/* Acciones */}
-                        <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                          {rec.canRestore && rec.ultimoMovimiento && onRestoreAnimal ? (
-                            <button
-                              type="button"
-                              onClick={() => onRestoreAnimal(rec.animal, rec.ultimoMovimiento!)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white transition shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-400 cursor-pointer"
-                              title="Reintegrar animal y adjudicarle una nueva plaza libre"
-                            >
-                              <RotateCcw className="w-3.5 h-3.5" />
-                              <span>Restaurar</span>
-                            </button>
-                          ) : (
-                            <span className="text-gray-300 text-xs font-mono">-</span>
-                          )}
-                        </td>
                       </tr>
                     );
                   })
@@ -978,6 +1022,14 @@ export const HistoryMovementsView: React.FC<HistoryMovementsViewProps> = ({
               </tbody>
             </table>
           </div>
+          {renderPaginationBar(
+            expedientePage,
+            totalExpedientePages,
+            filteredAnimalRecords.length,
+            EXPEDIENTES_PER_PAGE,
+            'expedientes',
+            setExpedientePage
+          )}
         </div>
       )}
 
@@ -995,18 +1047,17 @@ export const HistoryMovementsView: React.FC<HistoryMovementsViewProps> = ({
                   <th className="py-3 px-4 w-[180px] max-w-[180px] leading-tight">IDENTIFICACIÓN / ANIMAL</th>
                   <th className="py-3 px-4">PROPIETARIO / GANADERO</th>
                   <th className="py-3 px-4 text-center">OBSERVACIONES</th>
-                  <th className="py-3 px-4 text-center">ACCIONES</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-200 bg-white">
                 {filteredMovements.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-10 text-center text-gray-500 font-medium">
+                    <td colSpan={7} className="py-10 text-center text-gray-500 font-medium">
                       No hay registros de movimientos para los filtros seleccionados.
                     </td>
                   </tr>
                 ) : (
-                  filteredMovements.map((mov) => {
+                  paginatedMovements.map((mov) => {
                     const animal =
                       animals.find((a) => a.id === mov.animalId) ||
                       (mov.identificacion1
@@ -1169,23 +1220,6 @@ export const HistoryMovementsView: React.FC<HistoryMovementsViewProps> = ({
                             <span className="text-gray-400 text-xs italic">Sin notas</span>
                           )}
                         </td>
-
-                        {/* Acciones */}
-                        <td className="py-3 px-4 text-center whitespace-nowrap">
-                          {canRestore && onRestoreAnimal ? (
-                            <button
-                              type="button"
-                              onClick={() => onRestoreAnimal(targetAnimal, mov)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white transition shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-400 cursor-pointer"
-                              title="Restaurar animal a una plaza libre de la marisma"
-                            >
-                              <RotateCcw className="w-3.5 h-3.5" />
-                              <span>Restaurar</span>
-                            </button>
-                          ) : (
-                            <span className="text-gray-300 text-xs font-mono">-</span>
-                          )}
-                        </td>
                       </tr>
                     );
                   })
@@ -1193,6 +1227,14 @@ export const HistoryMovementsView: React.FC<HistoryMovementsViewProps> = ({
               </tbody>
             </table>
           </div>
+          {renderPaginationBar(
+            cronologicoPage,
+            totalCronologicoPages,
+            filteredMovements.length,
+            MOVEMENTS_PER_PAGE,
+            'movimientos',
+            setCronologicoPage
+          )}
         </div>
       )}
 

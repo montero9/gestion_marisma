@@ -619,6 +619,17 @@ export const dataAdapter = {
     return mapMovementRow(data);
   },
 
+  async getMovementById(id: string): Promise<Movement | null> {
+    const { data, error } = await supabase.from('movements').select('*').eq('id', id).maybeSingle();
+    if (error) throw error;
+    return data ? mapMovementRow(data) : null;
+  },
+
+  async deleteMovement(id: string): Promise<void> {
+    const { error } = await supabase.from('movements').delete().eq('id', id);
+    if (error) throw error;
+  },
+
   // 9. AUDITORÍA
   async getAuditLogs(limit = 500): Promise<AuditLog[]> {
     const { data, error } = await supabase

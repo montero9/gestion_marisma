@@ -12,6 +12,15 @@ import {
 
 export type NavTab = 'EQUINO' | 'BOVINO' | 'PROPIETARIOS' | 'ENTRADAS' | 'HISTORICO' | 'AJUSTES';
 
+const TAB_HREFS: Record<NavTab, string> = {
+  EQUINO: '/equinos',
+  BOVINO: '/bovinos',
+  PROPIETARIOS: '/ganaderos',
+  HISTORICO: '/historico',
+  ENTRADAS: '/entradas',
+  AJUSTES: '/ajustes/estadisticas',
+};
+
 interface HeaderProps {
   currentTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
@@ -27,16 +36,25 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenLoginModal,
   onLogout,
 }) => {
+  const handleNavClick = (tab: NavTab, e: React.MouseEvent<HTMLAnchorElement>) => {
+    // Permitir apertura nativa del navegador en nueva pestaña con Ctrl/Cmd, Shift, Alt o botón central
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) {
+      return;
+    }
+    e.preventDefault();
+    onSelectTab(tab);
+  };
+
   return (
-    <header className="bg-[#0b5333] text-white shadow-md sticky top-0 z-40">
+    <header className="bg-[#0b5333] text-white shadow-md sticky top-0 z-40 print:hidden">
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-20 gap-4">
           {/* Logo & Municipal Title */}
-          <button
-            type="button"
-            onClick={() => onSelectTab('EQUINO')}
+          <a
+            href={TAB_HREFS.EQUINO}
+            onClick={(e) => handleNavClick('EQUINO', e)}
             aria-label="Ir al inicio: Censo Equino"
-            className="flex items-center gap-3 cursor-pointer select-none text-left rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+            className="flex items-center gap-3 cursor-pointer select-none text-left rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 no-underline"
           >
             <HinojosLogo className="w-11 h-14" />
             <div>
@@ -49,15 +67,15 @@ export const Header: React.FC<HeaderProps> = ({
                 Control Ganadero
               </p>
             </div>
-          </button>
+          </a>
 
           {/* Navigation Tabs - Fixed, no slider */}
-          <nav aria-label="Navegación principal" className="hidden md:flex items-center space-x-1 lg:space-x-2 py-2">
-            <button
-              type="button"
-              onClick={() => onSelectTab('EQUINO')}
+          <nav aria-label="Navegación principal" className="hidden xl:flex items-center space-x-1 lg:space-x-2 py-2">
+            <a
+              href={TAB_HREFS.EQUINO}
+              onClick={(e) => handleNavClick('EQUINO', e)}
               aria-current={currentTab === 'EQUINO' ? 'page' : undefined}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 no-underline ${
                 currentTab === 'EQUINO'
                   ? 'bg-emerald-800 text-white shadow-inner font-semibold'
                   : 'text-emerald-100 hover:bg-emerald-800/60 hover:text-white'
@@ -65,13 +83,13 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <span className="text-base" aria-hidden="true">🐎</span>
               <span>Equino</span>
-            </button>
+            </a>
 
-            <button
-              type="button"
-              onClick={() => onSelectTab('BOVINO')}
+            <a
+              href={TAB_HREFS.BOVINO}
+              onClick={(e) => handleNavClick('BOVINO', e)}
               aria-current={currentTab === 'BOVINO' ? 'page' : undefined}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 no-underline ${
                 currentTab === 'BOVINO'
                   ? 'bg-emerald-800 text-white shadow-inner font-semibold'
                   : 'text-emerald-100 hover:bg-emerald-800/60 hover:text-white'
@@ -79,13 +97,13 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <span className="text-base" aria-hidden="true">🐂</span>
               <span>Bovino</span>
-            </button>
+            </a>
 
-            <button
-              type="button"
-              onClick={() => onSelectTab('PROPIETARIOS')}
+            <a
+              href={TAB_HREFS.PROPIETARIOS}
+              onClick={(e) => handleNavClick('PROPIETARIOS', e)}
               aria-current={currentTab === 'PROPIETARIOS' ? 'page' : undefined}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 no-underline ${
                 currentTab === 'PROPIETARIOS'
                   ? 'bg-emerald-800 text-white shadow-inner font-semibold'
                   : 'text-emerald-100 hover:bg-emerald-800/60 hover:text-white'
@@ -93,13 +111,13 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <Users className="w-4 h-4" aria-hidden="true" />
               <span>Propietarios</span>
-            </button>
+            </a>
 
-            <button
-              type="button"
-              onClick={() => onSelectTab('HISTORICO')}
+            <a
+              href={TAB_HREFS.HISTORICO}
+              onClick={(e) => handleNavClick('HISTORICO', e)}
               aria-current={currentTab === 'HISTORICO' ? 'page' : undefined}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 no-underline ${
                 currentTab === 'HISTORICO'
                   ? 'bg-emerald-800 text-white shadow-inner font-semibold'
                   : 'text-emerald-100 hover:bg-emerald-800/60 hover:text-white'
@@ -107,13 +125,13 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <History className="w-4 h-4" aria-hidden="true" />
               <span>Histórico</span>
-            </button>
+            </a>
 
-            <button
-              type="button"
-              onClick={() => onSelectTab('ENTRADAS')}
+            <a
+              href={TAB_HREFS.ENTRADAS}
+              onClick={(e) => handleNavClick('ENTRADAS', e)}
               aria-current={currentTab === 'ENTRADAS' ? 'page' : undefined}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 no-underline ${
                 currentTab === 'ENTRADAS'
                   ? 'bg-emerald-800 text-white shadow-inner font-semibold'
                   : 'text-emerald-100 hover:bg-emerald-800/60 hover:text-white'
@@ -121,13 +139,13 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <FileText className="w-4 h-4" aria-hidden="true" />
               <span>Entradas</span>
-            </button>
+            </a>
 
-            <button
-              type="button"
-              onClick={() => onSelectTab('AJUSTES')}
+            <a
+              href={TAB_HREFS.AJUSTES}
+              onClick={(e) => handleNavClick('AJUSTES', e)}
               aria-current={currentTab === 'AJUSTES' ? 'page' : undefined}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 no-underline ${
                 currentTab === 'AJUSTES'
                   ? 'bg-emerald-800 text-white shadow-inner font-semibold'
                   : 'text-emerald-100 hover:bg-emerald-800/60 hover:text-white'
@@ -135,7 +153,7 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <Settings className="w-4 h-4" aria-hidden="true" />
               <span>Ajustes</span>
-            </button>
+            </a>
           </nav>
 
           {/* User profile & actions */}
@@ -173,68 +191,68 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Mobile Navigation bar - 6 items fully visible, no slider */}
-        <nav aria-label="Navegación móvil" className="grid grid-cols-6 md:hidden py-2 border-t border-emerald-700/60 gap-1">
-          <button
-            type="button"
-            onClick={() => onSelectTab('EQUINO')}
+        {/* Mobile & Tablet/Half-screen Navigation bar - 6 items fully visible, no slider */}
+        <nav aria-label="Navegación móvil" className="grid grid-cols-6 xl:hidden py-2 border-t border-emerald-700/60 gap-1">
+          <a
+            href={TAB_HREFS.EQUINO}
+            onClick={(e) => handleNavClick('EQUINO', e)}
             aria-current={currentTab === 'EQUINO' ? 'page' : undefined}
-            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
+            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 no-underline block ${
               currentTab === 'EQUINO' ? 'bg-emerald-800 text-white font-bold' : 'text-emerald-100'
             }`}
           >
             <span aria-hidden="true">🐎 </span>Equino
-          </button>
-          <button
-            type="button"
-            onClick={() => onSelectTab('BOVINO')}
+          </a>
+          <a
+            href={TAB_HREFS.BOVINO}
+            onClick={(e) => handleNavClick('BOVINO', e)}
             aria-current={currentTab === 'BOVINO' ? 'page' : undefined}
-            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
+            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 no-underline block ${
               currentTab === 'BOVINO' ? 'bg-emerald-800 text-white font-bold' : 'text-emerald-100'
             }`}
           >
             <span aria-hidden="true">🐂 </span>Bovino
-          </button>
-          <button
-            type="button"
-            onClick={() => onSelectTab('PROPIETARIOS')}
+          </a>
+          <a
+            href={TAB_HREFS.PROPIETARIOS}
+            onClick={(e) => handleNavClick('PROPIETARIOS', e)}
             aria-current={currentTab === 'PROPIETARIOS' ? 'page' : undefined}
-            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
+            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 no-underline block ${
               currentTab === 'PROPIETARIOS' ? 'bg-emerald-800 text-white font-bold' : 'text-emerald-100'
             }`}
           >
             <span aria-hidden="true">👥 </span>Censo
-          </button>
-          <button
-            type="button"
-            onClick={() => onSelectTab('HISTORICO')}
+          </a>
+          <a
+            href={TAB_HREFS.HISTORICO}
+            onClick={(e) => handleNavClick('HISTORICO', e)}
             aria-current={currentTab === 'HISTORICO' ? 'page' : undefined}
-            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
+            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 no-underline block ${
               currentTab === 'HISTORICO' ? 'bg-emerald-800 text-white font-bold' : 'text-emerald-100'
             }`}
           >
             <span aria-hidden="true">📋 </span>Histórico
-          </button>
-          <button
-            type="button"
-            onClick={() => onSelectTab('ENTRADAS')}
+          </a>
+          <a
+            href={TAB_HREFS.ENTRADAS}
+            onClick={(e) => handleNavClick('ENTRADAS', e)}
             aria-current={currentTab === 'ENTRADAS' ? 'page' : undefined}
-            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
+            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 no-underline block ${
               currentTab === 'ENTRADAS' ? 'bg-emerald-800 text-white font-bold' : 'text-emerald-100'
             }`}
           >
             <span aria-hidden="true">✉️ </span>Entradas
-          </button>
-          <button
-            type="button"
-            onClick={() => onSelectTab('AJUSTES')}
+          </a>
+          <a
+            href={TAB_HREFS.AJUSTES}
+            onClick={(e) => handleNavClick('AJUSTES', e)}
             aria-current={currentTab === 'AJUSTES' ? 'page' : undefined}
-            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
+            className={`py-1.5 px-1 rounded-md text-xs font-medium text-center truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 no-underline block ${
               currentTab === 'AJUSTES' ? 'bg-emerald-800 text-white font-bold' : 'text-emerald-100'
             }`}
           >
             <span aria-hidden="true">⚙️ </span>Ajustes
-          </button>
+          </a>
         </nav>
       </div>
     </header>

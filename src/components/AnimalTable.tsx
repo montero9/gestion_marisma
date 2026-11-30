@@ -763,17 +763,21 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
                           className="py-2.5 px-1.5 text-center whitespace-nowrap"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <div className="flex items-center justify-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setAnimalToDelete(animal)}
-                              aria-label={`Eliminar plaza vacante ${animal.plazaNumero}`}
-                              className="p-1.5 text-rose-600 hover:text-rose-800 hover:bg-rose-100 rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
-                              title="Eliminar plaza vacante del censo"
-                            >
-                              <Trash2 className="w-4 h-4" aria-hidden="true" />
-                            </button>
-                          </div>
+                          {!isReadOnly ? (
+                            <div className="flex items-center justify-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setAnimalToDelete(animal)}
+                                aria-label={`Eliminar plaza vacante ${animal.plazaNumero}`}
+                                className="p-1.5 text-rose-600 hover:text-rose-800 hover:bg-rose-100 rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                                title="Eliminar plaza vacante del censo"
+                              >
+                                <Trash2 className="w-4 h-4" aria-hidden="true" />
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-gray-400">-</span>
+                          )}
                         </td>
                       </tr>
                     );

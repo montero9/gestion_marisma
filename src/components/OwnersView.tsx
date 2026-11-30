@@ -682,6 +682,7 @@ export const OwnersView: React.FC<OwnersViewProps> = ({
         <AssociationsModal
           associations={associations}
           owners={owners}
+          isReadOnly={isReadOnly}
           onClose={() => setIsAssociationModalOpen(false)}
           onSaveAssociation={onSaveAssociation}
           onDeleteAssociation={onDeleteAssociation}
@@ -1480,6 +1481,7 @@ const OwnerModal: React.FC<OwnerModalProps> = ({
 interface AssociationsModalProps {
   associations: Association[];
   owners: Owner[];
+  isReadOnly?: boolean;
   onClose: () => void;
   onSaveAssociation: (association: Association, isUpdate?: boolean) => Promise<void>;
   onDeleteAssociation: (id: string, reassignTo?: string) => Promise<void>;
@@ -1488,6 +1490,7 @@ interface AssociationsModalProps {
 const AssociationsModal: React.FC<AssociationsModalProps> = ({
   associations,
   owners,
+  isReadOnly = false,
   onClose,
   onSaveAssociation,
   onDeleteAssociation,
@@ -1660,6 +1663,7 @@ const AssociationsModal: React.FC<AssociationsModalProps> = ({
           )}
 
           {/* Form to Add / Edit Association */}
+          {!isReadOnly && (
           <form
             onSubmit={handleFormSubmit}
             className={`p-4 rounded-xl border space-y-3 text-xs sm:text-sm transition ${
@@ -1752,6 +1756,7 @@ const AssociationsModal: React.FC<AssociationsModalProps> = ({
               </button>
             </div>
           </form>
+          )}
 
           {/* List of Registered Associations */}
           <div className="space-y-2.5">
@@ -1796,22 +1801,24 @@ const AssociationsModal: React.FC<AssociationsModalProps> = ({
                         </p>
                       </div>
 
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          onClick={() => handleStartEdit(asoc)}
-                          className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded transition"
-                          title="Editar asociación"
-                        >
-                          <Edit2 className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleInitiateDelete(asoc)}
-                          className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded transition"
-                          title="Eliminar asociación"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
+                      {!isReadOnly && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            onClick={() => handleStartEdit(asoc)}
+                            className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded transition"
+                            title="Editar asociación"
+                          >
+                            <Edit2 className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleInitiateDelete(asoc)}
+                            className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded transition"
+                            title="Eliminar asociación"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}

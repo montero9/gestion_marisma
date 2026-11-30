@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Animal, AnimalType, Owner, Rastra, AnimalDocument, Annotation, User, PresenceStatus } from '../types/marisma';
+import { Animal, AnimalType, Owner, Rastra, AnimalDocument, Annotation, User, PresenceStatus, Movement } from '../types/marisma';
 import { apiClient } from '../services/apiClient';
 import { ApiService } from '../services/apiService';
 import { dialogService } from '../services/dialogService';
-import { formatDateDDMMYYYY } from '../utils/dateUtils';
+import { formatDateDDMMYYYY, formatDateDDMMYY } from '../utils/dateUtils';
 import { DocumentViewerModal, DocumentToView } from './DocumentViewerModal';
 import {
   CAPAS_PELAJES,
@@ -29,7 +29,12 @@ import {
   Check,
   Eye,
   Lock,
+  History,
+  ArrowDownLeft,
+  ArrowUpRight,
 } from 'lucide-react';
+
+type AnimalModalTab = 'DATOS' | 'RASTRA' | 'DOCUMENTOS' | 'ANOTACIONES' | 'MOVIMIENTOS';
 
 interface AnimalModalProps {
   isOpen: boolean;
@@ -41,6 +46,10 @@ interface AnimalModalProps {
   defaultCampana: string;
   owners: Owner[];
   currentUser: User;
+  movements?: Movement[];
+  initialTab?: AnimalModalTab;
+  onUpdateMovement?: (movement: Movement) => Promise<void>;
+  onDeleteMovement?: (movementId: string) => Promise<void>;
 }
 
 export const AnimalModal: React.FC<AnimalModalProps> = ({
@@ -53,6 +62,10 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
   defaultCampana,
   owners,
   currentUser,
+  movements = [],
+  initialTab = 'DATOS',
+  onUpdateMovement,
+  onDeleteMovement,
 }) => {
   useEffect(() => {
     if (!isOpen) return;
@@ -70,7 +83,29 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
   const rastraDateInputRef = useRef<HTMLInputElement>(null);
 
   // Active Tab
-  const [activeTab, setActiveTab] = useState<'DATOS' | 'RASTRA' | 'DOCUMENTOS' | 'ANOTACIONES'>('DATOS');
+  const [activeTab, setActiveTab] = useState<AnimalModalTab>(initialTab);
+
+  // Movements editing state (only latest movement editable/deletable)
+  const [editingMovementId, setEditingMovementId] = useState<string | null>(null);
+  const [editMovDraft, setEditMovDraft] = useState<Movement | null>(null);
+  const [isProcessingMovement, setIsProcessingMovement] = useState(false);
+
+  const animalMovements = useMemo(() => {
+    if (!initialAnimal) return [];
+    const chip = (initialAnimal.identificacion1 || '').trim().toUpperCase();
+    return movements
+      .filter((m) => {
+        if (m.animalId === initialAnimal.id) return true;
+        if (chip && m.identificacion1 && m.identificacion1.trim().toUpperCase() === chip) return true;
+        return false;
+      })
+      .sort((a, b) => {
+        const dateA = new Date(a.fecha).getTime();
+        const dateB = new Date(b.fecha).getTime();
+        if (dateB !== dateA) return dateB - dateA;
+        return (b.id || '').localeCompare(a.id || '');
+      });
+  }, [movements, initialAnimal]);
 
   // Animal Form State
   const [tipo, setTipo] = useState<AnimalType>(initialAnimal?.tipo || defaultTipo);
@@ -123,6 +158,12 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
   const [uploadError, setUploadError] = useState('');
   const [viewingDoc, setViewingDoc] = useState<DocumentToView | null>(null);
   const unsavedDocUrlsRef = useRef<Set<string>>(new Set());
+  const initialSnapshotRef = useRef<{
+    datos: string;
+    rastra: string;
+    documentos: string;
+    anotaciones: string;
+  } | null>(null);
 
   const isDocumentFromEntrada = (doc?: AnimalDocument | null): boolean => {
     if (!doc) return false;
@@ -146,8 +187,84 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
     }
   };
 
-  const handleClose = () => {
+  const handleClose = async () => {
     const pendingUrls = Array.from(unsavedDocUrlsRef.current);
+    const snapshot = initialSnapshotRef.current;
+
+    const currentDatos = JSON.stringify({
+      tipo,
+      campana,
+      plazaNumero,
+      propietario,
+      finca,
+      identificacion1,
+      identificacion2,
+      nombreAnimal,
+      sexo,
+      fechaNacimiento,
+      capa,
+      fechaUltimaRevision,
+      estadoPresencia,
+    });
+    const currentRastra = JSON.stringify({
+      hasRastra,
+      rastraPropietario,
+      rastraChip,
+      rastraUeln,
+      rastraNombre,
+      rastraSexo,
+      rastraFN,
+      rastraCapa,
+      rastraFechaEntrada,
+      rastraFechaSalida,
+      rastraObservaciones,
+    });
+    const currentDocs = JSON.stringify(documentos);
+    const currentAnotaciones = JSON.stringify(anotaciones);
+
+    const changes: string[] = [];
+    if (snapshot) {
+      if (currentDatos !== snapshot.datos) {
+        changes.push('• Datos básicos del animal');
+      }
+      if (currentRastra !== snapshot.rastra) {
+        changes.push('• Datos de la rastra / cría');
+      }
+      if (currentDocs !== snapshot.documentos || pendingUrls.length > 0) {
+        const pendingNames = documentos
+          .filter((d) => d.url && unsavedDocUrlsRef.current.has(d.url))
+          .map((d) => d.nombre || 'Documento adjunto');
+        if (pendingNames.length > 0) {
+          changes.push(`• Documentos nuevos sin guardar (${pendingNames.join(', ')})`);
+        } else {
+          changes.push('• Documentos adjuntos del animal');
+        }
+      }
+      if (currentAnotaciones !== snapshot.anotaciones || newNoteText.trim().length > 0 || editingNoteId !== null) {
+        changes.push('• Anotaciones del cuaderno de campo');
+      }
+      if (editingMovementId !== null) {
+        changes.push('• Edición de movimiento en curso');
+      }
+    }
+
+    if (changes.length > 0) {
+      const r2Note =
+        pendingUrls.length > 0
+          ? `\n\nAdemás, los archivos recién subidos se eliminarán automáticamente del almacenamiento.`
+          : '';
+      const confirmed = await dialogService.confirm({
+        title: 'Cambios sin guardar',
+        type: 'warning',
+        message:
+          `Tienes cambios pendientes sin guardar en las siguientes secciones:\n\n${changes.join('\n')}${r2Note}\n\n` +
+          `Si cierras la ventana sin pulsar "Guardar", se perderán estos cambios. ¿Deseas cerrar igualmente?`,
+        confirmText: 'Sí, cerrar y descartar',
+        cancelText: 'Seguir editando',
+      });
+      if (!confirmed) return;
+    }
+
     unsavedDocUrlsRef.current.clear();
     for (const url of pendingUrls) {
       const filename = url.split('?')[0].split('/').pop();
@@ -166,12 +283,21 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
   const [editingNoteText, setEditingNoteText] = useState('');
   const [editingNoteCategoria, setEditingNoteCategoria] = useState<Annotation['categoria']>('REVISION');
 
+  const lastOpenedKeyRef = useRef<string | null>(null);
+
   // Sync state whenever modal opens or initialAnimal changes
   useEffect(() => {
+    if (!isOpen) {
+      lastOpenedKeyRef.current = null;
+      return;
+    }
     if (isOpen) {
       unsavedDocUrlsRef.current.clear();
       setEditingNoteId(null);
       setEditingNoteText('');
+      setEditingMovementId(null);
+      setEditMovDraft(null);
+      setIsProcessingMovement(false);
       setUploadError('');
       setIsUploadingDoc(false);
       if (initialAnimal) {
@@ -204,6 +330,39 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
         setRastraObservaciones(initialAnimal.rastra?.observaciones || '');
         setDocumentos(initialAnimal.documentos || []);
         setAnotaciones(initialAnimal.anotaciones || []);
+        initialSnapshotRef.current = {
+          datos: JSON.stringify({
+            tipo: initialAnimal.tipo,
+            campana: initialAnimal.campana,
+            plazaNumero: initialAnimal.plazaNumero,
+            propietario: initialAnimal.propietario,
+            finca: initialAnimal.finca,
+            identificacion1: initialAnimal.identificacion1,
+            identificacion2: initialAnimal.identificacion2,
+            nombreAnimal: initialAnimal.nombreAnimal,
+            sexo: initialAnimal.sexo,
+            fechaNacimiento: initialAnimal.fechaNacimiento,
+            capa: initialAnimal.capa || (initialAnimal.tipo === 'BOVINO' ? 'OTRO' : 'TORDO'),
+            fechaUltimaRevision: initialAnimal.fechaUltimaRevision || '',
+            estadoPresencia:
+              initialAnimal.estadoPresencia === 'PLAZA_VACANTE' ? 'DENTRO' : initialAnimal.estadoPresencia,
+          }),
+          rastra: JSON.stringify({
+            hasRastra: !!initialAnimal.rastra,
+            rastraPropietario: initialAnimal.rastra?.propietarioRastra || '',
+            rastraChip: initialAnimal.rastra?.rastrasChip || '',
+            rastraUeln: initialAnimal.rastra?.ueln || '',
+            rastraNombre: initialAnimal.rastra?.nombre || '',
+            rastraSexo: initialAnimal.rastra?.sexo || 'H',
+            rastraFN: initialAnimal.rastra?.fechaNacimiento || '',
+            rastraCapa: initialAnimal.rastra?.capa || 'TORDO',
+            rastraFechaEntrada: initialAnimal.rastra?.fechaEntrada || '',
+            rastraFechaSalida: initialAnimal.rastra?.fechaSalida || '',
+            rastraObservaciones: initialAnimal.rastra?.observaciones || '',
+          }),
+          documentos: JSON.stringify(initialAnimal.documentos || []),
+          anotaciones: JSON.stringify(initialAnimal.anotaciones || []),
+        };
       } else {
         setDraftAnimalId(`ani-${defaultTipo.toLowerCase()}-${Date.now()}`);
         const prefix = defaultTipo === 'BOVINO' ? 'HIN' : 'HI';
@@ -234,10 +393,46 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
         setRastraObservaciones('');
         setDocumentos([]);
         setAnotaciones([]);
+        initialSnapshotRef.current = {
+          datos: JSON.stringify({
+            tipo: defaultTipo,
+            campana: defaultCampana,
+            plazaNumero: nextCorrelative,
+            propietario: '',
+            finca: 'HINOJOS',
+            identificacion1: '',
+            identificacion2: '',
+            nombreAnimal: '',
+            sexo: 'H',
+            fechaNacimiento: '',
+            capa: defaultTipo === 'BOVINO' ? 'OTRO' : 'TORDO',
+            fechaUltimaRevision: '',
+            estadoPresencia: 'DENTRO',
+          }),
+          rastra: JSON.stringify({
+            hasRastra: false,
+            rastraPropietario: '',
+            rastraChip: '',
+            rastraUeln: '',
+            rastraNombre: '',
+            rastraSexo: 'H',
+            rastraFN: '',
+            rastraCapa: 'TORDO',
+            rastraFechaEntrada: '',
+            rastraFechaSalida: '',
+            rastraObservaciones: '',
+          }),
+          documentos: JSON.stringify([]),
+          anotaciones: JSON.stringify([]),
+        };
       }
-      setActiveTab('DATOS');
+      const openKey = `${initialAnimal?.id || 'new'}:${initialTab}`;
+      if (lastOpenedKeyRef.current !== openKey) {
+        lastOpenedKeyRef.current = openKey;
+        setActiveTab(initialAnimal ? initialTab : 'DATOS');
+      }
     }
-  }, [isOpen, initialAnimal, existingAnimals, defaultTipo, defaultCampana]);
+  }, [isOpen, initialAnimal, existingAnimals, defaultTipo, defaultCampana, initialTab]);
 
   // Filtrar propietarios estrictamente por la campaña del animal para evitar duplicados del histórico
   const campaignOwners = useMemo(() => {
@@ -535,6 +730,63 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
     setEditingNoteText('');
   };
 
+  // Latest Movement Edit / Delete handlers
+  const handleStartEditLatestMovement = (mov: Movement) => {
+    setEditingMovementId(mov.id);
+    setEditMovDraft({ ...mov });
+  };
+
+  const handleCancelEditLatestMovement = () => {
+    setEditingMovementId(null);
+    setEditMovDraft(null);
+  };
+
+  const handleSaveEditLatestMovement = async () => {
+    if (!editMovDraft || !onUpdateMovement) return;
+    if (!editMovDraft.fecha?.trim()) {
+      dialogService.showWarning('La fecha del movimiento es obligatoria.', 'Campo Obligatorio');
+      return;
+    }
+    setIsProcessingMovement(true);
+    try {
+      await onUpdateMovement(editMovDraft);
+      setEditingMovementId(null);
+      setEditMovDraft(null);
+      if (editMovDraft.tipoMovimiento === 'SALIDA') {
+        setEstadoPresencia('FUERA');
+      } else {
+        setEstadoPresencia('DENTRO');
+      }
+    } finally {
+      setIsProcessingMovement(false);
+    }
+  };
+
+  const handleDeleteLatestMovement = async (mov: Movement) => {
+    if (!onDeleteMovement) return;
+    const confirmed = await dialogService.confirm({
+      title: 'Eliminar Último Movimiento',
+      type: 'warning',
+      message:
+        `¿Está seguro de que desea eliminar el último movimiento (${mov.tipoMovimiento} del ${formatDateDDMMYY(
+          mov.fecha
+        )})?\n\n` +
+        `El estado de presencia del animal en el censo se revertirá automáticamente al movimiento anterior (o En Marisma si no quedan movimientos previos).`,
+      confirmText: 'Sí, eliminar movimiento',
+      cancelText: 'Cancelar',
+    });
+    if (!confirmed) return;
+
+    setIsProcessingMovement(true);
+    try {
+      await onDeleteMovement(mov.id);
+      setEditingMovementId(null);
+      setEditMovDraft(null);
+    } finally {
+      setIsProcessingMovement(false);
+    }
+  };
+
   // Submit
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -750,6 +1002,24 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
             <MessageSquare className="w-4 h-4 text-emerald-600" />
             <span>Anotaciones ({anotaciones.length})</span>
           </button>
+
+          {isEditing && (
+            <button
+              type="button"
+              disabled={!isAnimalFormUnlocked}
+              onClick={() => setActiveTab('MOVIMIENTOS')}
+              className={`py-2 px-3 border-b-2 transition flex items-center gap-1.5 whitespace-nowrap ${
+                !isAnimalFormUnlocked
+                  ? 'opacity-40 cursor-not-allowed border-transparent text-gray-400'
+                  : activeTab === 'MOVIMIENTOS'
+                  ? 'border-emerald-700 text-emerald-900 bg-white rounded-t-lg shadow-xs'
+                  : 'border-transparent text-gray-500 hover:text-gray-900'
+              }`}
+            >
+              <History className="w-4 h-4 text-amber-600" />
+              <span>Entradas/Salidas ({animalMovements.length})</span>
+            </button>
+          )}
         </div>
 
         {/* Modal Form Content */}
@@ -1689,6 +1959,279 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                   </div>
                 )}
               </div>
+            </div>
+          )}
+
+          {/* TAB 5: HISTORIAL DE MOVIMIENTOS DEL ANIMAL */}
+          {activeTab === 'MOVIMIENTOS' && isEditing && (
+            <div className="space-y-4">
+              {animalMovements.length === 0 ? (
+                <div className="text-center py-10 text-gray-500 text-xs bg-gray-50 border border-dashed border-gray-300 rounded-xl">
+                  Este animal no tiene movimientos registrados todavía.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {animalMovements.map((mov, index) => {
+                    const isLatest = index === 0;
+                    const isAdmin = currentUser?.rol === 'ADMINISTRADOR';
+                    const isEditingThis = editingMovementId === mov.id && editMovDraft;
+                    const isEntrada = mov.tipoMovimiento === 'ENTRADA';
+
+                    return (
+                      <div
+                        key={mov.id}
+                        className={`p-4 rounded-xl border transition ${
+                          isLatest
+                            ? 'bg-white border-emerald-300 shadow-xs'
+                            : 'bg-gray-50/80 border-gray-200 opacity-90'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-gray-100">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                                isEntrada
+                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                  : 'bg-rose-100 text-rose-800 border border-rose-300'
+                              }`}
+                            >
+                              {isEntrada ? (
+                                <ArrowDownLeft className="w-3.5 h-3.5" />
+                              ) : (
+                                <ArrowUpRight className="w-3.5 h-3.5" />
+                              )}
+                              <span>{mov.tipoMovimiento}</span>
+                            </span>
+                            <span className="text-xs font-bold text-gray-900">
+                              {formatDateDDMMYY(mov.fecha)}
+                            </span>
+                            {mov.campana && (
+                              <span className="text-[11px] font-semibold bg-slate-100 text-slate-700 px-2 py-0.5 rounded border border-slate-200">
+                                Campaña {mov.campana}
+                              </span>
+                            )}
+                            {isLatest ? (
+                              <span className="text-[10px] font-bold uppercase tracking-wider bg-emerald-600 text-white px-2 py-0.5 rounded-full">
+                                Último movimiento
+                              </span>
+                            ) : (
+                              <span
+                                className="inline-flex items-center gap-1 text-[11px] text-gray-500 bg-gray-100 px-2 py-0.5 rounded border border-gray-200"
+                                title="Solo se puede editar o eliminar el último movimiento para evitar inconsistencias"
+                              >
+                                <Lock className="w-3 h-3 text-gray-400" />
+                                <span>Bloqueado</span>
+                              </span>
+                            )}
+                          </div>
+
+                          {isLatest && isAdmin && !isEditingThis && (
+                            <div className="flex items-center gap-1.5">
+                              {onUpdateMovement && (
+                                <button
+                                  type="button"
+                                  disabled={isProcessingMovement}
+                                  onClick={() => handleStartEditLatestMovement(mov)}
+                                  className="px-2.5 py-1 text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                  title="Editar último movimiento"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                  <span>Editar</span>
+                                </button>
+                              )}
+                              {onDeleteMovement && (
+                                <button
+                                  type="button"
+                                  disabled={isProcessingMovement}
+                                  onClick={() => handleDeleteLatestMovement(mov)}
+                                  className="px-2.5 py-1 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-300 rounded-lg transition inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                  title="Eliminar último movimiento y revertir estado"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Eliminar</span>
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        {isEditingThis && editMovDraft ? (
+                          <div className="mt-3 space-y-3 bg-emerald-50/50 p-3.5 rounded-xl border border-emerald-200">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                              <div>
+                                <label className="block font-bold text-gray-700 mb-1">Tipo</label>
+                                <select
+                                  value={editMovDraft.tipoMovimiento}
+                                  onChange={(e) =>
+                                    setEditMovDraft({
+                                      ...editMovDraft,
+                                      tipoMovimiento: e.target.value as 'ENTRADA' | 'SALIDA',
+                                      liberarPlaza:
+                                        e.target.value === 'SALIDA' ? editMovDraft.liberarPlaza : false,
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg font-medium"
+                                >
+                                  <option value="ENTRADA">ENTRADA</option>
+                                  <option value="SALIDA">SALIDA</option>
+                                </select>
+                              </div>
+
+                              <div>
+                                <label className="block font-bold text-gray-700 mb-1">Fecha</label>
+                                <input
+                                  type="date"
+                                  value={toInputDate(editMovDraft.fecha)}
+                                  onChange={(e) =>
+                                    setEditMovDraft({
+                                      ...editMovDraft,
+                                      fecha: fromInputDate(e.target.value) || e.target.value,
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg font-medium"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block font-bold text-gray-700 mb-1">Motivo</label>
+                                <select
+                                  value={editMovDraft.motivo}
+                                  onChange={(e) =>
+                                    setEditMovDraft({
+                                      ...editMovDraft,
+                                      motivo: e.target.value as Movement['motivo'],
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg font-medium"
+                                >
+                                  <option value="ADJUDICACION">Adjudicación</option>
+                                  <option value="SANEAMIENTO">Saneamiento</option>
+                                  <option value="VENTA">Venta</option>
+                                  <option value="PARIDERA">Paridera</option>
+                                  <option value="RETIRADA_TEMPORAL">Retirada Temporal</option>
+                                  <option value="TRASLADO_CUADRA">Traslado a Cuadra</option>
+                                  <option value="FALLECIMIENTO">Fallecimiento</option>
+                                  <option value="OTRO">Otro</option>
+                                </select>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                              <div>
+                                <label className="block font-bold text-gray-700 mb-1">Nº Guía Sanitaria</label>
+                                <input
+                                  type="text"
+                                  value={editMovDraft.numeroGuia || ''}
+                                  onChange={(e) =>
+                                    setEditMovDraft({ ...editMovDraft, numeroGuia: e.target.value })
+                                  }
+                                  className="w-full px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg"
+                                  placeholder="Opcional"
+                                />
+                              </div>
+                              <div>
+                                <label className="block font-bold text-gray-700 mb-1">Guarda Responsable</label>
+                                <input
+                                  type="text"
+                                  value={editMovDraft.guardaResponsable || ''}
+                                  onChange={(e) =>
+                                    setEditMovDraft({
+                                      ...editMovDraft,
+                                      guardaResponsable: e.target.value,
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg"
+                                />
+                              </div>
+                            </div>
+
+                            {editMovDraft.tipoMovimiento === 'SALIDA' && (
+                              <label className="flex items-center gap-2 text-xs font-semibold text-rose-800 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(editMovDraft.liberarPlaza)}
+                                  onChange={(e) =>
+                                    setEditMovDraft({
+                                      ...editMovDraft,
+                                      liberarPlaza: e.target.checked,
+                                    })
+                                  }
+                                  className="rounded border-rose-300 text-rose-600 focus:ring-rose-500"
+                                />
+                                <span>Liberar plaza municipal (baja definitiva en campaña)</span>
+                              </label>
+                            )}
+
+                            <div className="text-xs">
+                              <label className="block font-bold text-gray-700 mb-1">Observaciones</label>
+                              <textarea
+                                rows={2}
+                                value={editMovDraft.observaciones || ''}
+                                onChange={(e) =>
+                                  setEditMovDraft({
+                                    ...editMovDraft,
+                                    observaciones: e.target.value,
+                                  })
+                                }
+                                className="w-full px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg"
+                              />
+                            </div>
+
+                            <div className="flex justify-end gap-2 pt-1">
+                              <button
+                                type="button"
+                                disabled={isProcessingMovement}
+                                onClick={handleCancelEditLatestMovement}
+                                className="px-3 py-1.5 bg-white border border-gray-300 text-gray-700 hover:bg-gray-100 rounded-lg text-xs font-bold transition cursor-pointer"
+                              >
+                                Cancelar
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isProcessingMovement}
+                                onClick={handleSaveEditLatestMovement}
+                                className="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold transition inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                <span>{isProcessingMovement ? 'Guardando...' : 'Guardar Movimiento'}</span>
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-gray-700">
+                            <div>
+                              <span className="font-semibold text-gray-500">Motivo:</span>{' '}
+                              <span className="font-bold text-gray-900">{mov.motivo}</span>
+                            </div>
+                            <div>
+                              <span className="font-semibold text-gray-500">Titular en fecha:</span>{' '}
+                              <span className="font-medium text-gray-900">{mov.propietario || '-'}</span>
+                            </div>
+                            <div>
+                              <span className="font-semibold text-gray-500">Plaza:</span>{' '}
+                              <span className="font-mono font-bold text-gray-900">{mov.plazaNumero}</span>
+                              {mov.liberarPlaza && (
+                                <span className="ml-2 text-[10px] text-rose-700 font-bold">(Plaza liberada)</span>
+                              )}
+                            </div>
+                            <div>
+                              <span className="font-semibold text-gray-500">Guía / Guarda:</span>{' '}
+                              <span>{mov.numeroGuia || 'Sin guía'}</span> ·{' '}
+                              <span>{mov.guardaResponsable || '-'}</span>
+                            </div>
+                            {mov.observaciones && (
+                              <div className="sm:col-span-2 bg-gray-50 p-2 rounded-lg border border-gray-100 text-gray-700 mt-1">
+                                <span className="font-semibold text-gray-500">Observaciones:</span>{' '}
+                                {mov.observaciones}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 

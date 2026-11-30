@@ -28,7 +28,7 @@ export const AuditLogsView: React.FC = () => {
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
 
-  const ITEMS_PER_PAGE = 15;
+  const ITEMS_PER_PAGE = 10;
 
   const loadLogs = async () => {
     setIsLoading(true);
@@ -55,6 +55,15 @@ export const AuditLogsView: React.FC = () => {
     }
     if (act.includes('ALTA') || act.includes('CREAR')) {
       return { label: 'Alta / Creación', bg: 'bg-teal-100 text-teal-800 border-teal-300' };
+    }
+    if (act === 'CAMBIO_PROPIETARIO') {
+      return { label: 'Cambio Propietario', bg: 'bg-indigo-100 text-indigo-800 border-indigo-300' };
+    }
+    if (act === 'EDICION_MOVIMIENTO') {
+      return { label: 'Edición Movimiento', bg: 'bg-amber-100 text-amber-800 border-amber-300' };
+    }
+    if (act === 'ELIMINACION_MOVIMIENTO') {
+      return { label: 'Eliminación Movimiento', bg: 'bg-rose-100 text-rose-800 border-rose-300' };
     }
     if (act.includes('BAJA') || act.includes('ELIMINAR')) {
       return { label: 'Eliminación', bg: 'bg-rose-100 text-rose-800 border-rose-300' };

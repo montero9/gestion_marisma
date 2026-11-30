@@ -119,6 +119,9 @@ export default function App() {
   // Modals
   const [isAnimalModalOpen, setIsAnimalModalOpen] = useState(false);
   const [editingAnimal, setEditingAnimal] = useState<Animal | null>(null);
+  const [animalModalInitialTab, setAnimalModalInitialTab] = useState<
+    'DATOS' | 'RASTRA' | 'DOCUMENTOS' | 'ANOTACIONES' | 'MOVIMIENTOS'
+  >('DATOS');
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [viewingAnimal, setViewingAnimal] = useState<Animal | null>(null);
   const [isMovementModalOpen, setIsMovementModalOpen] = useState(false);
@@ -298,11 +301,13 @@ export default function App() {
   // Animal CRUD
   const handleAddAnimalClick = () => {
     setEditingAnimal(null);
+    setAnimalModalInitialTab('DATOS');
     setIsAnimalModalOpen(true);
   };
 
   const handleEditAnimalClick = (animal: Animal) => {
     setEditingAnimal(animal);
+    setAnimalModalInitialTab('DATOS');
     setIsAnimalModalOpen(true);
   };
 
@@ -356,6 +361,43 @@ export default function App() {
       setMovements(b.movements);
     } catch (e: any) {
       dialogService.showError(`Error al registrar movimiento en la base de datos municipal: ${e.message}`);
+    }
+  };
+
+  const handleUpdateMovement = async (movement: Movement) => {
+    try {
+      await ApiService.updateMovement(movement);
+      const b = await ApiService.getBootstrap();
+      setAnimals(b.animals);
+      setMovements(b.movements);
+      if (editingAnimal) {
+        const refreshed = b.animals.find((a) => a.id === editingAnimal.id);
+        if (refreshed) setEditingAnimal(refreshed);
+      }
+      dialogService.showSuccess('El último movimiento se ha actualizado correctamente.', 'Movimiento Actualizado');
+    } catch (e: any) {
+      dialogService.showError(e.message || 'No se pudo actualizar el movimiento.', 'Error al Actualizar');
+      throw e;
+    }
+  };
+
+  const handleDeleteMovement = async (movementId: string) => {
+    try {
+      await ApiService.deleteMovement(movementId);
+      const b = await ApiService.getBootstrap();
+      setAnimals(b.animals);
+      setMovements(b.movements);
+      if (editingAnimal) {
+        const refreshed = b.animals.find((a) => a.id === editingAnimal.id);
+        if (refreshed) setEditingAnimal(refreshed);
+      }
+      dialogService.showSuccess(
+        'El último movimiento ha sido eliminado y el estado del animal se ha revertido.',
+        'Movimiento Eliminado'
+      );
+    } catch (e: any) {
+      dialogService.showError(e.message || 'No se pudo eliminar el movimiento.', 'Error al Eliminar');
+      throw e;
     }
   };
 
@@ -909,7 +951,15 @@ export default function App() {
             onRestoreAnimal={(animal, movement) => {
               setRestoringAnimalData({ animal, movement });
             }}
-            onViewAnimal={handleViewAnimalClick}
+            onViewAnimal={(animal) => {
+              if (currentUser?.rol === 'ADMINISTRADOR') {
+                setEditingAnimal(animal);
+                setAnimalModalInitialTab('DATOS');
+                setIsAnimalModalOpen(true);
+              } else {
+                handleViewAnimalClick(animal);
+              }
+            }}
           />
         )}
 
@@ -982,6 +1032,10 @@ export default function App() {
           defaultCampana={activeCampaign}
           owners={owners}
           currentUser={currentUser!}
+          movements={movements}
+          initialTab={animalModalInitialTab}
+          onUpdateMovement={handleUpdateMovement}
+          onDeleteMovement={handleDeleteMovement}
         />
       )}
 

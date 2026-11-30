@@ -262,6 +262,20 @@ export const ApiService = {
     });
   },
 
+  async updateMovement(movement: Movement): Promise<Movement> {
+    return apiClient.request<Movement>(`/api/movements/${movement.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(movement),
+    });
+  },
+
+  async deleteMovement(movementId: string): Promise<{ success: boolean; id: string }> {
+    return apiClient.request<{ success: boolean; id: string }>(`/api/movements/${movementId}`, {
+      method: 'DELETE',
+    });
+  },
+
   // 7. Campañas
   async getCampaigns(): Promise<{ campaigns: string[]; activeCampaign: string }> {
     return apiClient.request('/api/campaigns');
