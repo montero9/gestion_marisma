@@ -16,7 +16,6 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { ApiService } from '../services/apiService';
-import { StorageService } from '../services/storageService';
 import { dialogService } from '../services/dialogService';
 
 interface BackupViewProps {
@@ -212,23 +211,6 @@ export const BackupView: React.FC<BackupViewProps> = ({ onReloadAllData, onNotif
       }
     };
     reader.readAsText(file);
-  };
-
-  // Restablecer a datos de fábrica
-  const handleResetDefaults = async () => {
-    const confirmed = await dialogService.confirm({
-      title: 'Restablecer Plantilla Original',
-      message: '¿Desea restablecer todos los datos a la plantilla original de la Marisma de Hinojos (según la captura de Excel)? Los cambios no respaldados se perderán.',
-      isDestructive: true,
-      confirmText: 'Restablecer',
-    });
-
-    if (confirmed) {
-      StorageService.resetToFactoryDefaults();
-      onReloadAllData();
-      setFeedbackMsg({ text: 'Datos locales restablecidos con éxito a la hoja original de Hinojos.', type: 'success' });
-      if (onNotify) onNotify('Datos locales restablecidos a la plantilla original.');
-    }
   };
 
   return (
@@ -449,20 +431,20 @@ export const BackupView: React.FC<BackupViewProps> = ({ onReloadAllData, onNotif
         </div>
       )}
 
-      {/* Sección Secundaria: Respaldo JSON y Datos Originales */}
+      {/* Sección Secundaria: Respaldo JSON */}
       <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-4 shadow-sm">
         <div className="flex items-center gap-2 border-b border-gray-100 pb-3">
           <FileText className="w-5 h-5 text-gray-700" />
           <h2 className="text-base font-bold text-gray-900">
-            Respaldo Secundario en Formato JSON y Restablecimiento
+            Respaldo Secundario en Formato JSON
           </h2>
         </div>
 
         <p className="text-xs text-gray-600 leading-relaxed">
-          Herramientas de respaldo en formato JSON para transferencias rápidas o migraciones externas, y opción de restablecimiento de datos originales de muestra.
+          Herramientas de respaldo en formato JSON para transferencias rápidas o migraciones externas.
         </p>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
           <button
             type="button"
             onClick={handleExportJson}
@@ -484,16 +466,6 @@ export const BackupView: React.FC<BackupViewProps> = ({ onReloadAllData, onNotif
               className="hidden"
             />
           </label>
-
-          <button
-            type="button"
-            onClick={handleResetDefaults}
-            className="flex items-center justify-center gap-2 px-3 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold rounded-lg transition cursor-pointer"
-            title="Recarga los datos de demostración originales (Excel Hinojos)"
-          >
-            <RefreshCw className="w-3.5 h-3.5 text-rose-600" />
-            <span>Restablecer Datos Originales</span>
-          </button>
         </div>
       </div>
     </div>
