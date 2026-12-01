@@ -392,9 +392,9 @@ export const HistoryMovementsView: React.FC<HistoryMovementsViewProps> = ({
       });
   }, [movements, animals, selectedEspecie, filterType, cronologicoCampana, movSearch]);
 
-  // Paginación: 6 expedientes por página y 10 movimientos en Libro Cronológico
-  const EXPEDIENTES_PER_PAGE = 6;
-  const MOVEMENTS_PER_PAGE = 10;
+  // Paginación: 5 expedientes por página y 7 movimientos en Libro Cronológico
+  const EXPEDIENTES_PER_PAGE = 5;
+  const MOVEMENTS_PER_PAGE = 7;
   const [expedientePage, setExpedientePage] = useState<number>(1);
   const [cronologicoPage, setCronologicoPage] = useState<number>(1);
 

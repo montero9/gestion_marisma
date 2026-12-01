@@ -3,6 +3,7 @@ import { User } from '../types/marisma';
 import { ApiService } from '../services/apiService';
 import { HinojosLogo } from './HinojosLogo';
 import { Lock, User as UserIcon, AlertCircle, Loader2, KeyRound, Eye, EyeOff } from 'lucide-react';
+import { acquireBodyScrollLock } from '../utils/scrollLock';
 
 interface LoginModalProps {
   isOpen: boolean;
@@ -19,8 +20,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 }) => {
   React.useEffect(() => {
     if (!isOpen) return;
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const releaseScrollLock = acquireBodyScrollLock();
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !isMandatory && onClose) {
@@ -31,7 +31,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      document.body.style.overflow = originalOverflow;
+      releaseScrollLock();
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen, isMandatory, onClose]);

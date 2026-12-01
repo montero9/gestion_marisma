@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Owner, Animal, Association, User } from '../types/marisma';
 import { dialogService } from '../services/dialogService';
+import { acquireBodyScrollLock } from '../utils/scrollLock';
 import {
   Users,
   Search,
@@ -9,6 +10,7 @@ import {
   Mail,
   MapPin,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ArrowUpDown,
   ArrowUp,
@@ -142,6 +144,23 @@ export const OwnersView: React.FC<OwnersViewProps> = ({
       return 0;
     });
   }, [campaignOwners, search, selectedAsociacionFilter, sortField, sortDirection, animals, activeCampaign]);
+
+  // Paginación (8 propietarios por página)
+  const ITEMS_PER_PAGE = 8;
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const totalPages = Math.ceil(filteredOwners.length / ITEMS_PER_PAGE) || 1;
+  const paginatedOwners = useMemo(() => {
+    const start = (currentPage - 1) * ITEMS_PER_PAGE;
+    return filteredOwners.slice(start, start + ITEMS_PER_PAGE);
+  }, [filteredOwners, currentPage]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, selectedAsociacionFilter, activeCampaign]);
+
+  useEffect(() => {
+    if (currentPage > totalPages) setCurrentPage(totalPages);
+  }, [currentPage, totalPages]);
 
   const handleOpenAdd = () => {
     setSelectedOwnerForModal(null);
@@ -417,7 +436,7 @@ export const OwnersView: React.FC<OwnersViewProps> = ({
                   </td>
                 </tr>
               ) : (
-                filteredOwners.map((owner) => {
+                paginatedOwners.map((owner) => {
                   const currentCampaignAnimals = getOwnerAnimals(owner);
                   const isExpanded = expandedOwnerId === owner.id;
 
@@ -632,6 +651,41 @@ export const OwnersView: React.FC<OwnersViewProps> = ({
             </tbody>
           </table>
         </div>
+
+        {/* Paginador */}
+        {filteredOwners.length > ITEMS_PER_PAGE && (
+          <div className="px-4 py-3 bg-gray-50 border-t border-gray-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+            <span className="text-gray-500 font-medium">
+              Mostrando <span className="font-bold text-gray-800">{(currentPage - 1) * ITEMS_PER_PAGE + 1}</span> a{' '}
+              <span className="font-bold text-gray-800">{Math.min(currentPage * ITEMS_PER_PAGE, filteredOwners.length)}</span> de{' '}
+              <span className="font-bold text-gray-800">{filteredOwners.length}</span> propietarios
+            </span>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={currentPage === 1}
+                className="px-3 py-1.5 border border-gray-300 rounded-lg text-xs font-bold text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1 cursor-pointer"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>Anterior</span>
+              </button>
+              <span className="px-2 font-semibold text-gray-600">
+                Página {currentPage} de {totalPages}
+              </span>
+              <button
+                type="button"
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={currentPage === totalPages}
+                className="px-3 py-1.5 border border-gray-300 rounded-lg text-xs font-bold text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1 cursor-pointer"
+              >
+                <span>Siguiente</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Owner Modal */}
@@ -713,11 +767,7 @@ const DeleteOwnerModal: React.FC<DeleteOwnerModalProps> = ({
   onConfirm,
 }) => {
   React.useEffect(() => {
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = originalOverflow;
-    };
+    return acquireBodyScrollLock();
   }, []);
 
   // Animales asignados a este propietario en esta campaña
@@ -916,11 +966,7 @@ const OwnerModal: React.FC<OwnerModalProps> = ({
   onSave,
 }) => {
   React.useEffect(() => {
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = originalOverflow;
-    };
+    return acquireBodyScrollLock();
   }, []);
 
   const [nombreCompleto, setNombreCompleto] = useState(owner?.nombreCompleto || '');
@@ -1496,11 +1542,7 @@ const AssociationsModal: React.FC<AssociationsModalProps> = ({
   onDeleteAssociation,
 }) => {
   React.useEffect(() => {
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = originalOverflow;
-    };
+    return acquireBodyScrollLock();
   }, []);
 
   const [nombre, setNombre] = useState('');

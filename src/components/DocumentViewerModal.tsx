@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { apiClient } from '../services/apiClient';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
+import { acquireBodyScrollLock } from '../utils/scrollLock';
 
 export interface DocumentToView {
   nombre: string;
@@ -44,8 +45,7 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
   // Bloquear scroll de fondo mientras esté abierto
   useEffect(() => {
     if (!isOpen) return;
-    const prevOverflow = window.document.body.style.overflow;
-    window.document.body.style.overflow = 'hidden';
+    const releaseScrollLock = acquireBodyScrollLock();
     setZoom(100);
     setRotation(0);
 
@@ -58,7 +58,7 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      window.document.body.style.overflow = prevOverflow;
+      releaseScrollLock();
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen, onClose]);

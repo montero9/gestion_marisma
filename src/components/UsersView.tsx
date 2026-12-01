@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { User, UserRole } from '../types/marisma';
 import { dialogService } from '../services/dialogService';
+import { acquireBodyScrollLock } from '../utils/scrollLock';
 import {
   Users,
   UserCheck,
@@ -47,11 +48,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
 
   React.useEffect(() => {
     if (!isModalOpen && !userToDelete) return;
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = originalOverflow;
-    };
+    return acquireBodyScrollLock();
   }, [isModalOpen, userToDelete]);
 
   const showToast = (msg: string) => {

@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { Animal, Movement, User } from '../types/marisma';
 import { X, ArrowLeftRight, Check, Calendar, AlertTriangle } from 'lucide-react';
 import { dialogService } from '../services/dialogService';
+import { acquireBodyScrollLock } from '../utils/scrollLock';
 
 interface MovementModalProps {
   isOpen: boolean;
@@ -24,11 +25,7 @@ export const MovementModal: React.FC<MovementModalProps> = ({
 }) => {
   React.useEffect(() => {
     if (!isOpen) return;
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = originalOverflow;
-    };
+    return acquireBodyScrollLock();
   }, [isOpen]);
 
   const targetCampaign = selectedAnimal?.campana || activeCampaign;

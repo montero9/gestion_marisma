@@ -393,33 +393,28 @@
 <ol style="font-size:10pt; line-height:1.7;">
   <li><strong>Introducción: ¿Qué es el Sistema de Gestión Marisma?</strong></li>
   <li><strong>Conceptos Clave que Debes Conocer Antes de Empezar</strong></li>
-  <li><strong>Acceso al Sistema y Barra de Navegación Oficial (6 Pestañas)</strong></li>
+  <li><strong>Acceso al Sistema, Navegación en Pestañas y Visor de Documentos</strong></li>
   <li><strong>El Censo de Animales (Equinos y Bovinos)</strong></li>
-  <li><strong>Guía Paso a Paso: Cómo Dar de Alta un Nuevo Animal</strong></li>
-  <li><strong>Consulta de Ficha Oficial del Animal con Fechas Documentales e Impresión</strong></li>
-  <li><strong>Trazabilidad de Movimientos: Salidas Temporales, Entradas y Bajas</strong></li>
+  <li><strong>Guía Paso a Paso: Cómo Dar de Alta y Editar un Animal (Control de Cambios)</strong></li>
+  <li><strong>Consulta de Ficha Oficial, Visor en Pantalla y Protección de Guías</strong></li>
+  <li><strong>Histórico y Trazabilidad de Movimientos (Exportación ODS Cronológica)</strong></li>
   <li><strong>Intercambio y Permuta de Plazas entre Ganaderos</strong></li>
-  <li><strong>Directorio de Ganaderos y Asociaciones (Asistente DNI Módulo 23)</strong></li>
+  <li><strong>Directorio de Propietarios en Tabla y Asistente DNI Módulo 23</strong></li>
   <li><strong>Libro Oficial de Sementales (Reproductores Autorizados)</strong></li>
   <li><strong>Módulo Oficial «Permisos de Entrada a la Marisma» (Pestaña Entradas)</strong>
     <ul>
-      <li>11.1. Faenas ganaderas autorizadas (Soltar, Recoger, Repasar) y turnos oficiales.</li>
-      <li>11.2. Paso a paso: Cómo tramitar una nueva remesa (+ Nueva Solicitud).</li>
-      <li>11.3. Búsqueda asistida en censo, autocompletado y deduplicación.</li>
-      <li>11.4. Subida de Guías Sanitarias en PDF y vinculación a la ficha del animal.</li>
-      <li>11.5. Envío por correo a Doñana vs Marcar como enviado manualmente.</li>
-      <li>11.6. Distintivo oficial de remesa enviada: <code>ENVIADO [DÍA_SEMANA] DD/MM/AA</code>.</li>
-      <li>11.7. Consulta de accesos por ganadero para mandos e informes a la concejalía.</li>
-      <li>11.8. Descarga de la hoja oficial de remesa en formato .ODS (LibreOffice Calc).</li>
+      <li>11.1. Faenas ganaderas autorizadas y turnos oficiales.</li>
+      <li>11.2. Cómo tramitar una nueva solicitud (+ Nueva Solicitud) y multiselección.</li>
+      <li>11.3. Visor de Guías Sanitarias, reemplazo en 1 clic y limpieza automática.</li>
+      <li>11.4. Envío seguro a Doñana (cuenta atrás y adjunto automático de guías PDF).</li>
+      <li>11.5. Consulta de accesos por ganadero e impresión limpia en PDF.</li>
     </ul>
   </li>
-  <li><strong>Panel de Ajustes y Administración (Solo Administradores)</strong>
+  <li><strong>Panel de Ajustes y Administración (6 Subpestañas para Administradores)</strong>
     <ul>
-      <li>Estadísticas de ocupación y carga ganadera real pastando.</li>
-      <li>Gestión de campañas anuales y Asistente de Traspaso inteligente.</li>
-      <li>Gestión de cuentas de usuarios y permisos.</li>
-      <li>Configuración SMTP oficial para remisión de informes por correo.</li>
-      <li>Descarga y restauración de Copias de Seguridad en archivo .ZIP en 1 clic.</li>
+      <li>Estadísticas, Campañas (de más reciente a más antigua) y Usuarios (mín. 1 admin).</li>
+      <li>Configuración SMTP oficial (saludo automático según la hora del día).</li>
+      <li>Copias de Seguridad (.ZIP) y nuevo Registro de Auditoría en lenguaje claro.</li>
     </ul>
   </li>
   <li><strong>Exportación de Libros Oficiales a Excel / OpenDocument (.ODS)</strong></li>
@@ -488,16 +483,16 @@
 <!-- CAPÍTULO 3 -->
 <!-- ========================================== -->
 <div class="page-break"></div>
-<h1>3. Acceso al Sistema y Barra de Navegación Oficial</h1>
+<h1>3. Acceso al Sistema, Navegación en Pestañas y Visor</h1>
 
 <h2>3.1. Inicio de Sesión Oficial</h2>
 <p>
-  Para acceder a la plataforma, abre tu navegador web habitual (Google Chrome, Microsoft Edge, Firefox o Safari) y entra en la dirección web facilitada por el Ayuntamiento. Te aparecerá la ventana de acceso oficial:
+  Para acceder a la plataforma, abre tu navegador web habitual (Google Chrome, Microsoft Edge, Firefox o Safari) y entra en la dirección web facilitada por el Ayuntamiento. Pulsa el botón <strong>«Iniciar Sesión»</strong> para abrir la ventana de acceso:
 </p>
 
 <div class="screenshot-card">
   <img src="screenshots/01_login_modal.png" alt="Pantalla de Acceso Oficial" />
-  <div class="screenshot-caption"><strong>Figura 3.1:</strong> Pantalla oficial de inicio de sesión con validación de credenciales municipales.</div>
+  <div class="screenshot-caption"><strong>Figura 3.1:</strong> Pantalla de inicio de sesión con botón «Iniciar Sesión» y selector visual de contraseña (icono del ojo).</div>
 </div>
 
 <div class="step-box">
@@ -509,33 +504,38 @@
 <div class="step-box">
   <div class="step-num">2</div>
   <div class="step-content">
-    <strong>Introduce tu Contraseña:</strong> Escribe tu clave secreta de acceso.
+    <strong>Introduce tu Contraseña:</strong> Escribe tu clave secreta (mínimo 12 caracteres en cuentas nuevas). Si necesitas comprobar lo que estás escribiendo, pulsa el <strong>icono del ojo (👁️)</strong> a la derecha del campo para mostrar u ocultar la contraseña.
   </div>
 </div>
 <div class="step-box">
   <div class="step-num">3</div>
   <div class="step-content">
-    <strong>Pulsa «Iniciar Sesión Oficial»:</strong> El sistema verificará tus credenciales y te dará acceso inmediato a la pantalla principal.
+    <strong>Pulsa «Iniciar Sesión» y Botón «Salir»:</strong> Una vez dentro, dispondrás en la esquina superior derecha de un botón independiente <strong>«Salir»</strong> para cerrar tu sesión de forma segura al terminar.
   </div>
 </div>
 
-<h2>3.2. Conociendo las 6 Pestañas de la Barra Superior</h2>
+<h2>3.2. Las 6 Pestañas Superiores y Trabajo en Varias Pestañas</h2>
 <p>
-  La cabecera oficial del Ayuntamiento de Hinojos cuenta con seis pestañas de acceso rápido:
+  La cabecera oficial del Ayuntamiento de Hinojos cuenta con seis pestañas con direcciones web directas (<code>/equinos</code>, <code>/bovinos</code>, <code>/ganaderos</code>, <code>/historico</code>, <code>/entradas</code> y <code>/ajustes</code>):
 </p>
 
 <div class="screenshot-card">
   <img src="screenshots/02_censo_equino.png" alt="Cabecera con las 6 pestañas oficiales" />
-  <div class="screenshot-caption"><strong>Figura 3.2:</strong> Barra de navegación institucional oficial mostrando las 6 pestañas del sistema municipal.</div>
+  <div class="screenshot-caption"><strong>Figura 3.2:</strong> Barra de navegación institucional oficial mostrando las 6 pestañas y el botón independiente de «Salir».</div>
+</div>
+
+<div class="tip-box">
+  <div class="tip-title">💡 Consejo Práctico: Abre varias secciones a la vez</div>
+  Todas las pestañas del menú superior y el escudo municipal son enlaces reales. Puedes hacer <strong>clic derecho → «Abrir enlace en una pestaña nueva»</strong> (o pulsar <code>Ctrl + Clic</code>) para tener abierto el <em>Censo Equino</em> en una pestaña del navegador y los <em>Permisos de Entrada</em> en otra, manteniendo tu sesión iniciada. Además, puedes cerrar cualquier ventana emergente pulsando la tecla <code>Esc</code>.
 </div>
 
 <ol>
-  <li>🐎 <strong>Equino:</strong> Censo de yeguas, caballos y potros, fichas oficiales y sementales.</li>
-  <li>🐂 <strong>Bovino:</strong> Censo de ganado vacuno marismeño (identificado exclusivamente por Crotal y Plaza).</li>
-  <li>👥 <strong>Propietarios:</strong> Directorio de ganaderos censados, códigos REGA y asistente de DNI/CIF.</li>
-  <li>📜 <strong>Histórico:</strong> Libro cronológico de movimientos de campo (entradas, salidas y bajas).</li>
-  <li>📄 <strong>Entradas:</strong> Módulo oficial de tramitación de permisos de acceso semanal a Doñana.</li>
-  <li>⚙️ <strong>Ajustes:</strong> Panel administrativo (estadísticas, campañas, usuarios, SMTP y backups).</li>
+  <li>🐎 <strong>Equino</strong> (<code>/equinos</code>): Censo de yeguas, caballos y potros, fichas oficiales y sementales.</li>
+  <li>🐂 <strong>Bovino</strong> (<code>/bovinos</code>): Censo de ganado vacuno marismeño (por Crotal y Plaza <code>HINxxx</code>).</li>
+  <li>👥 <strong>Propietarios</strong> (<code>/ganaderos</code>): Directorio de ganaderos en tabla ordenada, REGA y asistente de DNI/CIF.</li>
+  <li>📜 <strong>Histórico</strong> (<code>/historico</code>): Expedientes por animal y Libro Cronológico de Movimientos con exportación ODS.</li>
+  <li>📄 <strong>Entradas</strong> (<code>/entradas</code>): Módulo oficial de tramitación de permisos de acceso semanal a Doñana.</li>
+  <li>⚙️ <strong>Ajustes</strong> (<code>/ajustes/...</code>): Estadísticas, campañas, usuarios, SMTP, copias de seguridad y registro de auditoría.</li>
 </ol>
 
 <!-- ========================================== -->
@@ -582,12 +582,12 @@
 <div class="step-box">
   <div class="step-num">4</div>
   <div class="step-content">
-    <strong>Rastra (Cría al pie) y Documentos:</strong> Si tiene cría lactante, márcala en su pestaña. Sube los PDFs de pasaportes o guías sanitarias y pulsa <strong>«Registrar Animal»</strong>.
+    <strong>Rastra, Documentos (hasta 25 MB) y Control de Cambios:</strong> Si tiene cría lactante, márcala en su pestaña. Sube PDFs o fotos de pasaportes/guías y pulsa <strong>«Registrar Animal»</strong>. Si intentas cerrar la ventana habiendo modificado algún dato o subido archivos sin guardar, el sistema te avisará detallando las secciones afectadas para que no pierdas tu trabajo (y limpiará de la nube los archivos descartados si decides no guardar).
   </div>
 </div>
 
 <div class="page-break"></div>
-<h1>6. Consulta de Ficha Oficial del Animal con Fechas Documentales</h1>
+<h1>6. Ficha Oficial, Visor en Pantalla y Protección de Guías</h1>
 
 <p>
   Al pulsar el icono del ojo (👁️) en cualquier animal, se abre su <strong>Ficha Oficial de Censo Ganadero</strong>:
@@ -595,33 +595,35 @@
 
 <div class="screenshot-card">
   <img src="screenshots/12_ficha_detalle_animal.png" alt="Ficha Oficial del Animal con Fechas de Documentos" />
-  <div class="screenshot-caption"><strong>Figura 6.1:</strong> Ficha técnica oficial mostrando pasaportes y guías sanitarias con indicación de fecha de subida (📅 DD/MM/AAAA) y botón de impresión en papel con escudo municipal.</div>
+  <div class="screenshot-caption"><strong>Figura 6.1:</strong> Ficha técnica oficial con pasaportes y guías sanitarias (fecha <code>📅 DD/MM/AAAA</code>), visor en pantalla completa e impresión con escudo municipal.</div>
 </div>
 
 <ul>
-  <li><strong>Fechas de Subida:</strong> Cada documento adjunto muestra claramente la fecha en que se subió al sistema (ej. <code>📅 15/09/2025</code> o <code>📅 19/11/2026</code>).</li>
-  <li><strong>Permisos y Comunicaciones Doñana:</strong> Refleja si el animal ha participado en remesas oficiales de entrada o salida.</li>
-  <li><strong>Botón «Imprimir Ficha»:</strong> Genera un documento en formato papel institucional con el escudo de Hinojos listo para archivar.</li>
+  <li><strong>Visor de Documentos en Pantalla Completa:</strong> Al pulsar sobre cualquier documento adjunto, se abre un visor interactivo con botones de <strong>Zoom (+ / -)</strong>, <strong>Rotar 90°</strong>, <strong>Imprimir</strong> y <strong>Descargar</strong>, sin obligarte a llenar tu ordenador de archivos descargados.</li>
+  <li><strong>Fechas de Subida:</strong> Cada documento muestra claramente su fecha de registro (ej. <code>📅 29/11/2026</code>).</li>
+  <li><strong>Candado en Guías de Entradas:</strong> Las guías sanitarias que proceden de un permiso de entrada están protegidas con un <strong>icono de candado</strong> y no pueden borrarse por accidente desde la ficha del animal; si necesitas cambiarlas, hazlo desde la remesa en <em>Entradas</em>.</li>
+  <li><strong>5ª Pestaña «Entradas/Salidas» (Edición):</strong> En la ventana de edición del animal dispones de una quinta pestaña para consultar su historial de movimientos e incluso corregir o deshacer <em>el último movimiento registrado</em> si hubo un error.</li>
+  <li><strong>Cambio Automático de Propietario:</strong> Si cambias de titular o permutas un animal, se anota automáticamente en su expediente documental y en Auditoría.</li>
 </ul>
 
 <!-- ========================================== -->
-<!-- CAPÍTULO 7, 8, 9 & 10 -->
+<!-- CAPÍTULO 7, 8 & 9 -->
 <!-- ========================================== -->
 <div class="page-break"></div>
-<h1>7. Trazabilidad de Movimientos: Salidas Temporales y Bajas</h1>
+<h1>7. Histórico y Trazabilidad de Movimientos (Exportación ODS)</h1>
 
 <p>
-  Para registrar una salida o entrada de un animal, pulsa el botón de <strong>dos flechas (⇄)</strong> en la fila del animal:
+  En la pestaña <strong>📜 HISTÓRICO</strong> (<code>/historico</code>) dispones de una barra superior unificada con acceso a <strong>Expediente por Animal</strong> (6 registros/pág) y <strong>Libro Cronológico de Movimientos</strong> (10 registros/pág), buscador contextual, botón <strong>«+ REGISTRAR MOVIMIENTO»</strong> y el botón oficial <strong>«Exportar ODS»</strong> junto al selector de Campaña:
 </p>
 
 <div class="screenshot-card">
-  <img src="screenshots/15_modal_movimiento.png" alt="Modal de Registro de Movimiento" />
-  <div class="screenshot-caption"><strong>Figura 7.1:</strong> Registro de movimiento: permite distinguir entre salida temporal (mantiene plaza reservada) y baja definitiva.</div>
+  <img src="screenshots/05_historico_movimientos.png" alt="Histórico de Movimientos Unificado" />
+  <div class="screenshot-caption"><strong>Figura 7.1:</strong> Vista de HISTÓRICO con cabecera unificada en una fila, filtros por especie/estado, botón «Exportar ODS» y apertura directa de la ficha al pulsar el nombre de cualquier animal.</div>
 </div>
 
 <ul>
-  <li><strong>Salida Temporal:</strong> Marca <em>«No, mantener plaza reservada»</em>. El animal pasa a estado <span class="pill pill-amber">Fuera (Temporal)</span>, nadie puede ocupar su plaza y conserva su derecho a reingresar.</li>
-  <li><strong>Baja Definitiva:</strong> Marca <em>«Sí, dejar plaza sin ocupar»</em>. La plaza pasa a ser <span class="pill pill-red">Plaza Vacante</span> a nombre del ganadero.</li>
+  <li><strong>Acceso directo a la ficha:</strong> Al hacer clic sobre el nombre de cualquier animal en Histórico, se abre al instante su ficha completa.</li>
+  <li><strong>Salida Temporal vs Baja Definitiva:</strong> Al registrar un movimiento (botón <code>⇄</code>), marca <em>«No, mantener plaza reservada»</em> para que pase a <span class="pill pill-amber">Fuera (Temporal)</span> conservando su plaza, o <em>«Sí, dejar plaza sin ocupar»</em> para dejarla como <span class="pill pill-red">Plaza Vacante</span>.</li>
 </ul>
 
 <div class="page-break"></div>
@@ -629,21 +631,21 @@
 
 <div class="screenshot-card">
   <img src="screenshots/14_permutas_plazas.png" alt="Modal de Permutas de Plazas" />
-  <div class="screenshot-caption"><strong>Figura 8.1:</strong> Permuta directa de plazas con vista previa inmediata del resultado del intercambio.</div>
+  <div class="screenshot-caption"><strong>Figura 8.1:</strong> Permuta directa de plazas con vista previa inmediata y anotación automática en el historial de ambos animales.</div>
 </div>
 <p>
-  Pulsando <strong>«INTERCAMBIAR PLAZAS»</strong> puedes permutar dos animales entre dos ganaderos manteniendo cada titular su plaza oficial adjudicada.
+  Pulsando <strong>«INTERCAMBIAR PLAZAS»</strong> puedes permutar dos animales entre dos ganaderos manteniendo cada titular su plaza oficial adjudicada y dejando constancia automática en Auditoría.
 </p>
 
 <div class="page-break"></div>
-<h1>9. Directorio de Ganaderos (Asistente DNI Módulo 23)</h1>
+<h1>9. Directorio de Propietarios en Tabla y Asistente DNI</h1>
 
 <div class="screenshot-card">
-  <img src="screenshots/04_propietarios_ganaderos.png" alt="Directorio de Ganaderos" />
-  <div class="screenshot-caption"><strong>Figura 9.1:</strong> Directorio de ganaderos con DNI validado, REGA de explotación y recuento de cabezas.</div>
+  <img src="screenshots/04_propietarios_ganaderos.png" alt="Directorio de Propietarios" />
+  <div class="screenshot-caption"><strong>Figura 9.1:</strong> Censo de Propietarios con tabla ordenada, cabecera oscura institucional y fila desplegable con datos de contacto y animales asignados.</div>
 </div>
 <p>
-  Al dar de alta o editar un ganadero, si introduces el DNI sin letra o con una letra equivocada, el botón azul <strong>«Asignar letra oficial correcta: [X]»</strong> la corregirá matemáticamente al instante.
+  El directorio de ganaderos presenta una tabla limpia y ordenable por Nombre, Asociación o Ganado asignado. Pulsa en cualquier fila para desplegar los datos de contacto (DNI, REGA, teléfono, email) y ver en cuadrícula todos sus animales. Al editar un NIF/CIF, si falta la letra o es errónea, pulsa <strong>«Asignar letra oficial correcta: [X]»</strong>.
 </p>
 
 <!-- ========================================== -->
@@ -653,165 +655,151 @@
 <h1>11. Módulo Oficial «Permisos de Entrada a la Marisma» (Pestaña Entradas)</h1>
 
 <p>
-  El módulo de <strong>Entradas</strong> permite gestionar las solicitudes de acceso a la marisma para faenas ganaderas y generar semanalmente el parte oficial que se remite al Parque Nacional de Doñana.
+  El módulo de <strong>Entradas</strong> (paginado a 5 solicitudes por página) permite gestionar las autorizaciones semanales de acceso a la marisma y remitirlas oficialmente al Parque Nacional de Doñana.
 </p>
 
 <div class="screenshot-card">
   <img src="screenshots/17_entradas_view.png" alt="Listado de Permisos de Entrada" />
-  <div class="screenshot-caption"><strong>Figura 11.1:</strong> Panel principal de Entradas a la Marisma con filtros de estado (Borradores / Enviados), buscador por titular o matrícula, botón de consulta por ganadero y creación de nuevas solicitudes.</div>
+  <div class="screenshot-caption"><strong>Figura 11.1:</strong> Panel principal de Entradas con filtros de estado, buscador, distintivo <code>ENVIADO [DÍA] DD/MM/AA</code> y botón de consulta por ganadero.</div>
 </div>
 
 <h2>11.1. Faenas Ganaderas y Días Oficiales de Acceso</h2>
 <ul>
-  <li><strong>Faenas Autorizadas:</strong>
-    <ul>
-      <li><strong>SOLTAR:</strong> Entrada de animales nuevos a pastar a la marisma (requiere Guía Sanitaria en PDF).</li>
-      <li><strong>RECOGER:</strong> Retirada de animales de la marisma (por cura, venta o paridera).</li>
-      <li><strong>REPASAR:</strong> Acceso a caballo o a pie para revisar el estado del ganado en campo.</li>
-    </ul>
-  </li>
-  <li><strong>Días Oficiales:</strong> Miércoles/Jueves y Sábado/Domingo, o Días Extraordinarios para saneamientos urgentes.</li>
-  <li><strong>Cupo Máximo de Seguridad:</strong> El sistema limita estrictamente a un máximo de <strong>7 personas</strong> por remesa.</li>
+  <li><strong>Faenas Autorizadas:</strong> <strong>SOLTAR</strong> (entrada de ganado, requiere Guía Sanitaria), <strong>RECOGER</strong> (retirada de ganado) y <strong>REPASAR</strong> (revisión en campo).</li>
+  <li><strong>Días Oficiales y Cupo:</strong> Turnos de <em>Miércoles/Jueves</em>, <em>Sábado/Domingo</em> o extraordinarios, con límite de <strong>7 personas</strong> por remesa.</li>
 </ul>
 
-<h2>11.2. Cómo Tramitar una Nueva Solicitud de Acceso</h2>
+<h2>11.2. Cómo Tramitar una Nueva Solicitud (+ Nueva Solicitud)</h2>
 <p>Pulsa el botón verde <strong>«+ Nueva Solicitud»</strong>:</p>
 
 <div class="screenshot-card">
   <img src="screenshots/18_editor_entrada.png" alt="Formulario de Solicitud de Entrada" />
-  <div class="screenshot-caption"><strong>Figura 11.2:</strong> Formulario de solicitud de entrada: selector de días oficiales, contador de cupo en vivo, autocompletado desde el censo y opciones de guardado o envío.</div>
+  <div class="screenshot-caption"><strong>Figura 11.2:</strong> Formulario de solicitud de entrada con selector de días, autocompletado, multiselección continua y subida de guías sanitarias.</div>
 </div>
 
 <div class="step-box">
   <div class="step-num">1</div>
   <div class="step-content">
-    <strong>Elige el Turno de Fechas:</strong> Pulsa <em>"Miércoles y Jueves"</em> o <em>"Sábado y Domingo"</em>. El sistema calculará automáticamente las fechas exactas de la próxima semana y el título oficial para Doñana.
+    <strong>Elige Turno y Titular Obligatorio:</strong> Selecciona las fechas e introduce al menos un titular autorizado (el sistema bloquea guardar o enviar sin titular). Escribe su nombre para autocompletar DNI y teléfono.
   </div>
 </div>
 <div class="step-box">
   <div class="step-num">2</div>
   <div class="step-content">
-    <strong>Añade los Titulares y Vehículos:</strong> Escribe el nombre del ganadero (se autocompleta con su DNI y teléfono) e indica el vehículo (ej. <em>Todoterreno con remolque</em>) y matrícula.
+    <strong>Vehículo, Acompañantes y Equinos (Multiselección):</strong> Indica matrícula y selecciona de forma continua varios acompañantes o equinos sin que se cierre el desplegable.
   </div>
 </div>
 <div class="step-box">
   <div class="step-num">3</div>
   <div class="step-content">
-    <strong>Selecciona la Faena y Equinos:</strong> Elige si va a <em>Soltar</em>, <em>Recoger</em> o <em>Repasar</em>. Al escribir el nombre o chip del animal, se autocompletará directamente desde el censo de la marisma.
+    <strong>Guía Sanitaria en PDF (Visor, Reemplazo y Limpieza):</strong> Adjunta la guía en PDF. Podrás verla al instante con el icono del ojo (👁️) en el visor de pantalla completa, sustituirla en 1 clic con el botón de reemplazo o, si pulsas <em>«Quitar equino»</em>, se borrará automáticamente de la nube.
   </div>
 </div>
 <div class="step-box">
   <div class="step-num">4</div>
   <div class="step-content">
-    <strong>Adjunta la Guía Sanitaria en PDF:</strong> Si la faena implica soltar o retirar ganado, sube la Guía en PDF; quedará vinculada automáticamente a la ficha del animal con su fecha de registro.
-  </div>
-</div>
-<div class="step-box">
-  <div class="step-num">5</div>
-  <div class="step-content">
-    <strong>Finaliza la Remesa:</strong> Puedes <strong>«Guardar Borrador»</strong> para continuar más tarde, <strong>«Descargar .ODS»</strong> para revisar la hoja de cálculo, <strong>«Marcar como Enviado»</strong> (para trámites telefónicos o presenciales), o <strong>«Enviar por Correo a Doñana»</strong>.
+    <strong>Envío Seguro a Doñana (Cuenta atrás de 10s):</strong> Al pulsar <strong>«Enviar por Correo a Doñana»</strong>, aparecerá una ventana de envío protegido con cuenta atrás (~10 segundos) para evitar cierres accidentales. El sistema adjuntará automáticamente el parte <code>.ODS</code> y todas las guías sanitarias PDF de los animales incluidos, mostrando los destinatarios confirmados al finalizar.
   </div>
 </div>
 
 <h2>11.3. Distintivo Oficial de Remesa Enviada</h2>
 <p>
-  Cuando una solicitud es enviada o marcada como tal, su estado cambia de <span class="pill pill-amber">BORRADOR</span> a <span class="pill pill-green">ENVIADO [DÍA_SEMANA] DD/MM/AA</span> (por ejemplo: <code>ENVIADO MARTES 17/11/26</code>), dejando constancia oficial e inmutable del momento del trámite.
+  Al enviarse (o marcarse como enviado manualmente), la solicitud pasa de <span class="pill pill-amber">BORRADOR</span> a <span class="pill pill-green">ENVIADO [DÍA_SEMANA] DD/MM/AA</span> (ej. <code>ENVIADO MARTES 17/11/26</code>).
 </p>
 
-<h2>11.4. Consulta de Accesos por Ganadero («Consultar por Ganadero»)</h2>
+<h2>11.4. Consulta de Accesos por Ganadero e Impresión Limpia</h2>
 <p>
-  Pulsando el botón <strong>«Consultar por Ganadero»</strong> situado en la parte superior del listado de Entradas, accederás a la herramienta de auditoría de personas:
+  Pulsa <strong>«Consultar por Ganadero»</strong> para auditar cuántas veces ha entrado una persona como titular o acompañante y en qué faenas:
 </p>
 
 <div class="screenshot-card">
   <img src="screenshots/19_consulta_persona_entradas.png" alt="Consulta de Accesos por Ganadero" />
-  <div class="screenshot-caption"><strong>Figura 11.3:</strong> Modal de consulta histórica de accesos por persona: permite auditar cuántas veces ha entrado un ganadero en un periodo o campaña para informar a superiores y concejalía.</div>
+  <div class="screenshot-caption"><strong>Figura 11.3:</strong> Consulta de accesos por ganadero con tarjetas resumen, botón directo [Ver] e impresión limpia en PDF sin menús ni recortes.</div>
 </div>
 
 <ul>
-  <li>Selecciona un ganadero de la lista para ver su historial completo de accesos.</li>
-  <li>Puedes filtrar por rangos de fechas (este mes, últimos 30 días o toda la campaña) y por tipo de faena.</li>
-  <li>Dispones de un botón directo <strong>[Ver]</strong> para inspeccionar la solicitud completa en modo solo lectura con retorno rápido a la consulta.</li>
+  <li>Pulsa <strong>[Ver]</strong> para inspeccionar cualquier solicitud en modo solo lectura y volver a la consulta.</li>
+  <li>Al imprimir o guardar en PDF desde tu navegador, el listado se ajusta automáticamente al ancho del papel ocultando los menús de fondo para obtener un informe oficial limpio.</li>
 </ul>
 
 <!-- ========================================== -->
 <!-- CAPÍTULO 12 -->
 <!-- ========================================== -->
 <div class="page-break"></div>
-<h1>12. Panel de Ajustes y Administración (Solo Administradores)</h1>
+<h1>12. Panel de Ajustes y Administración (6 Subpestañas)</h1>
 
 <p>
-  Si tienes rol de <strong>ADMINISTRADOR</strong>, tendrás acceso a la pestaña <strong>Ajustes</strong>, que reúne las herramientas de control municipal:
+  Los usuarios con rol <strong>ADMINISTRADOR</strong> acceden a las 6 herramientas de administración desde la pestaña <strong>Ajustes</strong>:
 </p>
 
-<h2>12.1. Estadísticas de la Marisma</h2>
+<h2>12.1. Estadísticas, Campañas (Orden Cronológico) y Usuarios</h2>
+<ul>
+  <li><strong>Estadísticas (<code>/ajustes/estadisticas</code>):</strong> Balance de plazas adjudicadas, vacantes y carga real pastando.</li>
+  <li><strong>Campañas (<code>/ajustes/campanas</code>):</strong> Listadas de la más reciente arriba a la más antigua abajo, con asistente para traspasar socios y censo al nuevo ejercicio.</li>
+  <li><strong>Usuarios (<code>/ajustes/usuarios</code>):</strong> Cuentas <code>ADMINISTRADOR</code> o <code>CONSULTA</code> (solo lectura). Por seguridad, el sistema exige contraseñas de al menos 12 caracteres e impide eliminar o degradar al último administrador activo.</li>
+</ul>
+
 <div class="screenshot-card">
   <img src="screenshots/06_ajustes_estadisticas.png" alt="Estadísticas de la Marisma" />
   <div class="screenshot-caption"><strong>Figura 12.1:</strong> Balance de plazas adjudicadas vs vacantes y animales reales pastando en la marisma.</div>
 </div>
 
-<h2>12.2. Gestión de Campañas Anuales con Asistente de Traspaso</h2>
-<div class="screenshot-card">
-  <img src="screenshots/16_asistente_campanas.png" alt="Gestión de Campañas" />
-  <div class="screenshot-caption"><strong>Figura 12.2:</strong> Listado cronológico de campañas y asistente para crear un nuevo año ganadero clonando socios y plazas en 1 clic.</div>
-</div>
-
-<h2>12.3. Gestión de Cuentas de Usuario y Permisos</h2>
-<div class="screenshot-card">
-  <img src="screenshots/08_ajustes_usuarios.png" alt="Gestión de Usuarios" />
-  <div class="screenshot-caption"><strong>Figura 12.3:</strong> Administración de usuarios municipales con permisos de ADMINISTRADOR o CONSULTA (solo lectura).</div>
-</div>
-
-<h2>12.4. Configuración SMTP Oficial para Salida de Correo</h2>
+<h2>12.2. Configuración SMTP Oficial (Saludo Dinámico según Hora)</h2>
 <div class="screenshot-card">
   <img src="screenshots/20_ajustes_smtp.png" alt="Configuración SMTP de Salida de Correo" />
-  <div class="screenshot-caption"><strong>Figura 12.4:</strong> Configuración del servidor de correo oficial, destinatarios de Doñana, copias ocultas y prueba de envío en vivo.</div>
+  <div class="screenshot-caption"><strong>Figura 12.2:</strong> Configuración del servidor de correo oficial con contraseña cifrada AES-256-GCM, destinatarios de Doñana, BCC y prueba en vivo.</div>
 </div>
 <p>
-  Permite configurar el servidor de correo municipal desde el que se remiten los partes semanales a Doñana, con contraseña protegida bajo cifrado militar <strong>AES-256-GCM</strong> y botón de prueba de conexión en tiempo real.
+  Los correos enviados a Doñana adaptan automáticamente el saludo a la hora española (<em>«Buenos días:»</em> por la mañana, <em>«Buenas tardes:»</em> por la tarde y <em>«Buenas noches:»</em> por la noche) y adjuntan tanto el <code>.ODS</code> como las guías PDF.
 </p>
 
-<h2>12.5. Copias de Seguridad (.ZIP) en 1 Clic</h2>
+<h2>12.3. Copias de Seguridad (.ZIP) y Nuevo Registro de Auditoría</h2>
 <div class="screenshot-card">
   <img src="screenshots/10_ajustes_backup.png" alt="Copias de Seguridad" />
-  <div class="screenshot-caption"><strong>Figura 12.5:</strong> Respaldo completo bajo demanda de la base de datos, documentos y fotos en un único archivo comprimido .ZIP.</div>
+  <div class="screenshot-caption"><strong>Figura 12.3:</strong> Respaldo completo bajo demanda (.ZIP hasta 250 MB) con estadísticas en vivo de base de datos y nube de archivos.</div>
+</div>
+
+<div class="screenshot-card">
+  <img src="screenshots/09_ajustes_auditoria.png" alt="Registro de Auditoría" />
+  <div class="screenshot-caption"><strong>Figura 12.4:</strong> Nuevo Registro de Auditoría en lenguaje claro en español, con filtros por categoría (Entradas, Censo, Ganaderos, Seguridad, Copias) e informe oficial en PDF.</div>
 </div>
 
 <!-- ========================================== -->
 <!-- CAPÍTULO 13 & 14 -->
 <!-- ========================================== -->
 <div class="page-break"></div>
-<h1>13. Exportación de Libros Oficiales a Excel / OpenDocument (.ODS)</h1>
+<h1>13. Exportación de Libros Oficiales a OpenDocument (.ODS)</h1>
 
 <p>
-  En la parte superior de las tablas de Equino, Bovino y en las Remesas de Entrada dispones del botón <strong>«Exportar Excel / Descargar .ODS»</strong>:
+  Dispones de exportación oficial compatible con LibreOffice Calc y Microsoft Excel en cuatro áreas:
 </p>
 <ul>
-  <li><strong>Libro Oficial de Equinos (.ODS):</strong> Genera el libro maestro oficial de 4 hojas (<em>Censo Equino</em>, <em>Sementales</em>, <em>Expediente Histórico</em> y <em>Libro de Movimientos</em>).</li>
-  <li><strong>Censo Oficial de Bovinos (.ODS):</strong> Genera la plantilla municipal oficial de 1 hoja con todos los crotales, capas y plazas de vacuno.</li>
-  <li><strong>Parte Semanal de Entradas (.ODS):</strong> Genera la hoja oficial normalizada del Espacio Natural de Doñana con cabecera verde institucional, bordes completos y formato wrap en observaciones.</li>
+  <li><strong>Libro Oficial de Equinos (.ODS):</strong> Libro maestro de 4 hojas (<em>Censo Equino</em>, <em>Sementales</em>, <em>Expediente Histórico</em> y <em>Libro de Movimientos</em>).</li>
+  <li><strong>Censo Oficial de Bovinos (.ODS):</strong> Plantilla municipal de 1 hoja con crotales, capas y plazas <code>HINxxx</code>.</li>
+  <li><strong>Libro Cronológico de Movimientos (.ODS):</strong> Disponible en <em>Histórico</em> con el botón <strong>«Exportar ODS»</strong> (fechas <code>dd/mm/aaaa</code>, celdas centradas y colores por tipo de movimiento).</li>
+  <li><strong>Parte Semanal de Entradas (.ODS):</strong> Hoja oficial del Espacio Natural de Doñana con cabecera verde institucional y ajuste automático de texto.</li>
 </ul>
 
 <h1>14. Preguntas Frecuentes y Solución de Dudas (FAQ)</h1>
 
-<h3>¿Puedo tramitar una solicitud de entrada para una persona o caballo que no esté censado?</h3>
+<h3>¿Por qué aparece un candado en una guía sanitaria dentro de la ficha de un animal?</h3>
 <p>
-  No. Por seguridad y cumplimiento con Doñana, los titulares y equinos deben pertenecer al censo activo de la campaña. Si un ganadero o caballo es nuevo, debes darlo de alta primero en su respectivo módulo.
+  Significa que esa guía fue adjuntada desde una solicitud del módulo de <strong>Entradas</strong>. Para mantener la coherencia, debe sustituirse o eliminarse desde la propia remesa en la pestaña <em>Entradas</em>.
 </p>
 
-<h3>¿Qué ocurre si dos ganaderos quieren entrar con el mismo vehículo el mismo día?</h3>
+<h3>¿Qué pasa si intento cerrar la ficha de un animal sin guardar los cambios?</h3>
 <p>
-  En el formulario puedes asignar acompañantes autorizados dentro del mismo vehículo, hasta alcanzar el cupo máximo permitido de 7 personas por remesa.
+  El sistema te mostrará un aviso indicando exactamente qué apartados has modificado. Si decides salir sin guardar, cualquier archivo que acabaras de subir se limpiará automáticamente para no dejar basura en la nube.
 </p>
 
-<h3>¿Cómo sé si la guardería de Doñana ha recibido el parte de entrada?</h3>
+<h3>¿Cómo puedo trabajar con el censo y las entradas al mismo tiempo?</h3>
 <p>
-  Si utilizas la opción <em>«Enviar por Correo a Doñana»</em>, el sistema te mostrará una confirmación verde en pantalla una vez entregado por el servidor SMTP. Además, si configuraste una Copia Oculta (BCC), recibirás un duplicado idéntico en tu bandeja de entrada.
+  Haz clic derecho sobre cualquier pestaña del menú superior (por ejemplo, <em>Entradas</em>) y elige <em>«Abrir enlace en una pestaña nueva»</em>. Se abrirá directamente esa sección con tu sesión ya iniciada.
 </p>
 
 <h3>¿A quién debo acudir en caso de incidencia informática?</h3>
 <p>
-  Para cualquier duda técnica, fallo de conexión o restablecimiento de contraseñas de usuario, ponte en contacto con el <strong>Departamento de Informática del Ayuntamiento de Hinojos</strong> o el administrador del sistema en el correo <code>informatica@hinojos.es</code>.
+  Ponte en contacto con el <strong>Departamento de Informática del Ayuntamiento de Hinojos</strong> o el administrador del sistema en el correo <code>informatica@hinojos.es</code>.
 </p>
 
 </body>

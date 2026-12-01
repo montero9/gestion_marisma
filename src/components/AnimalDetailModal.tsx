@@ -22,6 +22,7 @@ import {
   Eye,
 } from 'lucide-react';
 import { formatDateDDMMYY, formatDateDDMMYYYY } from '../utils/dateUtils';
+import { acquireBodyScrollLock } from '../utils/scrollLock';
 
 interface AnimalDetailModalProps {
   isOpen?: boolean;
@@ -49,6 +50,8 @@ export const AnimalDetailModal: React.FC<AnimalDetailModalProps> = ({
   const isReadOnly = currentUser?.rol !== 'ADMINISTRADOR';
   const [animalEntradas, setAnimalEntradas] = useState<any[]>([]);
   const [viewingDoc, setViewingDoc] = useState<DocumentToView | null>(null);
+  const viewingDocRef = React.useRef<DocumentToView | null>(null);
+  viewingDocRef.current = viewingDoc;
   const modalRef = React.useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -64,9 +67,8 @@ export const AnimalDetailModal: React.FC<AnimalDetailModalProps> = ({
   useEffect(() => {
     if (!isOpen || !animal) return;
 
-    // Bloquear el scroll del fondo (body) mientras la ficha esté abierta
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    // Bloquear el scroll del fondo (body) mediante contador seguro mientras la ficha esté abierta
+    const releaseScrollLock = acquireBodyScrollLock();
 
     // Foco inicial en el modal
     const timer = setTimeout(() => {
@@ -79,7 +81,7 @@ export const AnimalDetailModal: React.FC<AnimalDetailModalProps> = ({
     }, 50);
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (viewingDoc) return;
+      if (viewingDocRef.current) return;
 
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -117,10 +119,10 @@ export const AnimalDetailModal: React.FC<AnimalDetailModalProps> = ({
 
     return () => {
       clearTimeout(timer);
-      document.body.style.overflow = originalOverflow;
+      releaseScrollLock();
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, animal, viewingDoc, onClose]);
+  }, [isOpen, animal?.id, onClose]);
 
   // Guías de traslado adjuntas desde el módulo de Entradas
   const guiasDeEntradas = useMemo(() => {
@@ -560,7 +562,7 @@ export const AnimalDetailModal: React.FC<AnimalDetailModalProps> = ({
             <h3 className="text-xs font-black uppercase text-gray-900 tracking-wider flex items-center justify-between">
               <div className="flex items-center gap-1.5">
                 <Send className="w-4 h-4 text-emerald-700" />
-                <span>Permisos y Comunicaciones Doñana ({animalEntradas.length})</span>
+                <span>PERMISOS DE ENTRADA A LA MARISMA ({animalEntradas.length})</span>
               </div>
             </h3>
 
@@ -611,7 +613,7 @@ export const AnimalDetailModal: React.FC<AnimalDetailModalProps> = ({
 
                     <div className="text-[11px] text-gray-600 flex flex-wrap gap-x-4 gap-y-1 pt-0.5">
                       <span>
-                        Día: <strong>{item.entradas_personas?.dia_semana || ''} ({item.entradas_personas?.fecha || '—'})</strong>
+                        Día: <strong>{item.entradas_personas?.dia_semana || ''} ({formatDateDDMMYYYY(item.entradas_personas?.fecha) || '—'})</strong>
                       </span>
                       <span>
                         Titular: <strong>{item.entradas_personas?.nombre_apellidos || '—'}</strong>

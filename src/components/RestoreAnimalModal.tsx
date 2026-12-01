@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { Animal, Movement, Owner, User } from '../types/marisma';
 import { X, RotateCcw, AlertCircle, CheckCircle2, AlertTriangle, ShieldCheck } from 'lucide-react';
 import { dialogService } from '../services/dialogService';
+import { acquireBodyScrollLock } from '../utils/scrollLock';
 
 interface RestoreAnimalModalProps {
   isOpen: boolean;
@@ -32,8 +33,7 @@ export const RestoreAnimalModal: React.FC<RestoreAnimalModalProps> = ({
 }) => {
   React.useEffect(() => {
     if (!isOpen) return;
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const releaseScrollLock = acquireBodyScrollLock();
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -44,7 +44,7 @@ export const RestoreAnimalModal: React.FC<RestoreAnimalModalProps> = ({
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      document.body.style.overflow = originalOverflow;
+      releaseScrollLock();
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen, onClose]);

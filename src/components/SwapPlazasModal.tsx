@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Animal, AnimalType, User } from '../types/marisma';
 import { X, ArrowLeftRight, AlertCircle, CheckCircle2, ShieldCheck, Repeat } from 'lucide-react';
+import { acquireBodyScrollLock } from '../utils/scrollLock';
 
 interface SwapPlazasModalProps {
   isOpen: boolean;
@@ -25,8 +26,7 @@ export const SwapPlazasModal: React.FC<SwapPlazasModalProps> = ({
 }) => {
   React.useEffect(() => {
     if (!isOpen) return;
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const releaseScrollLock = acquireBodyScrollLock();
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -37,7 +37,7 @@ export const SwapPlazasModal: React.FC<SwapPlazasModalProps> = ({
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      document.body.style.overflow = originalOverflow;
+      releaseScrollLock();
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen, onClose]);

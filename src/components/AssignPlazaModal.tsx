@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Animal, AnimalType, User } from '../types/marisma';
 import { X, ArrowRight, Check, Plus, AlertCircle, Calendar, Sparkles } from 'lucide-react';
 import { dialogService } from '../services/dialogService';
+import { acquireBodyScrollLock } from '../utils/scrollLock';
 
 interface AssignPlazaModalProps {
   isOpen: boolean;
@@ -30,8 +31,7 @@ export const AssignPlazaModal: React.FC<AssignPlazaModalProps> = ({
 }) => {
   React.useEffect(() => {
     if (!isOpen) return;
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const releaseScrollLock = acquireBodyScrollLock();
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -42,7 +42,7 @@ export const AssignPlazaModal: React.FC<AssignPlazaModalProps> = ({
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      document.body.style.overflow = originalOverflow;
+      releaseScrollLock();
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen, onClose]);

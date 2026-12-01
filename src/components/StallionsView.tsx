@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { formatDateDDMMYY } from '../utils/dateUtils';
 import { dialogService } from '../services/dialogService';
+import { acquireBodyScrollLock } from '../utils/scrollLock';
 
 interface StallionsViewProps {
   stallions: Stallion[];
@@ -412,11 +413,7 @@ const StallionModal: React.FC<StallionModalProps> = ({
   onSave,
 }) => {
   React.useEffect(() => {
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = originalOverflow;
-    };
+    return acquireBodyScrollLock();
   }, []);
 
   const isEditing = Boolean(stallion);

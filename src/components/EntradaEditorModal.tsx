@@ -12,6 +12,7 @@ import { apiClient } from '../services/apiClient';
 import { dialogService } from '../services/dialogService';
 import { EnviandoEmailModal } from './EnviandoEmailModal';
 import { DocumentViewerModal, DocumentToView } from './DocumentViewerModal';
+import { acquireBodyScrollLock } from '../utils/scrollLock';
 import {
   X,
   Plus,
@@ -35,7 +36,18 @@ import {
   ShieldAlert,
   ArrowLeft,
   Eye,
+  Check,
+  ChevronLeft,
+  Star,
 } from 'lucide-react';
+
+const normalizeText = (s?: string | null): string =>
+  (s || '')
+    .trim()
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ');
 
 interface EntradaEditorModalProps {
   isOpen: boolean;
@@ -102,8 +114,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
   // Focus trap y escape para accesibilidad en modal
   useEffect(() => {
     if (!isOpen) return;
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const releaseScrollLock = acquireBodyScrollLock();
 
     // Poner el foco en el primer elemento interactivo del modal
     const timer = setTimeout(() => {
@@ -154,7 +165,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
 
     return () => {
       clearTimeout(timer);
-      document.body.style.overflow = originalOverflow;
+      releaseScrollLock();
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen, onClose]);
@@ -212,6 +223,20 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
 
   const [activeTab, setActiveTab] = useState<'DATOS' | 'PREVIEW'>('DATOS');
   const [selectedDayIndex, setSelectedDayIndex] = useState<number>(0);
+  const [wizardStep, setWizardStep] = useState<1 | 2 | 3 | 4>(1);
+  const [selectedScheduleType, setSelectedScheduleType] = useState<'MIE_JUE' | 'SAB_DOM' | 'LIBRE'>('MIE_JUE');
+  const [extraDate, setExtraDate] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [activeTitularId, setActiveTitularId] = useState<string | null>(null);
+  const [isTitularDropdownOpen, setIsTitularDropdownOpen] = useState(false);
+  const [isAcompDropdownOpen, setIsAcompDropdownOpen] = useState(false);
+  const [acompananteQuery, setAcompananteQuery] = useState('');
+  const [showOtherEquinos, setShowOtherEquinos] = useState(false);
+  const [showManualEquinoForm, setShowManualEquinoForm] = useState(false);
+  const [manualEquinoPlaza, setManualEquinoPlaza] = useState('HI');
+  const [manualEquinoChip, setManualEquinoChip] = useState('');
 
   // Estado del formulario
   const [formData, setFormData] = useState<EntradaRemesa>({
@@ -247,32 +272,54 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
 
   // Buscador de equinos
   const [animalSearchQuery, setAnimalSearchQuery] = useState('');
-  const [activePersonaForAnimal, setActivePersonaForAnimal] = useState<string | null>(null);
-
-  // Buscador de ganaderos censados
-  const [ownerSearchQuery, setOwnerSearchQuery] = useState('');
-  const [activePersonaForOwner, setActivePersonaForOwner] = useState<string | null>(null);
-  const [activeAcompananteVehicleId, setActiveAcompananteVehicleId] = useState<string | null>(null);
 
   // Carga inicial o reseteo
   useEffect(() => {
     if (isOpen) {
       unsavedGuiasRef.current.clear();
       if (remesa) {
+        const loadedPersonas: EntradaPersona[] = remesa.personas
+          ? JSON.parse(JSON.stringify(remesa.personas))
+          : [];
         setFormData({
           ...remesa,
-          personas: remesa.personas ? JSON.parse(JSON.stringify(remesa.personas)) : [],
+          personas: loadedPersonas,
         });
         setSelectedDayIndex(0);
+
+        // Detectar tipo de jornada de la remesa cargada
+        const firstDateStr = remesa.fechas?.[0];
+        if (remesa.tipoRemesa === 'EXTRAORDINARIA' || (remesa.fechas?.length || 0) <= 1) {
+          setSelectedScheduleType('LIBRE');
+          if (firstDateStr) setExtraDate(firstDateStr);
+        } else if (firstDateStr) {
+          const [y, m, d] = firstDateStr.split('-').map(Number);
+          const dayOfWeek = new Date(y, m - 1, d).getDay();
+          setSelectedScheduleType(dayOfWeek === 6 ? 'SAB_DOM' : 'MIE_JUE');
+        } else {
+          setSelectedScheduleType('MIE_JUE');
+        }
+
+        const firstTitular = firstDateStr
+          ? loadedPersonas.find((p) => p.esTitular && p.fecha === firstDateStr)
+          : loadedPersonas.find((p) => p.esTitular);
+        setActiveTitularId(firstTitular?.id || null);
+        setWizardStep(firstDateStr ? 2 : 1);
       } else {
         initNewRemesa('MIE_JUE');
+        setSelectedScheduleType('MIE_JUE');
+        setActiveTitularId(null);
+        setWizardStep(1);
       }
       setActiveTab(readOnly ? 'PREVIEW' : 'DATOS');
       setAnimalSearchQuery('');
-      setActivePersonaForAnimal(null);
-      setOwnerSearchQuery('');
-      setActivePersonaForOwner(null);
-      setActiveAcompananteVehicleId(null);
+      setIsTitularDropdownOpen(false);
+      setIsAcompDropdownOpen(false);
+      setAcompananteQuery('');
+      setShowOtherEquinos(false);
+      setShowManualEquinoForm(false);
+      setManualEquinoPlaza('HI');
+      setManualEquinoChip('');
     }
   }, [isOpen, remesa]);
 
@@ -308,6 +355,16 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
     return names[d.getDay()];
   };
 
+  const getDayShortTitle = (d: Date): string => {
+    const names = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+    return names[d.getDay()];
+  };
+
+  const getDayFullTitle = (d: Date): string => {
+    const names = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+    return names[d.getDay()];
+  };
+
   const getMonthName = (monthIdx: number): string => {
     const months = [
       'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -316,38 +373,96 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
     return months[monthIdx];
   };
 
-  const initNewRemesa = (tipo: 'MIE_JUE' | 'SAB_DOM' | 'LIBRE') => {
+  const computeSchedulePreview = (tipo: 'MIE_JUE' | 'SAB_DOM' | 'LIBRE', customDateYMD?: string) => {
     let dates: Date[] = [];
     let diasTexto = '';
 
     if (tipo === 'MIE_JUE') {
-      dates = getNextDates(3, 4); // Miércoles = 3, Jueves = 4
-      diasTexto = `Miércoles ${dates[0].getDate()} y Jueves ${dates[1].getDate()} de ${getMonthName(dates[0].getMonth())}`;
+      dates = getNextDates(3, 4);
+      diasTexto = `Miércoles ${dates[0].getDate()} y Jueves ${dates[1].getDate()} de ${getMonthName(dates[1].getMonth())}`;
     } else if (tipo === 'SAB_DOM') {
-      dates = getNextDates(6, 0); // Sábado = 6, Domingo = 0
-      diasTexto = `Sábado ${dates[0].getDate()} y Domingo ${dates[1].getDate()} de ${getMonthName(dates[0].getMonth())}`;
+      dates = getNextDates(6, 0);
+      diasTexto = `Sábado ${dates[0].getDate()} y Domingo ${dates[1].getDate()} de ${getMonthName(dates[1].getMonth())}`;
     } else {
-      const today = new Date();
-      dates = [today];
-      diasTexto = `${getDayName(today)} ${today.getDate()} de ${getMonthName(today.getMonth())}`;
+      const targetStr = customDateYMD || extraDate;
+      const [y, m, d] = targetStr.split('-').map(Number);
+      const customDate = y && m && d ? new Date(y, m - 1, d) : new Date();
+      dates = [customDate];
+      diasTexto = `${getDayFullTitle(customDate)} ${customDate.getDate()} de ${getMonthName(customDate.getMonth())}`;
     }
 
     const fechasStr = dates.map(formatDateYMD);
     const titulo = `PERMISOS PARA EL ${dates.map(formatDateDM).join(' Y ')}`;
+    const shortRangeLabel = dates.map((dt) => `${getDayShortTitle(dt)} ${formatDateDM(dt)}`).join(' y ');
+
+    return {
+      dates,
+      fechasStr,
+      diasTexto,
+      titulo,
+      shortRangeLabel,
+      tipoRemesa: (tipo === 'LIBRE' ? 'EXTRAORDINARIA' : 'ORDINARIA') as 'ORDINARIA' | 'EXTRAORDINARIA',
+    };
+  };
+
+  const scheduleCardsInfo = useMemo(() => {
+    return {
+      MIE_JUE: computeSchedulePreview('MIE_JUE'),
+      SAB_DOM: computeSchedulePreview('SAB_DOM'),
+      LIBRE: computeSchedulePreview('LIBRE', extraDate),
+    };
+  }, [extraDate]);
+
+  const initNewRemesa = (tipo: 'MIE_JUE' | 'SAB_DOM' | 'LIBRE') => {
+    const info = computeSchedulePreview(tipo, extraDate);
 
     setFormData({
       id: `REM-${Date.now()}`,
       campana: activeCampaign,
-      tipoRemesa: tipo === 'LIBRE' ? 'EXTRAORDINARIA' : 'ORDINARIA',
-      tituloOficial: titulo,
-      fechas: fechasStr,
-      diasTexto,
+      tipoRemesa: info.tipoRemesa,
+      tituloOficial: info.titulo,
+      fechas: info.fechasStr,
+      diasTexto: info.diasTexto,
       estado: 'BORRADOR',
       creadoPorUsuarioId: currentUser.id,
       creadoPorNombre: currentUser.nombreCompleto,
       creadoEn: new Date().toISOString(),
       actualizadoEn: new Date().toISOString(),
       personas: [],
+    });
+    setSelectedDayIndex(0);
+  };
+
+  const applyScheduleType = (tipo: 'MIE_JUE' | 'SAB_DOM' | 'LIBRE', customDateYMD?: string) => {
+    if (readOnly) return;
+    setSelectedScheduleType(tipo);
+    if (customDateYMD) {
+      setExtraDate(customDateYMD);
+    }
+    const info = computeSchedulePreview(tipo, customDateYMD || extraDate);
+
+    setFormData((prev) => {
+      const prevFechas = prev.fechas || [];
+      const remappedPersonas = (prev.personas || []).map((p) => {
+        const oldIdx = prevFechas.indexOf(p.fecha);
+        const newIdx = oldIdx >= 0 && oldIdx < info.fechasStr.length ? oldIdx : 0;
+        const newFecha = info.fechasStr[newIdx];
+        const newDateObj = info.dates[newIdx];
+        return {
+          ...p,
+          fecha: newFecha,
+          diaSemana: getDayName(newDateObj),
+        };
+      });
+
+      return {
+        ...prev,
+        tipoRemesa: info.tipoRemesa,
+        tituloOficial: info.titulo,
+        fechas: info.fechasStr,
+        diasTexto: info.diasTexto,
+        personas: remappedPersonas,
+      };
     });
     setSelectedDayIndex(0);
   };
@@ -373,13 +488,40 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
     return (formData.personas || []).filter((p) => p.fecha === currentDay.fecha);
   }, [formData.personas, currentDay]);
 
-  const cupoCount = personasDelDia.length;
+  const cupoCount = useMemo(() => {
+    return personasDelDia.filter((p) => p.nombreApellidos && p.nombreApellidos.trim().length > 0).length;
+  }, [personasDelDia]);
   const cupoExcedido = cupoCount > 7;
 
   // Titulares del día seleccionado
   const titularesDelDia = useMemo(() => {
     return personasDelDia.filter((p) => p.esTitular);
   }, [personasDelDia]);
+
+  const activeTitular = useMemo(() => {
+    if (titularesDelDia.length === 0) return null;
+    return titularesDelDia.find((t) => t.id === activeTitularId) || titularesDelDia[0];
+  }, [titularesDelDia, activeTitularId]);
+
+  // Equinos censados propiedad del titular activo (sugeridos en Paso 4)
+  const titularOwnEquinos = useMemo(() => {
+    if (!activeTitular || !activeTitular.nombreApellidos?.trim()) return [];
+    const targetOwnerNorm = normalizeText(activeTitular.nombreApellidos);
+    return equinos.filter((eq) => {
+      if (normalizeText(eq.propietario) !== targetOwnerNorm) return false;
+      // Excluir solo si ya está asignado a OTRO titular distinto en esta remesa
+      const assignedToOther = (formData.personas || []).some(
+        (p) =>
+          p.id !== activeTitular.id &&
+          (p.animales || []).some(
+            (a) =>
+              a.animalId === eq.id ||
+              (a.plazaNumero && normalizeText(a.plazaNumero) === normalizeText(eq.plazaNumero))
+          )
+      );
+      return !assignedToOther;
+    });
+  }, [equinos, activeTitular, formData.personas]);
 
   // Acompañantes asociados a un titular concreto
   const getAcompanantesForTitular = (titularId: string) => {
@@ -408,17 +550,20 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
     return true;
   };
 
-  // Añadir Titular al día actual
-  const handleAddTitular = () => {
-    if (!currentDay) return;
+  // Añadir Titular al día indicado (o actual) y seleccionarlo
+  const handleAddTitular = (
+    targetDay = currentDay,
+    switchToStep2 = true
+  ): EntradaPersona | null => {
+    if (!targetDay) return null;
     const newPersona: EntradaPersona = {
       id: `per-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       remesaId: formData.id,
-      diaSemana: currentDay.diaSemana,
-      fecha: currentDay.fecha,
+      diaSemana: targetDay.diaSemana,
+      fecha: targetDay.fecha,
       esTitular: true,
       nombreApellidos: '',
-      faena: 'REPASAR',
+      faena: '',
       finca: 'MARISMA DE HINOJOS',
       matriculas: '',
       telefono: '',
@@ -426,35 +571,139 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
       animales: [],
     };
 
-    setFormData({
-      ...formData,
-      personas: [...(formData.personas || []), newPersona],
-    });
+    setFormData((prev) => ({
+      ...prev,
+      personas: [...(prev.personas || []), newPersona],
+    }));
+    setActiveTitularId(newPersona.id);
+    setShowOtherEquinos(false);
+    setShowManualEquinoForm(false);
+    setAcompananteQuery('');
+    setIsAcompDropdownOpen(false);
+    if (switchToStep2) {
+      setWizardStep(2);
+    }
+    return newPersona;
   };
 
-  // Añadir Acompañante vinculado a un titular
-  const handleAddAcompanante = (titular: EntradaPersona) => {
+  // Cambiar de pestaña de día en Pasos 2-4
+  const handleSwitchDayTab = (idx: number) => {
+    const targetDay = activeDays[idx];
+    setSelectedDayIndex(idx);
+    setIsTitularDropdownOpen(false);
+    setIsAcompDropdownOpen(false);
+    setAcompananteQuery('');
+    setShowOtherEquinos(false);
+    setShowManualEquinoForm(false);
+
+    if (!targetDay) return;
+    const titularesOnDay = (formData.personas || []).filter(
+      (p) => p.esTitular && p.fecha === targetDay.fecha
+    );
+    if (titularesOnDay.length > 0) {
+      setActiveTitularId(titularesOnDay[0].id);
+    } else if (!readOnly && wizardStep >= 2) {
+      handleAddTitular(targetDay, true);
+    } else {
+      setActiveTitularId(null);
+    }
+  };
+
+  // Navegación validada entre los 4 pasos del asistente
+  const handleGoToStep = (targetStep: 1 | 2 | 3 | 4) => {
+    setIsTitularDropdownOpen(false);
+    setIsAcompDropdownOpen(false);
+
+    if (targetStep === 1) {
+      setWizardStep(1);
+      return;
+    }
+
+    if (formData.fechas.length === 0 || !formData.tituloOficial.trim()) {
+      dialogService.showWarning(
+        'Por favor, seleccione los días de entrada y compruebe el título oficial antes de continuar.',
+        'Días de Entrada Requeridos'
+      );
+      return;
+    }
+
+    if (targetStep === 2) {
+      if (titularesDelDia.length === 0 && !readOnly) {
+        handleAddTitular(currentDay, true);
+        return;
+      }
+      setWizardStep(2);
+      return;
+    }
+
+    // Al avanzar a Paso 3 o 4, verificar titular con nombre y faena seleccionada (salvo modo solo lectura)
+    if (!readOnly) {
+      if (!activeTitular || !activeTitular.nombreApellidos.trim()) {
+        dialogService.showWarning(
+          'Por favor, seleccione un ganadero del censo o escriba el nombre del titular del vehículo antes de continuar.',
+          'Titular Obligatorio'
+        );
+        setWizardStep(2);
+        return;
+      }
+      if (!activeTitular.faena || !activeTitular.faena.trim()) {
+        dialogService.showWarning(
+          'Por favor, seleccione un Tipo de Faena (Repasar, Soltar, Recoger, Saneamiento u Otra Faena) antes de continuar.',
+          'Tipo de Faena Obligatorio'
+        );
+        setWizardStep(2);
+        return;
+      }
+    }
+
+    setWizardStep(targetStep);
+  };
+
+  // Añadir Acompañante manual o desde texto vinculado a un titular
+  const handleAddAcompananteWithName = (
+    titular: EntradaPersona,
+    nombre: string,
+    owner?: Owner
+  ) => {
     if (!currentDay) return;
+    const cleanName = nombre.trim();
+    if (!cleanName) return;
+
+    const isDup = (formData.personas || []).some(
+      (p) =>
+        p.fecha === titular.fecha &&
+        normalizeText(p.nombreApellidos) === normalizeText(cleanName)
+    );
+    if (isDup) {
+      dialogService.showWarning(
+        `La persona "${cleanName}" ya figura registrada en este mismo día (${currentDay?.label}).\n\nUna persona no puede registrarse dos veces el mismo día.`,
+        'Persona Ya Asignada'
+      );
+      return;
+    }
+
     const newAcompanante: EntradaPersona = {
       id: `per-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       remesaId: formData.id,
-      diaSemana: currentDay.diaSemana,
-      fecha: currentDay.fecha,
+      diaSemana: titular.diaSemana,
+      fecha: titular.fecha,
       esTitular: false,
       titularId: titular.id,
-      nombreApellidos: '',
+      nombreApellidos: owner ? owner.nombreCompleto : cleanName,
+      ownerId: owner?.id || null,
       faena: titular.faena,
-      finca: 'MARISMA DE HINOJOS',
-      matriculas: titular.matriculas,
-      telefono: '',
-      ordenFila: (formData.personas || []).length,
+      finca: titular.finca || 'MARISMA DE HINOJOS',
+      matriculas: titular.matriculas || '',
+      telefono: owner?.telefono || '',
+      ordenFila: (formData.personas || []).length + 1,
       animales: [],
     };
 
-    setFormData({
-      ...formData,
-      personas: [...(formData.personas || []), newAcompanante],
-    });
+    setFormData((prev) => ({
+      ...prev,
+      personas: [...(prev.personas || []), newAcompanante],
+    }));
+    setAcompananteQuery('');
   };
 
   // Eliminar persona (si es titular elimina también a sus acompañantes)
@@ -466,21 +715,27 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
     const totalAnimales = (persona.animales || []).length;
     const acompCount = (formData.personas || []).filter((p) => p.titularId === personaId).length;
 
-    let warningMsg = `¿Está seguro de que desea eliminar a "${nombre}" de esta solicitud de entrada?`;
-    if (persona.esTitular && acompCount > 0) {
-      warningMsg += ` Al ser titular, también se eliminarán sus ${acompCount} acompañante(s) vinculado(s).`;
-    }
-    if (totalAnimales > 0) {
-      warningMsg += ` Se retirarán también los ${totalAnimales} animal(es) y sus guías asignadas.`;
-    }
+    // Si es un borrador vacío sin nombre ni acompañantes ni animales, borrar directo sin confirmación molesta
+    const isEmptyDraft =
+      !persona.nombreApellidos?.trim() && acompCount === 0 && totalAnimales === 0;
 
-    const confirmed = await dialogService.confirm({
-      title: 'Eliminar Persona de la Solicitud',
-      message: warningMsg,
-      isDestructive: true,
-      confirmText: 'Eliminar',
-    });
-    if (!confirmed) return;
+    if (!isEmptyDraft) {
+      let warningMsg = `¿Está seguro de que desea eliminar a "${nombre}" de esta solicitud de entrada?`;
+      if (persona.esTitular && acompCount > 0) {
+        warningMsg += ` Al ser titular, también se eliminarán sus ${acompCount} acompañante(s) vinculado(s).`;
+      }
+      if (totalAnimales > 0) {
+        warningMsg += ` Se retirarán también los ${totalAnimales} animal(es) y sus guías asignadas.`;
+      }
+
+      const confirmed = await dialogService.confirm({
+        title: 'Eliminar Persona de la Solicitud',
+        message: warningMsg,
+        isDestructive: true,
+        confirmText: 'Eliminar',
+      });
+      if (!confirmed) return;
+    }
 
     const personasAEliminar = (formData.personas || []).filter(
       (p) => p.id === personaId || p.titularId === personaId
@@ -493,10 +748,26 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
       }
     }
 
-    setFormData({
-      ...formData,
-      personas: (formData.personas || []).filter((p) => p.id !== personaId && p.titularId !== personaId),
-    });
+    const remaining = (formData.personas || []).filter(
+      (p) => p.id !== personaId && p.titularId !== personaId
+    );
+
+    setFormData((prev) => ({
+      ...prev,
+      personas: remaining,
+    }));
+
+    if (persona.esTitular && activeTitularId === personaId) {
+      const nextTitularOnDay = remaining.find(
+        (p) => p.esTitular && p.fecha === currentDay?.fecha
+      );
+      if (nextTitularOnDay) {
+        setActiveTitularId(nextTitularOnDay.id);
+      } else {
+        setActiveTitularId(null);
+        if (wizardStep > 2) setWizardStep(2);
+      }
+    }
   };
 
   // Actualizar campo de persona (si el titular cambia matrícula o faena, sincronizar con acompañantes)
@@ -629,21 +900,23 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
       animales: [...(persona.animales || []), newAnimal],
     });
 
-    // Si es RECOGER, NO cerramos el listado para permitir marcar varios equinos seguidos
-    if (persona.faena === 'RECOGER') {
-      // Mantenemos el buscador abierto
-    } else {
+    // Si es RECOGER, mantenemos abierto para marcar varios seguidos; si es SOLTAR cerramos buscador extra
+    if (persona.faena !== 'RECOGER') {
       setAnimalSearchQuery('');
-      setActivePersonaForAnimal(null);
     }
   };
 
-  // Añadir Equino Manual (no censado / excepcional)
+  // Añadir Equino Manual (no censado / excepcional) desde formulario inline
   const handleAddManualAnimal = (personaId: string) => {
-    const plaza = prompt('Introduzca número de plaza (ej. HI999 o texto explicativo):', 'HI');
-    if (!plaza) return;
-    const chip = prompt('Introduzca Microchip oficial de 15 dígitos:', '');
-    if (!chip) return;
+    const plaza = manualEquinoPlaza.trim().toUpperCase();
+    const chip = manualEquinoChip.trim();
+    if (!plaza || !chip) {
+      dialogService.showWarning(
+        'Indique tanto la plaza (ej. HI999) como el número de microchip oficial.',
+        'Datos del Equino Incompletos'
+      );
+      return;
+    }
 
     const persona = (formData.personas || []).find((p) => p.id === personaId);
     if (!persona) return;
@@ -654,8 +927,8 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
       personaEntradaId: personaId,
       animalId: null,
       esManual: true,
-      plazaNumero: plaza.trim().toUpperCase(),
-      identificacionChip: chip.trim(),
+      plazaNumero: plaza,
+      identificacionChip: chip,
       nombreAnimal: 'No censado',
       faena: persona.faena === 'RECOGER' ? 'RECOGER' : 'SOLTAR',
     };
@@ -663,6 +936,9 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
     handleUpdatePersona(personaId, {
       animales: [...(persona.animales || []), newAnimal],
     });
+    setManualEquinoPlaza('HI');
+    setManualEquinoChip('');
+    setShowManualEquinoForm(false);
   };
 
   // Eliminar equino de la persona
@@ -745,6 +1021,42 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
     }
   };
 
+  // Limpiar borradores vacíos sin nombre antes de guardar o previsualizar
+  const getCleanedPersonas = (personasList: EntradaPersona[] = formData.personas || []) => {
+    const valid = personasList.filter(
+      (p) => p && typeof p.nombreApellidos === 'string' && p.nombreApellidos.trim().length > 0
+    );
+    const validTitularIds = new Set(valid.filter((p) => p.esTitular).map((p) => p.id));
+    return valid.filter((p) => p.esTitular || !p.titularId || validTitularIds.has(p.titularId));
+  };
+
+  // Validación unificada de titular, tipo de faena y duplicados antes de guardar o enviar
+  const validateFormBeforePersist = async (
+    missingTitularMsg: string
+  ): Promise<EntradaPersona[] | null> => {
+    const validPersonas = getCleanedPersonas();
+    if (validPersonas.length === 0) {
+      await dialogService.showWarning(missingTitularMsg, 'Titular Obligatorio');
+      return null;
+    }
+
+    const missingFaenaTitular = validPersonas.find((p) => p.esTitular && !p.faena?.trim());
+    if (missingFaenaTitular) {
+      await dialogService.showWarning(
+        `Debe seleccionar un Tipo de Faena para "${missingFaenaTitular.nombreApellidos}" antes de continuar.`,
+        'Tipo de Faena Obligatorio'
+      );
+      const dayIdx = activeDays.findIndex((d) => d.fecha === missingFaenaTitular.fecha);
+      if (dayIdx >= 0) setSelectedDayIndex(dayIdx);
+      setActiveTitularId(missingFaenaTitular.id);
+      setWizardStep(2);
+      return null;
+    }
+
+    if (!validateDuplicates()) return null;
+    return validPersonas;
+  };
+
   // Guardar Borrador
   const handleSave = async (silent = false) => {
     if (uploadingAnimalId) {
@@ -755,22 +1067,18 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
       return null;
     }
 
-    // 1. Validar que exista al menos un titular o persona autorizada con nombre
-    const validPersonas = (formData.personas || []).filter(
-      (p) => p && typeof p.nombreApellidos === 'string' && p.nombreApellidos.trim().length > 0
+    const validPersonas = await validateFormBeforePersist(
+      'No es posible guardar o registrar una solicitud de entrada sin ningún titular.\n\nPor favor, añada al menos una persona autorizada o ganadero antes de guardar.'
     );
-    if (validPersonas.length === 0) {
-      await dialogService.showWarning(
-        'No es posible guardar o registrar una solicitud de entrada sin ningún titular.\n\nPor favor, añada al menos una persona autorizada o ganadero antes de guardar.',
-        'Titular Obligatorio'
-      );
-      return null;
-    }
+    if (!validPersonas) return null;
 
-    if (!validateDuplicates()) return null;
     setIsSaving(true);
     try {
-      const saved = await ApiService.saveEntrada(formData);
+      const payloadToSave: EntradaRemesa = {
+        ...formData,
+        personas: validPersonas,
+      };
+      const saved = await ApiService.saveEntrada(payloadToSave);
       unsavedGuiasRef.current.clear();
       setFormData(saved);
       onSaved(saved);
@@ -804,19 +1112,10 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
 
   // Enviar por Correo Electrónico
   const handleSendEmail = async () => {
-    // 1. Validar titulares
-    const validPersonas = (formData.personas || []).filter(
-      (p) => p && typeof p.nombreApellidos === 'string' && p.nombreApellidos.trim().length > 0
+    const validPersonas = await validateFormBeforePersist(
+      'Debe añadir al menos una persona autorizada o titular antes de enviar el correo a Doñana.'
     );
-    if (validPersonas.length === 0) {
-      await dialogService.showWarning(
-        'Debe añadir al menos una persona autorizada o titular antes de enviar el correo a Doñana.',
-        'Titular Obligatorio'
-      );
-      return;
-    }
-
-    if (!validateDuplicates()) return;
+    if (!validPersonas) return;
 
     setSendingModalData({
       isOpen: true,
@@ -861,19 +1160,10 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
       return;
     }
 
-    // 1. Validar titulares
-    const validPersonas = (formData.personas || []).filter(
-      (p) => p && typeof p.nombreApellidos === 'string' && p.nombreApellidos.trim().length > 0
+    const validPersonas = await validateFormBeforePersist(
+      'No es posible formalizar una solicitud de entrada sin ningún titular.'
     );
-    if (validPersonas.length === 0) {
-      await dialogService.showWarning(
-        'No es posible formalizar una solicitud de entrada sin ningún titular.',
-        'Titular Obligatorio'
-      );
-      return;
-    }
-
-    if (!validateDuplicates()) return;
+    if (!validPersonas) return;
     const confirmed = await dialogService.confirm({
       title: 'Formalizar Entrada Manualmente',
       message: '¿Desea marcar esta solicitud directamente como ENVIADA?\n\nEsta opción formaliza la solicitud sin enviar correo electrónico (útil si la comunicación se ha realizado telefónica o presencialmente).',
@@ -886,6 +1176,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
     try {
       const updated: EntradaRemesa = {
         ...formData,
+        personas: validPersonas,
         estado: 'ENVIADO',
         fechaEnvioEmail: new Date().toISOString(),
         destinatariosEmail: 'Comunicación manual / presencial',
@@ -951,25 +1242,46 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
       .slice(0, 10);
   }, [equinos, animalSearchQuery, animalesYaAsignados]);
 
-  // Filtrado de ganaderos censados en el buscador (excluye los ya asignados ese día)
-  const filteredOwners = useMemo(() => {
-    const disponibles = uniqueOwners.filter(
-      (o) => !personasYaAsignadasEnDia.has((o.nombreCompleto || '').trim().toUpperCase())
-    );
+  // Helper compartido para filtrar ganaderos censados disponibles en el día actual
+  const filterOwnersByQuery = (query: string, includeExactName?: string) => {
+    const includeNorm = normalizeText(includeExactName);
+    const disponibles = uniqueOwners.filter((o) => {
+      const oNorm = normalizeText(o.nombreCompleto);
+      if (includeNorm && oNorm === includeNorm) return true;
+      return !personasYaAsignadasEnDia.has(oNorm);
+    });
 
-    if (!ownerSearchQuery.trim()) {
-      return disponibles.slice(0, 10);
+    const cleanQ = query.toLowerCase().trim();
+    if (!cleanQ) {
+      return disponibles.slice(0, 12);
     }
-    const q = ownerSearchQuery.toLowerCase().trim();
     return disponibles
       .filter(
         (o) =>
-          o.nombreCompleto.toLowerCase().includes(q) ||
-          (o.dniCif && o.dniCif.toLowerCase().includes(q)) ||
-          (o.telefono && o.telefono.includes(q))
+          o.nombreCompleto.toLowerCase().includes(cleanQ) ||
+          (o.dniCif && o.dniCif.toLowerCase().includes(cleanQ)) ||
+          (o.telefono && o.telefono.includes(cleanQ))
       )
-      .slice(0, 10);
-  }, [uniqueOwners, ownerSearchQuery, personasYaAsignadasEnDia]);
+      .slice(0, 12);
+  };
+
+  const filteredTitularOwners = useMemo(() => {
+    if (!activeTitular) return [];
+    // Si el texto actual coincide exactamente con un propietario ya seleccionado, mostrar sugerencias alternativas también al abrir
+    const exactMatch = uniqueOwners.some(
+      (o) => normalizeText(o.nombreCompleto) === normalizeText(activeTitular.nombreApellidos)
+    );
+    return filterOwnersByQuery(
+      exactMatch ? '' : activeTitular.nombreApellidos || '',
+      activeTitular.nombreApellidos
+    );
+  }, [uniqueOwners, activeTitular, personasYaAsignadasEnDia]);
+
+  const filteredAcompOwners = useMemo(() => {
+    return filterOwnersByQuery(acompananteQuery);
+  }, [uniqueOwners, acompananteQuery, personasYaAsignadasEnDia]);
+
+  const cleanedPersonasForPreview = useMemo(() => getCleanedPersonas(), [formData.personas]);
 
   if (!isOpen) return null;
 
@@ -1069,805 +1381,1086 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
         <div className="p-4 sm:p-5 overflow-y-auto space-y-5 flex-1">
           {activeTab === 'DATOS' ? (
             <>
-              {/* Selector Rápido de Tipo de Remesa y Título */}
-              <div className="bg-gray-50 border border-gray-200 rounded-xl p-3.5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs">
-                    <span className="font-bold text-gray-700">Asistente rápido de fechas:</span>
-                    <button
-                      type="button"
-                      onClick={() => initNewRemesa('MIE_JUE')}
-                      className="px-2.5 py-1 bg-white hover:bg-gray-100 border border-gray-300 rounded-md font-semibold text-gray-800 transition cursor-pointer"
-                    >
-                      Miércoles y Jueves
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => initNewRemesa('SAB_DOM')}
-                      className="px-2.5 py-1 bg-white hover:bg-gray-100 border border-gray-300 rounded-md font-semibold text-gray-800 transition cursor-pointer"
-                    >
-                      Sábado y Domingo
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => initNewRemesa('LIBRE')}
-                      className="px-2.5 py-1 bg-white hover:bg-gray-100 border border-gray-300 rounded-md font-semibold text-gray-800 transition cursor-pointer"
-                    >
-                      Día Extraordinario
-                    </button>
-                  </div>
-
-                  <span className="text-[11px] font-bold text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-full">
-                    Campaña {formData.campana}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">
-                      Título Oficial en el Archivo ODS
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.tituloOficial}
-                      onChange={(e) => setFormData({ ...formData, tituloOficial: e.target.value })}
-                      className="w-full text-xs px-3 py-1.5 border border-gray-300 rounded-lg font-bold text-gray-900 focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 uppercase"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">
-                      Descripción de Días Autorizados
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.diasTexto}
-                      onChange={(e) => setFormData({ ...formData, diasTexto: e.target.value })}
-                      className="w-full text-xs px-3 py-1.5 border border-gray-300 rounded-lg text-gray-900 focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Selector de Pestañas por Día de la Remesa */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between border-b border-gray-200 pb-2">
-                  <div className="flex items-center gap-2">
-                    {activeDays.map((d, idx) => {
-                      const countDia = (formData.personas || []).filter((p) => p.fecha === d.fecha).length;
-                      return (
+              {/* Stepper de Progreso en 4 Pasos */}
+              <nav aria-label="Pasos de la solicitud de entrada" className="bg-gray-50 border border-gray-200 rounded-xl p-2 sm:p-2.5">
+                <ol className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {[
+                    { step: 1 as const, label: 'Días de Entrada' },
+                    { step: 2 as const, label: 'Titular y Vehículo' },
+                    { step: 3 as const, label: 'Acompañantes' },
+                    { step: 4 as const, label: 'Ganado y Guías' },
+                  ].map((item) => {
+                    const isCurrent = wizardStep === item.step;
+                    const isCompleted = wizardStep > item.step;
+                    return (
+                      <li key={item.step}>
                         <button
-                          key={d.fecha}
                           type="button"
-                          onClick={() => {
-                            setSelectedDayIndex(idx);
-                            setActivePersonaForAnimal(null);
-                            setActivePersonaForOwner(null);
-                            setActiveAcompananteVehicleId(null);
-                          }}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                            selectedDayIndex === idx
-                              ? 'bg-emerald-700 text-white shadow-xs'
-                              : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                          onClick={() => handleGoToStep(item.step)}
+                          aria-current={isCurrent ? 'step' : undefined}
+                          className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-left transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                            isCurrent
+                              ? 'bg-[#008744] text-white shadow-xs'
+                              : isCompleted
+                              ? 'bg-emerald-50 text-emerald-900 border border-emerald-200 hover:bg-emerald-100'
+                              : 'bg-white text-gray-500 border border-gray-200 hover:bg-gray-100 hover:text-gray-800'
                           }`}
                         >
-                          <Calendar className="w-3.5 h-3.5" />
-                          <span>{d.label}</span>
                           <span
-                            className={`px-1.5 py-0.2 rounded-full text-[10px] ${
-                              selectedDayIndex === idx
-                                ? 'bg-emerald-900 text-emerald-100'
-                                : 'bg-gray-300 text-gray-800'
+                            className={`w-6 h-6 rounded-full text-xs font-black flex items-center justify-center shrink-0 ${
+                              isCurrent
+                                ? 'bg-white text-[#008744]'
+                                : isCompleted
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-gray-200 text-gray-600'
                             }`}
                           >
-                            {countDia}
+                            {isCompleted ? <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" /> : item.step}
+                          </span>
+                          <span className="text-xs font-bold truncate">
+                            {item.step}. {item.label}
                           </span>
                         </button>
-                      );
-                    })}
-                  </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </nav>
 
-                  {/* Indicador de Cupo Diario */}
-                  <div
-                    className={`flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-lg border ${
-                      cupoExcedido
-                        ? 'bg-amber-50 text-amber-900 border-amber-300'
-                        : 'bg-emerald-50 text-emerald-900 border-emerald-200'
-                    }`}
-                  >
-                    {cupoExcedido ? (
-                      <ShieldAlert className="w-4 h-4 text-amber-600" />
-                    ) : (
-                      <Users className="w-4 h-4 text-emerald-700" />
-                    )}
-                    <span>
-                      Cupo: {cupoCount} / 7 personas {cupoExcedido && '(Excepcional)'}
+              {/* ================= PASO 1: DÍAS DE ENTRADA ================= */}
+              {wizardStep === 1 && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-base sm:text-lg font-black text-gray-900">
+                      ¿Para qué días es esta solicitud?
+                    </h3>
+                    <span className="text-xs font-bold text-emerald-800 bg-emerald-100 border border-emerald-200 px-3 py-1 rounded-full">
+                      Campaña {formData.campana}
                     </span>
                   </div>
-                </div>
 
-                {/* Lista de Personas del Día (Agrupadas por Vehículo / Titular y Acompañantes) */}
+                  {/* 3 Tarjetas Visuales Grandes para Selección de Jornada */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                    {/* Tarjeta 1: Miércoles y Jueves */}
+                    <button
+                      type="button"
+                      disabled={readOnly}
+                      onClick={() => applyScheduleType('MIE_JUE')}
+                      className={`relative p-4 rounded-xl border-2 text-left transition cursor-pointer flex flex-col justify-between gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:cursor-default ${
+                        selectedScheduleType === 'MIE_JUE'
+                          ? 'border-[#008744] bg-emerald-50/70 shadow-sm'
+                          : 'border-gray-200 bg-white hover:border-emerald-300 hover:bg-gray-50/60'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2 w-full">
+                        <div className={`p-2 rounded-lg ${selectedScheduleType === 'MIE_JUE' ? 'bg-[#008744] text-white' : 'bg-gray-100 text-gray-600'}`}>
+                          <Calendar className="w-5 h-5" aria-hidden="true" />
+                        </div>
+                        {selectedScheduleType === 'MIE_JUE' && (
+                          <span className="w-6 h-6 rounded-full bg-[#008744] text-white flex items-center justify-center">
+                            <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
+                          </span>
+                        )}
+                      </div>
+                      <div>
+                        <p className="text-sm font-black text-gray-900">Miércoles y Jueves</p>
+                        <p className="inline-block mt-1 text-xs font-bold text-emerald-800 bg-emerald-100/80 px-2 py-0.5 rounded-md">
+                          {scheduleCardsInfo.MIE_JUE.shortRangeLabel}
+                        </p>
+                        <p className="text-xs text-gray-500 mt-1.5">Turno ordinario entre semana</p>
+                      </div>
+                    </button>
+
+                    {/* Tarjeta 2: Sábado y Domingo */}
+                    <button
+                      type="button"
+                      disabled={readOnly}
+                      onClick={() => applyScheduleType('SAB_DOM')}
+                      className={`relative p-4 rounded-xl border-2 text-left transition cursor-pointer flex flex-col justify-between gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:cursor-default ${
+                        selectedScheduleType === 'SAB_DOM'
+                          ? 'border-[#008744] bg-emerald-50/70 shadow-sm'
+                          : 'border-gray-200 bg-white hover:border-emerald-300 hover:bg-gray-50/60'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2 w-full">
+                        <div className={`p-2 rounded-lg ${selectedScheduleType === 'SAB_DOM' ? 'bg-[#008744] text-white' : 'bg-gray-100 text-gray-600'}`}>
+                          <Calendar className="w-5 h-5" aria-hidden="true" />
+                        </div>
+                        {selectedScheduleType === 'SAB_DOM' && (
+                          <span className="w-6 h-6 rounded-full bg-[#008744] text-white flex items-center justify-center">
+                            <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
+                          </span>
+                        )}
+                      </div>
+                      <div>
+                        <p className="text-sm font-black text-gray-900">Sábado y Domingo</p>
+                        <p className="inline-block mt-1 text-xs font-bold text-emerald-800 bg-emerald-100/80 px-2 py-0.5 rounded-md">
+                          {scheduleCardsInfo.SAB_DOM.shortRangeLabel}
+                        </p>
+                        <p className="text-xs text-gray-500 mt-1.5">Turno ordinario fin de semana</p>
+                      </div>
+                    </button>
+
+                    {/* Tarjeta 3: Día Extraordinario */}
+                    <div
+                      onClick={() => !readOnly && applyScheduleType('LIBRE', extraDate)}
+                      className={`relative p-4 rounded-xl border-2 text-left transition flex flex-col justify-between gap-2.5 ${
+                        readOnly ? '' : 'cursor-pointer'
+                      } ${
+                        selectedScheduleType === 'LIBRE'
+                          ? 'border-[#008744] bg-emerald-50/70 shadow-sm'
+                          : 'border-gray-200 bg-white hover:border-emerald-300 hover:bg-gray-50/60'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2 w-full">
+                        <div className={`p-2 rounded-lg ${selectedScheduleType === 'LIBRE' ? 'bg-[#008744] text-white' : 'bg-gray-100 text-gray-600'}`}>
+                          <Star className="w-5 h-5" aria-hidden="true" />
+                        </div>
+                        {selectedScheduleType === 'LIBRE' && (
+                          <span className="w-6 h-6 rounded-full bg-[#008744] text-white flex items-center justify-center">
+                            <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
+                          </span>
+                        )}
+                      </div>
+                      <div>
+                        <p className="text-sm font-black text-gray-900">Día Extraordinario</p>
+                        {selectedScheduleType === 'LIBRE' ? (
+                          <div className="mt-1.5" onClick={(e) => e.stopPropagation()}>
+                            <label htmlFor="extra-date-picker" className="sr-only">
+                              Seleccionar fecha extraordinaria
+                            </label>
+                            <input
+                              id="extra-date-picker"
+                              type="date"
+                              disabled={readOnly}
+                              value={extraDate}
+                              onChange={(e) => {
+                                if (e.target.value) applyScheduleType('LIBRE', e.target.value);
+                              }}
+                              className="w-full text-xs font-bold px-2.5 py-1 bg-white border border-emerald-400 rounded-md text-emerald-950 focus:ring-2 focus:ring-emerald-600"
+                            />
+                          </div>
+                        ) : (
+                          <p className="inline-block mt-1 text-xs font-bold text-gray-600 bg-gray-100 px-2 py-0.5 rounded-md">
+                            Fecha personalizada
+                          </p>
+                        )}
+                        <p className="text-xs text-gray-500 mt-1.5">Autorización especial fuera de turno</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Previsualización y edición del Título Oficial ODS */}
+                  <div className="bg-gray-50 border border-gray-200 rounded-xl p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="titulo-oficial-ods" className="block text-xs font-bold text-gray-700 mb-1">
+                        Título Oficial en el Archivo ODS
+                      </label>
+                      <input
+                        id="titulo-oficial-ods"
+                        type="text"
+                        disabled={readOnly}
+                        value={formData.tituloOficial}
+                        onChange={(e) => setFormData({ ...formData, tituloOficial: e.target.value })}
+                        className="w-full text-xs px-3 py-2 bg-white border border-gray-300 rounded-lg font-bold text-gray-900 focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 uppercase disabled:bg-gray-100"
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="descripcion-dias-autorizados" className="block text-xs font-bold text-gray-700 mb-1">
+                        Descripción de Días Autorizados
+                      </label>
+                      <input
+                        id="descripcion-dias-autorizados"
+                        type="text"
+                        disabled={readOnly}
+                        value={formData.diasTexto}
+                        onChange={(e) => setFormData({ ...formData, diasTexto: e.target.value })}
+                        className="w-full text-xs px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 disabled:bg-gray-100"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Botón Siguiente del Paso 1 */}
+                  <div className="flex justify-end pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleGoToStep(2)}
+                      className="px-5 py-2.5 bg-[#008744] hover:bg-[#00743a] text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm transition flex items-center gap-2 cursor-pointer"
+                    >
+                      <span>Siguiente: Titular y Vehículo</span>
+                      <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* ================= PASOS 2, 3 y 4 ================= */}
+              {wizardStep >= 2 && (
                 <div className="space-y-4">
-                  {titularesDelDia.length === 0 ? (
-                    <div className="p-8 text-center bg-gray-50 border border-dashed border-gray-300 rounded-xl space-y-2">
-                      <Users className="w-8 h-8 mx-auto text-gray-400" />
+                  {/* Barra Superior Compartida: Pestañas por Día + Indicador de Cupo */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-3">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {activeDays.map((d, idx) => {
+                        const countDia = (formData.personas || []).filter(
+                          (p) => p.fecha === d.fecha && p.nombreApellidos && p.nombreApellidos.trim().length > 0
+                        ).length;
+                        return (
+                          <button
+                            key={d.fecha}
+                            type="button"
+                            onClick={() => handleSwitchDayTab(idx)}
+                            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                              selectedDayIndex === idx
+                                ? 'bg-[#008744] text-white shadow-xs'
+                                : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                            }`}
+                          >
+                            <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>{d.label}</span>
+                            <span
+                              className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+                                selectedDayIndex === idx
+                                  ? 'bg-emerald-900 text-emerald-100'
+                                  : 'bg-gray-300 text-gray-800'
+                              }`}
+                            >
+                              {countDia}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Indicador de Cupo del Día */}
+                    <div
+                      className={`flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg border ${
+                        cupoExcedido
+                          ? 'bg-amber-50 text-amber-900 border-amber-300'
+                          : 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                      }`}
+                    >
+                      {cupoExcedido ? (
+                        <ShieldAlert className="w-4 h-4 text-amber-600" aria-hidden="true" />
+                      ) : (
+                        <Users className="w-4 h-4 text-emerald-700" aria-hidden="true" />
+                      )}
+                      <span>
+                        Cupo del día: {cupoCount} / 7 personas {cupoExcedido && '(Excepcional)'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Selector Rápido de Vehículos del Día (si hay al menos 1) */}
+                  {titularesDelDia.length > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-bold text-gray-500 mr-1">Vehículos en {currentDay?.label}:</span>
+                        {titularesDelDia.map((t, idx) => {
+                          const isSelected = activeTitular?.id === t.id;
+                          return (
+                            <button
+                              key={t.id}
+                              type="button"
+                              onClick={() => {
+                                setActiveTitularId(t.id);
+                                setIsTitularDropdownOpen(false);
+                                setIsAcompDropdownOpen(false);
+                                setShowOtherEquinos(false);
+                                setShowManualEquinoForm(false);
+                              }}
+                              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                                isSelected
+                                  ? 'bg-emerald-800 text-white shadow-2xs'
+                                  : 'bg-white text-gray-700 border border-gray-300 hover:bg-emerald-50'
+                              }`}
+                            >
+                              <Car className="w-3 h-3" aria-hidden="true" />
+                              <span className="truncate max-w-[160px]">
+                                #{idx + 1} · {t.nombreApellidos?.trim() || 'Nuevo vehículo'}
+                              </span>
+                            </button>
+                          );
+                        })}
+
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            onClick={() => handleAddTitular(currentDay, true)}
+                            className="px-2.5 py-1 rounded-lg text-xs font-bold text-emerald-800 bg-emerald-100 hover:bg-emerald-200 transition flex items-center gap-1 cursor-pointer"
+                            title={`Añadir otro vehículo a ${currentDay?.label}`}
+                          >
+                            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Otro Vehículo</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {!readOnly && activeTitular && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePersona(activeTitular.id)}
+                          className="p-1 text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded-md transition cursor-pointer flex items-center gap-1 text-xs"
+                          title="Eliminar este vehículo y sus acompañantes"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span className="text-[11px] font-bold">Eliminar Vehículo</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Si no hay vehículo activo (ej. modo solo lectura en día vacío) */}
+                  {!activeTitular ? (
+                    <div className="p-8 text-center bg-gray-50 border border-dashed border-gray-300 rounded-xl space-y-2.5">
+                      <Car className="w-8 h-8 mx-auto text-gray-400" aria-hidden="true" />
                       <p className="text-xs font-bold text-gray-600">
                         No hay vehículos ni personas registradas para {currentDay?.label}
                       </p>
                       {!readOnly && (
                         <button
                           type="button"
-                          onClick={handleAddTitular}
-                          className="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-lg transition inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                          onClick={() => handleAddTitular(currentDay, true)}
+                          className="px-4 py-2 bg-[#008744] hover:bg-[#00743a] text-white text-xs font-bold rounded-lg transition inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
                         >
-                          <Plus className="w-4 h-4" />
-                          <span>Añadir Primer Titular</span>
+                          <Plus className="w-4 h-4" aria-hidden="true" />
+                          <span>Añadir Primer Vehículo</span>
                         </button>
                       )}
                     </div>
                   ) : (
-                    titularesDelDia.map((titular, tIdx) => {
-                      const acompanantes = getAcompanantesForTitular(titular.id);
-                      const requiresAnimals = titular.faena === 'SOLTAR' || titular.faena === 'RECOGER';
-
-                      return (
-                        <div
-                          key={titular.id}
-                          className="rounded-2xl border border-gray-300 bg-white shadow-xs p-4 space-y-3.5 transition"
-                        >
-                          {/* Cabecera del Vehículo / Titular */}
-                          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 pb-2 border-b border-gray-100">
-                            <div className="flex items-center gap-2.5">
-                              <span className="text-[11px] font-black uppercase px-2.5 py-1 rounded-md bg-emerald-800 text-white tracking-wide flex items-center gap-1">
-                                <Car className="w-3.5 h-3.5" />
-                                <span>Vehículo #{tIdx + 1} (Titular)</span>
+                    <>
+                      {/* ================= PASO 2: TITULAR, VEHÍCULO Y FAENA ================= */}
+                      {wizardStep === 2 && (
+                        <div className="rounded-2xl border border-gray-200 bg-white shadow-xs p-4 sm:p-5 space-y-4">
+                          <div className="flex items-center justify-between border-b border-gray-100 pb-2.5">
+                            <h3 className="text-sm sm:text-base font-black text-gray-900 flex items-center gap-2">
+                              <span className="px-2 py-0.5 rounded-md bg-emerald-800 text-white text-xs font-black">
+                                Vehículo #{titularesDelDia.findIndex((t) => t.id === activeTitular.id) + 1}
                               </span>
-
-                              <div className="flex items-center gap-1.5">
-                                <label className="text-[11px] font-bold text-gray-500">Faena:</label>
-                                <select
-                                  disabled={readOnly}
-                                  value={titular.faena}
-                                  onChange={(e) => handleUpdatePersona(titular.id, { faena: e.target.value })}
-                                  className="text-xs font-bold bg-white border border-gray-300 rounded-md px-2 py-1 text-gray-800 focus:ring-1 focus:ring-emerald-600 disabled:bg-gray-50"
-                                >
-                                  <option value="REPASAR">REPASAR (Revisión)</option>
-                                  <option value="SOLTAR">SOLTAR (Entrada de ganado)</option>
-                                  <option value="RECOGER">RECOGER (Salida de ganado)</option>
-                                  <option value="SANEAMIENTO">SANEAMIENTO</option>
-                                  <option value="OTRO">OTRA FAENA</option>
-                                </select>
-                              </div>
-                            </div>
-
-                            {!readOnly && (
-                              <button
-                                type="button"
-                                onClick={() => handleRemovePersona(titular.id)}
-                                className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-md transition cursor-pointer flex items-center gap-1 text-xs"
-                                title="Eliminar este titular y sus acompañantes"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span className="text-[11px] font-bold">Eliminar Vehículo</span>
-                              </button>
-                            )}
+                              <span>Datos del Titular y Faena</span>
+                            </h3>
                           </div>
 
-                          {/* Datos del Titular: Nombre, Matrículas, Teléfono */}
-                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                            {/* Nombre y apellidos */}
-                            <div className="sm:col-span-5">
-                              <div className="flex items-center justify-between mb-0.5">
-                                <label className="block text-[10px] font-black text-gray-500 uppercase">
-                                  Nombre y Apellidos Titular
-                                </label>
-                                {!readOnly && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setActivePersonaForOwner(
-                                        activePersonaForOwner === titular.id ? null : titular.id
-                                      );
-                                      setOwnerSearchQuery('');
-                                    }}
-                                    className="text-[10px] font-bold text-emerald-800 bg-emerald-100 hover:bg-emerald-200 px-2 py-0.5 rounded transition flex items-center gap-1 cursor-pointer"
-                                    title="Buscar en el censo oficial de ganaderos"
-                                  >
-                                    <Search className="w-2.5 h-2.5" />
-                                    <span>Buscar en Censo</span>
-                                  </button>
-                                )}
-                              </div>
+                          {/* Buscador Único Integrado para Titular */}
+                          <div className="relative">
+                            <label htmlFor="titular-combobox-input" className="block text-xs font-bold text-gray-700 mb-1">
+                              Titular (buscar en censo o escribir nombre)
+                            </label>
+                            <div className="relative">
+                              <Search className="w-4 h-4 text-emerald-700 absolute left-3 top-2.5 pointer-events-none" aria-hidden="true" />
                               <input
+                                id="titular-combobox-input"
                                 type="text"
                                 disabled={readOnly}
-                                value={titular.nombreApellidos}
-                                onChange={(e) => handleUpdatePersona(titular.id, { nombreApellidos: e.target.value })}
-                                placeholder="Escriba o busque en el censo..."
-                                className="w-full text-xs px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-600 font-medium disabled:bg-gray-50"
+                                value={activeTitular.nombreApellidos}
+                                onFocus={() => {
+                                  if (!readOnly) setIsTitularDropdownOpen(true);
+                                }}
+                                onBlur={() => {
+                                  setTimeout(() => setIsTitularDropdownOpen(false), 150);
+                                }}
+                                onChange={(e) => {
+                                  handleUpdatePersona(activeTitular.id, {
+                                    nombreApellidos: e.target.value,
+                                    ownerId: null,
+                                  });
+                                  setIsTitularDropdownOpen(true);
+                                }}
+                                placeholder="Escriba nombre o apellidos para buscar en el censo o añadir nuevo..."
+                                className="w-full text-xs sm:text-sm pl-9 pr-9 py-2 bg-white border border-gray-300 rounded-xl focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 font-semibold text-gray-900 disabled:bg-gray-50"
                                 required
                               />
-                            </div>
-
-                            {/* Matrículas */}
-                            <div className="sm:col-span-4">
-                              <label className="block text-[10px] font-black text-gray-500 uppercase mb-0.5 flex items-center gap-1">
-                                <Car className="w-3 h-3" />
-                                <span>Matrículas del Vehículo</span>
-                              </label>
-                              <input
-                                type="text"
-                                disabled={readOnly}
-                                value={titular.matriculas || ''}
-                                onChange={(e) => handleUpdatePersona(titular.id, { matriculas: e.target.value })}
-                                placeholder="1633HRP 1030HLX"
-                                className="w-full text-xs px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-600 font-mono disabled:bg-gray-50"
-                              />
-                            </div>
-
-                            {/* Teléfono */}
-                            <div className="sm:col-span-3">
-                              <label className="block text-[10px] font-black text-gray-500 uppercase mb-0.5 flex items-center gap-1">
-                                <Phone className="w-3 h-3" />
-                                <span>Teléfono Titular</span>
-                              </label>
-                              <input
-                                type="text"
-                                disabled={readOnly}
-                                value={titular.telefono || ''}
-                                onChange={(e) => handleUpdatePersona(titular.id, { telefono: e.target.value })}
-                                placeholder="600112233"
-                                className="w-full text-xs px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-600 disabled:bg-gray-50"
-                              />
-                            </div>
-                          </div>
-
-                          {/* Buscador Desplegable de Ganaderos para Titular */}
-                          {activePersonaForOwner === titular.id && (
-                            <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-2">
-                              <div className="flex items-center justify-between">
-                                <span className="text-[11px] font-bold text-emerald-950 flex items-center gap-1.5">
-                                  <Users className="w-3.5 h-3.5 text-emerald-700" />
-                                  <span>Seleccionar Ganadero Censado para Titular</span>
-                                </span>
+                              {!readOnly && activeTitular.nombreApellidos && (
                                 <button
                                   type="button"
+                                  aria-label="Limpiar titular seleccionado"
                                   onClick={() => {
-                                    setActivePersonaForOwner(null);
-                                    setOwnerSearchQuery('');
+                                    handleUpdatePersona(activeTitular.id, {
+                                      nombreApellidos: '',
+                                      telefono: '',
+                                      ownerId: null,
+                                    });
+                                    setIsTitularDropdownOpen(true);
                                   }}
-                                  className="p-1 text-gray-400 hover:text-gray-700 rounded-md transition cursor-pointer"
+                                  className="absolute right-2.5 top-2 p-1 text-gray-400 hover:text-gray-700 rounded-md cursor-pointer"
+                                  title="Limpiar campo"
                                 >
-                                  <X className="w-3.5 h-3.5" />
+                                  <X className="w-3.5 h-3.5" aria-hidden="true" />
                                 </button>
-                              </div>
-
-                              <div className="relative">
-                                <Search className="w-4 h-4 text-emerald-700 absolute left-2.5 top-2" />
-                                <input
-                                  type="text"
-                                  autoFocus
-                                  value={ownerSearchQuery}
-                                  onChange={(e) => setOwnerSearchQuery(e.target.value)}
-                                  placeholder="Buscar por Nombre, Apellidos o DNI..."
-                                  className="w-full text-xs pl-8 pr-3 py-1.5 bg-white border border-emerald-300 rounded-lg focus:ring-2 focus:ring-emerald-600"
-                                />
-                              </div>
-
-                              {filteredOwners.length > 0 ? (
-                                <div className="space-y-1">
-                                  {!ownerSearchQuery.trim() && (
-                                    <p className="text-[11px] text-emerald-800 font-semibold italic px-1">
-                                      Ganaderos censados (primeros resultados · escriba para filtrar por nombre o DNI):
-                                    </p>
-                                  )}
-                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-48 overflow-y-auto pt-1">
-                                    {filteredOwners.map((owner) => (
-                                      <button
-                                        key={owner.id}
-                                        type="button"
-                                        onClick={() => {
-                                          handleSelectOwner(titular.id, owner);
-                                          setActivePersonaForOwner(null);
-                                          setOwnerSearchQuery('');
-                                        }}
-                                        className="p-2 bg-white hover:bg-emerald-100 border border-emerald-200 rounded-lg text-left transition flex items-center justify-between cursor-pointer group"
-                                      >
-                                        <div>
-                                          <p className="text-xs font-bold text-emerald-950 group-hover:text-emerald-900">
-                                            {owner.nombreCompleto}
-                                          </p>
-                                          <p className="text-[10px] text-gray-500 font-mono">
-                                            {owner.dniCif ? `DNI: ${owner.dniCif}` : ''}
-                                            {owner.telefono ? ` · Tel: ${owner.telefono}` : ''}
-                                          </p>
-                                        </div>
-                                        <Plus className="w-4 h-4 text-emerald-700 shrink-0" />
-                                      </button>
-                                    ))}
-                                  </div>
-                                </div>
-                              ) : ownerSearchQuery.trim() ? (
-                                <div className="p-2 text-center text-xs text-gray-500 space-y-1">
-                                  <p className="italic">No se encontró ningún ganadero en el censo con ese criterio.</p>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      handleUpdatePersona(titular.id, { nombreApellidos: ownerSearchQuery.trim() });
-                                      setActivePersonaForOwner(null);
-                                      setOwnerSearchQuery('');
-                                    }}
-                                    className="text-xs text-emerald-700 hover:text-emerald-900 font-bold underline cursor-pointer"
-                                  >
-                                    Usar "{ownerSearchQuery.trim()}" como nombre
-                                  </button>
-                                </div>
-                              ) : (
-                                <p className="text-[11px] text-emerald-800 italic">
-                                  Escriba el nombre, apellidos o DNI para filtrar la lista de ganaderos censados.
-                                </p>
-                              )}
-                            </div>
-                          )}
-
-                          {/* Sub-bloque de Equinos para SOLTAR / RECOGER */}
-                          {requiresAnimals && (
-                            <div className="pt-2 border-t border-gray-200/80 space-y-2">
-                              <div className="flex items-center justify-between">
-                                <span className="text-xs font-bold text-gray-900 flex items-center gap-1.5">
-                                  <span>🐎</span>
-                                  <span>
-                                    Equinos a {titular.faena === 'RECOGER' ? 'Recoger' : 'Soltar'} (
-                                    {titular.animales?.length || 0})
-                                  </span>
-                                </span>
-
-                                {!readOnly && (
-                                  <div className="flex items-center gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setActivePersonaForAnimal(
-                                          activePersonaForAnimal === titular.id ? null : titular.id
-                                        );
-                                        setAnimalSearchQuery('');
-                                      }}
-                                      className="text-[11px] font-bold text-emerald-800 bg-emerald-100 hover:bg-emerald-200 px-2 py-1 rounded-md transition flex items-center gap-1 cursor-pointer"
-                                    >
-                                      <Search className="w-3 h-3" />
-                                      <span>Buscar en Censo</span>
-                                    </button>
-
-                                    <button
-                                      type="button"
-                                      onClick={() => handleAddManualAnimal(titular.id)}
-                                      className="text-[11px] font-semibold text-gray-600 hover:text-gray-900 bg-gray-100 hover:bg-gray-200 px-2 py-1 rounded-md transition cursor-pointer"
-                                      title="Añadir equino no registrado en la base de datos"
-                                    >
-                                      + No censado
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
-
-                              {/* Desplegable Buscador de Equinos */}
-                              {activePersonaForAnimal === titular.id && (
-                                <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-2">
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-[11px] font-bold text-emerald-950 flex items-center gap-1.5">
-                                      <span>🐎</span>
-                                      <span>
-                                        {titular.faena === 'RECOGER'
-                                          ? 'Seleccionar Equinos a Recoger (puede marcar varios sin cerrar)'
-                                          : 'Seleccionar Equino a Soltar'}
-                                      </span>
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setActivePersonaForAnimal(null);
-                                        setAnimalSearchQuery('');
-                                      }}
-                                      className="px-2 py-0.5 text-[10px] font-bold text-gray-600 hover:text-gray-900 bg-gray-200 hover:bg-gray-300 rounded transition cursor-pointer flex items-center gap-1"
-                                      title="Cerrar buscador de equinos"
-                                    >
-                                      <X className="w-3 h-3" />
-                                      <span>Cerrar</span>
-                                    </button>
-                                  </div>
-
-                                  <div className="relative">
-                                    <Search className="w-4 h-4 text-emerald-700 absolute left-2.5 top-2" />
-                                    <input
-                                      type="text"
-                                      autoFocus
-                                      value={animalSearchQuery}
-                                      onChange={(e) => setAnimalSearchQuery(e.target.value)}
-                                      placeholder="Buscar por Plaza (HIxxx), Microchip o Nombre de caballo..."
-                                      className="w-full text-xs pl-8 pr-3 py-1.5 bg-white border border-emerald-300 rounded-lg focus:ring-2 focus:ring-emerald-600"
-                                    />
-                                  </div>
-
-                                  {filteredEquinos.length > 0 ? (
-                                    <div className="space-y-1">
-                                      {!animalSearchQuery.trim() && (
-                                        <p className="text-[11px] text-emerald-800 font-semibold italic px-1">
-                                          Equinos censados (primeros resultados · escriba para filtrar por plaza o microchip):
-                                        </p>
-                                      )}
-                                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-48 overflow-y-auto pt-1">
-                                        {filteredEquinos.map((eq) => (
-                                          <button
-                                            key={eq.id}
-                                            type="button"
-                                            onClick={() => handleAddAnimalToPersona(titular.id, eq)}
-                                            className="p-2 bg-white hover:bg-emerald-100 border border-emerald-200 rounded-lg text-left transition flex items-center justify-between cursor-pointer"
-                                          >
-                                            <div>
-                                              <p className="text-xs font-bold text-emerald-950">
-                                                {eq.plazaNumero} · {eq.nombreAnimal || 'Sin nombre'}
-                                              </p>
-                                              <p className="text-[10px] text-gray-500 font-mono">
-                                                {eq.identificacion1} · {eq.propietario}
-                                              </p>
-                                            </div>
-                                            <Plus className="w-4 h-4 text-emerald-700" />
-                                          </button>
-                                        ))}
-                                      </div>
-                                    </div>
-                                  ) : animalSearchQuery.trim() ? (
-                                    <p className="text-xs text-gray-500 italic p-1">
-                                      No se encontraron equinos censados con ese criterio.
-                                    </p>
-                                  ) : (
-                                    <p className="text-[11px] text-emerald-800 italic">
-                                      Escriba el número de plaza (ej. HI001) o microchip para seleccionarlo.
-                                    </p>
-                                  )}
-                                </div>
-                              )}
-
-                              {/* Lista de Equinos seleccionados */}
-                              {titular.animales && titular.animales.length > 0 && (
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                                  {titular.animales.map((ani) => (
-                                    <div
-                                      key={ani.id}
-                                      className="p-2.5 bg-gray-50 border border-gray-200 rounded-lg flex items-center justify-between gap-2"
-                                    >
-                                      <div className="truncate">
-                                        <div className="flex items-center gap-1.5">
-                                          <span className="font-bold text-xs text-gray-900">
-                                            {ani.plazaNumero}
-                                          </span>
-                                          {ani.nombreAnimal && (
-                                            <span className="text-xs text-gray-600 truncate">
-                                              · {ani.nombreAnimal}
-                                            </span>
-                                          )}
-                                        </div>
-                                        <p className="text-[10px] text-gray-500 font-mono">
-                                          Chip: {ani.identificacionChip}
-                                        </p>
-
-                                        {/* Estado de Guía de Traslado */}
-                                        <div className="pt-1">
-                                          {ani.guiaArchivoUrl ? (
-                                            <div className="flex items-center gap-1.5 flex-wrap">
-                                              <button
-                                                type="button"
-                                                onClick={() =>
-                                                  setViewingDoc({
-                                                    nombre: ani.guiaArchivoNombre || `Guía Traslado - ${ani.plazaNumero || ani.identificacionChip || 'Equino'}`,
-                                                    url: ani.guiaArchivoUrl,
-                                                    tipo: 'GUIA_SANITARIA',
-                                                    tamano: 'Adjunto en Entrada',
-                                                  })
-                                                }
-                                                className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 hover:text-emerald-950 hover:underline cursor-pointer bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded border border-emerald-300 transition shadow-2xs"
-                                                title="Examinar guía adjunta en pantalla"
-                                              >
-                                                <Eye className="w-3 h-3 text-emerald-700 flex-shrink-0" />
-                                                <span className="truncate max-w-[120px]">
-                                                  {ani.guiaArchivoNombre || 'Ver Guía Adjunta'}
-                                                </span>
-                                              </button>
-
-                                              {!readOnly && (
-                                                <label
-                                                  className="p-1 text-gray-400 hover:text-blue-700 hover:bg-blue-50 rounded cursor-pointer transition"
-                                                  title="Cambiar o volver a subir guía de traslado"
-                                                >
-                                                  <Upload className="w-3 h-3" />
-                                                  <input
-                                                    type="file"
-                                                    accept=".pdf,image/png,image/jpeg"
-                                                    disabled={uploadingAnimalId === ani.id}
-                                                    className="hidden"
-                                                    onChange={(e) => {
-                                                      const file = e.target.files?.[0];
-                                                      if (file) handleUploadGuia(titular.id, ani, file);
-                                                    }}
-                                                  />
-                                                </label>
-                                              )}
-                                            </div>
-                                          ) : !readOnly ? (
-                                            <label className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 hover:text-blue-900 cursor-pointer">
-                                              <Upload className="w-3 h-3" />
-                                              <span>
-                                                {uploadingAnimalId === ani.id
-                                                  ? 'Subiendo...'
-                                                  : '+ Adjuntar Guía'}
-                                              </span>
-                                              <input
-                                                type="file"
-                                                accept=".pdf,image/png,image/jpeg"
-                                                disabled={uploadingAnimalId === ani.id}
-                                                className="hidden"
-                                                onChange={(e) => {
-                                                  const file = e.target.files?.[0];
-                                                  if (file) handleUploadGuia(titular.id, ani, file);
-                                                }}
-                                              />
-                                            </label>
-                                          ) : (
-                                            <span className="text-[10px] text-gray-400 italic">Sin guía adjunta</span>
-                                          )}
-                                        </div>
-                                      </div>
-
-                                      {!readOnly && (
-                                        <button
-                                          type="button"
-                                          onClick={() => handleRemoveAnimal(titular.id, ani.id)}
-                                          className="p-1 text-gray-400 hover:text-rose-600 rounded transition"
-                                          title="Quitar equino"
-                                        >
-                                          <X className="w-3.5 h-3.5" />
-                                        </button>
-                                      )}
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          )}
-
-                          {/* Sub-bloque de Acompañantes en este Vehículo */}
-                          <div className="mt-3 pt-3 border-t border-emerald-100 bg-emerald-50/40 rounded-xl p-3 space-y-2.5">
-                            <div className="flex items-center justify-between">
-                              <span className="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
-                                <Users className="w-3.5 h-3.5 text-emerald-700" />
-                                <span>Acompañantes en este vehículo ({acompanantes.length})</span>
-                              </span>
-                              {!readOnly && (
-                                <div className="flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setActiveAcompananteVehicleId(
-                                        activeAcompananteVehicleId === titular.id ? null : titular.id
-                                      );
-                                      setOwnerSearchQuery('');
-                                    }}
-                                    className="text-[11px] font-bold text-emerald-800 bg-white hover:bg-emerald-100 border border-emerald-300 px-2.5 py-1 rounded-lg transition flex items-center gap-1 shadow-2xs cursor-pointer"
-                                    title="Buscar en el censo y marcar varios acompañantes seguidos sin cerrar el listado"
-                                  >
-                                    <Search className="w-3 h-3 text-emerald-700" />
-                                    <span>Buscar en Censo</span>
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    onClick={() => handleAddAcompanante(titular)}
-                                    className="text-[11px] font-semibold text-gray-700 bg-white hover:bg-gray-100 border border-gray-300 px-2.5 py-1 rounded-lg transition flex items-center gap-1 shadow-2xs cursor-pointer"
-                                    title="Añadir fila de acompañante no censado manualmente"
-                                  >
-                                    <Plus className="w-3.5 h-3.5" />
-                                    <span>Manual</span>
-                                  </button>
-                                </div>
                               )}
                             </div>
 
-                            {/* Buscador Desplegable para Acompañantes (multiselección continua sin cierre) */}
-                            {activeAcompananteVehicleId === titular.id && (
-                              <div className="p-3 bg-white border border-emerald-300 rounded-xl space-y-2 shadow-xs">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-[11px] font-bold text-emerald-950 flex items-center gap-1.5">
-                                    <Users className="w-3.5 h-3.5 text-emerald-700" />
-                                    <span>Seleccionar Acompañantes del Censo (puede marcar varios sin cerrar)</span>
-                                  </span>
+                            {/* Desplegable de Sugerencias del Censo */}
+                            {isTitularDropdownOpen && !readOnly && filteredTitularOwners.length > 0 && (
+                              <div className="absolute z-20 mt-1 w-full bg-white border border-emerald-200 rounded-xl shadow-lg max-h-52 overflow-y-auto divide-y divide-gray-100">
+                                <div className="px-3 py-1.5 bg-emerald-50/80 text-[11px] font-bold text-emerald-900 sticky top-0">
+                                  Ganaderos del censo (pulse para seleccionar y autocompletar):
+                                </div>
+                                {filteredTitularOwners.map((owner) => (
                                   <button
+                                    key={owner.id}
                                     type="button"
-                                    onClick={() => {
-                                      setActiveAcompananteVehicleId(null);
-                                      setOwnerSearchQuery('');
+                                    onMouseDown={(e) => {
+                                      e.preventDefault();
+                                      handleSelectOwner(activeTitular.id, owner);
+                                      setIsTitularDropdownOpen(false);
                                     }}
-                                    className="px-2 py-0.5 text-[10px] font-bold text-gray-600 hover:text-gray-900 bg-gray-100 hover:bg-gray-200 rounded transition cursor-pointer flex items-center gap-1"
-                                    title="Cerrar buscador de acompañantes"
+                                    className="w-full px-3 py-2 text-left hover:bg-emerald-50 transition flex items-center justify-between gap-2 cursor-pointer"
                                   >
-                                    <X className="w-3 h-3" />
-                                    <span>Cerrar</span>
-                                  </button>
-                                </div>
-
-                                <div className="relative">
-                                  <Search className="w-4 h-4 text-emerald-700 absolute left-2.5 top-2" />
-                                  <input
-                                    type="text"
-                                    autoFocus
-                                    value={ownerSearchQuery}
-                                    onChange={(e) => setOwnerSearchQuery(e.target.value)}
-                                    placeholder="Buscar por Nombre, Apellidos o DNI..."
-                                    className="w-full text-xs pl-8 pr-3 py-1.5 bg-white border border-emerald-300 rounded-lg focus:ring-2 focus:ring-emerald-600"
-                                  />
-                                </div>
-
-                                {filteredOwners.length > 0 ? (
-                                  <div className="space-y-1">
-                                    {!ownerSearchQuery.trim() && (
-                                      <p className="text-[11px] text-emerald-800 font-semibold italic px-1">
-                                        Ganaderos censados (primeros resultados · pulse para añadir a este vehículo):
+                                    <div>
+                                      <p className="text-xs font-bold text-gray-900">{owner.nombreCompleto}</p>
+                                      <p className="text-[11px] text-gray-500 font-mono">
+                                        {owner.dniCif ? `DNI: ${owner.dniCif}` : 'Sin DNI'}
+                                        {owner.telefono ? ` · Tel: ${owner.telefono}` : ''}
                                       </p>
-                                    )}
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-48 overflow-y-auto pt-1">
-                                      {filteredOwners.map((owner) => (
-                                        <button
-                                          key={owner.id}
-                                          type="button"
-                                          onClick={() => handleAddAcompananteFromOwner(titular, owner)}
-                                          className="p-2 bg-white hover:bg-emerald-100 border border-emerald-200 rounded-lg text-left transition flex items-center justify-between cursor-pointer group"
-                                        >
-                                          <div>
-                                            <p className="text-xs font-bold text-emerald-950 group-hover:text-emerald-900">
-                                              {owner.nombreCompleto}
-                                            </p>
-                                            <p className="text-[10px] text-gray-500 font-mono">
-                                              {owner.dniCif ? `DNI: ${owner.dniCif}` : ''}
-                                              {owner.telefono ? ` · Tel: ${owner.telefono}` : ''}
-                                            </p>
-                                          </div>
-                                          <Plus className="w-4 h-4 text-emerald-700 shrink-0" />
-                                        </button>
-                                      ))}
                                     </div>
-                                  </div>
-                                ) : ownerSearchQuery.trim() ? (
-                                  <div className="p-2 text-center text-xs text-gray-500 space-y-1">
-                                    <p className="italic">No se encontró ningún ganadero en el censo con ese criterio.</p>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        handleAddAcompanante(titular);
-                                        setFormData((prev) => {
-                                          const personas = [...(prev.personas || [])];
-                                          const last = personas[personas.length - 1];
-                                          if (last) {
-                                            last.nombreApellidos = ownerSearchQuery.trim();
-                                          }
-                                          return { ...prev, personas };
-                                        });
-                                        setOwnerSearchQuery('');
-                                      }}
-                                      className="text-xs text-emerald-700 hover:text-emerald-900 font-bold underline cursor-pointer"
-                                    >
-                                      Añadir "{ownerSearchQuery.trim()}" como acompañante
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <p className="text-[11px] text-emerald-800 italic">
-                                    Escriba el nombre, apellidos o DNI para filtrar y seleccionar acompañantes.
-                                  </p>
-                                )}
-                              </div>
-                            )}
-
-                            {acompanantes.length === 0 ? (
-                              <p className="text-[11px] text-gray-500 italic pl-1">
-                                No viajan acompañantes en este vehículo.
-                              </p>
-                            ) : (
-                              <div className="space-y-2">
-                                {acompanantes.map((acomp, aIdx) => (
-                                  <div
-                                    key={acomp.id}
-                                    className="bg-white border border-emerald-200/90 rounded-xl p-3 space-y-2 shadow-2xs"
-                                  >
-                                    <div className="flex items-center justify-between">
-                                      <div className="flex items-center gap-2">
-                                        <span className="text-[10px] font-black uppercase text-emerald-900 bg-emerald-100 px-2 py-0.5 rounded-md flex items-center gap-1">
-                                          <span>↳</span> Acompañante #{aIdx + 1}
-                                        </span>
-                                        <span className="text-[10px] text-gray-500 font-mono">
-                                          Matrícula: {titular.matriculas || '“ Compartida con titular'}
-                                        </span>
-                                      </div>
-
-                                      {!readOnly && (
-                                        <button
-                                          type="button"
-                                          onClick={() => handleRemovePersona(acomp.id)}
-                                          className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-md transition cursor-pointer"
-                                          title="Eliminar acompañante"
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                        </button>
-                                      )}
-                                    </div>
-
-                                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                                      <div className="sm:col-span-8">
-                                        <div className="flex items-center justify-between mb-0.5">
-                                          <label className="block text-[10px] font-bold text-gray-500 uppercase">
-                                            Nombre y Apellidos Acompañante
-                                          </label>
-                                          {!readOnly && (
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                setActiveAcompananteVehicleId(
-                                                  activeAcompananteVehicleId === titular.id ? null : titular.id
-                                                );
-                                                setOwnerSearchQuery('');
-                                              }}
-                                              className="text-[10px] font-bold text-emerald-800 bg-emerald-100 hover:bg-emerald-200 px-2 py-0.5 rounded transition flex items-center gap-1 cursor-pointer"
-                                              title="Buscar en el censo para este vehículo"
-                                            >
-                                              <Search className="w-2.5 h-2.5" />
-                                              <span>Buscar en Censo</span>
-                                            </button>
-                                          )}
-                                        </div>
-                                        <input
-                                          type="text"
-                                          disabled={readOnly}
-                                          value={acomp.nombreApellidos}
-                                          onChange={(e) => handleUpdatePersona(acomp.id, { nombreApellidos: e.target.value })}
-                                          placeholder="Nombre y apellidos del acompañante..."
-                                          className="w-full text-xs px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-600 font-medium disabled:bg-gray-50"
-                                          required
-                                        />
-                                      </div>
-
-                                      <div className="sm:col-span-4">
-                                        <label className="block text-[10px] font-bold text-gray-500 uppercase mb-0.5">
-                                          Teléfono
-                                        </label>
-                                        <input
-                                          type="text"
-                                          disabled={readOnly}
-                                          value={acomp.telefono || ''}
-                                          onChange={(e) => handleUpdatePersona(acomp.id, { telefono: e.target.value })}
-                                          placeholder="600112233"
-                                          className="w-full text-xs px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-600 disabled:bg-gray-50"
-                                        />
-                                      </div>
-                                    </div>
-                                  </div>
+                                    <span className="text-[11px] font-bold text-emerald-700 shrink-0">Seleccionar</span>
+                                  </button>
                                 ))}
                               </div>
                             )}
                           </div>
-                        </div>
-                      );
-                    })
-                  )}
 
-                  {titularesDelDia.length > 0 && !readOnly && (
-                    <button
-                      type="button"
-                      onClick={handleAddTitular}
-                      className="w-full py-2.5 bg-gray-50 hover:bg-emerald-50 text-emerald-800 border border-dashed border-gray-300 hover:border-emerald-300 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
-                    >
-                      <Plus className="w-4 h-4" />
-                      <span>Añadir Otro Vehículo / Titular a {currentDay?.label}</span>
-                    </button>
+                          {/* Matrículas y Teléfono */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label htmlFor="vehiculo-matriculas" className="block text-xs font-bold text-gray-700 mb-1 flex items-center gap-1">
+                                <Car className="w-3.5 h-3.5 text-gray-500" aria-hidden="true" />
+                                <span>Matrículas del Vehículo</span>
+                              </label>
+                              <input
+                                id="vehiculo-matriculas"
+                                type="text"
+                                disabled={readOnly}
+                                value={activeTitular.matriculas || ''}
+                                onChange={(e) => handleUpdatePersona(activeTitular.id, { matriculas: e.target.value })}
+                                placeholder="1633HRP"
+                                className="w-full text-xs sm:text-sm px-3 py-2 bg-white border border-gray-300 rounded-xl focus:ring-2 focus:ring-emerald-600 font-mono disabled:bg-gray-50"
+                              />
+                            </div>
+
+                            <div>
+                              <label htmlFor="vehiculo-telefono" className="block text-xs font-bold text-gray-700 mb-1 flex items-center gap-1">
+                                <Phone className="w-3.5 h-3.5 text-gray-500" aria-hidden="true" />
+                                <span>Teléfono del Titular</span>
+                              </label>
+                              <input
+                                id="vehiculo-telefono"
+                                type="text"
+                                disabled={readOnly}
+                                value={activeTitular.telefono || ''}
+                                onChange={(e) => handleUpdatePersona(activeTitular.id, { telefono: e.target.value })}
+                                placeholder="600112233"
+                                className="w-full text-xs sm:text-sm px-3 py-2 bg-white border border-gray-300 rounded-xl focus:ring-2 focus:ring-emerald-600 disabled:bg-gray-50"
+                              />
+                            </div>
+                          </div>
+
+                          {/* Selector Visual de Tipo de Faena */}
+                          <div className="space-y-1.5">
+                            <span className="block text-xs font-bold text-gray-700">
+                              Tipo de Faena <span className="text-rose-600">*</span>
+                            </span>
+                            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                              {[
+                                { value: 'REPASAR', label: 'Repasar' },
+                                { value: 'SOLTAR', label: 'Soltar (Entrada)' },
+                                { value: 'RECOGER', label: 'Recoger (Salida)' },
+                                { value: 'SANEAMIENTO', label: 'Saneamiento' },
+                                { value: 'OTRO', label: 'Otra Faena' },
+                              ].map((fOption) => {
+                                const isActive = activeTitular.faena === fOption.value;
+                                return (
+                                  <button
+                                    key={fOption.value}
+                                    type="button"
+                                    disabled={readOnly}
+                                    onClick={() => handleUpdatePersona(activeTitular.id, { faena: fOption.value })}
+                                    className={`px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer disabled:cursor-default ${
+                                      isActive
+                                        ? 'bg-[#008744] text-white border-[#008744] shadow-xs'
+                                        : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-emerald-50 hover:border-emerald-300'
+                                    }`}
+                                  >
+                                    {fOption.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {/* Navegación Paso 2 */}
+                          <div className="pt-3 border-t border-gray-100 flex items-center justify-between gap-3">
+                            <button
+                              type="button"
+                              onClick={() => handleGoToStep(1)}
+                              className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs sm:text-sm font-bold rounded-xl transition flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                              <span>Anterior</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleGoToStep(3)}
+                              className="px-5 py-2 bg-[#008744] hover:bg-[#00743a] text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm transition flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <span>Siguiente: Acompañantes</span>
+                              <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* ================= PASO 3: ACOMPAÑANTES ================= */}
+                      {wizardStep === 3 && (() => {
+                        const acompList = getAcompanantesForTitular(activeTitular.id);
+                        const cupoPct = Math.min(100, Math.round((cupoCount / 7) * 100));
+                        return (
+                          <div className="space-y-4">
+                            {/* Barra Visual de Progreso del Cupo */}
+                            <div className={`p-3 rounded-xl border ${cupoExcedido ? 'bg-amber-50 border-amber-300' : 'bg-emerald-50/70 border-emerald-200'}`}>
+                              <div className="flex items-center justify-between text-xs font-bold mb-1.5">
+                                <span className={cupoExcedido ? 'text-amber-900' : 'text-emerald-950'}>
+                                  Cupo {currentDay?.label}: {cupoCount} / 7 personas ocupadas {cupoExcedido && '(Excepcional)'}
+                                </span>
+                                <span className={cupoExcedido ? 'text-amber-700' : 'text-emerald-700'}>{cupoPct}%</span>
+                              </div>
+                              <div className="w-full h-2 bg-white/80 rounded-full overflow-hidden border border-gray-200/80">
+                                <div
+                                  className={`h-full transition-all duration-300 ${cupoExcedido ? 'bg-amber-500' : 'bg-[#008744]'}`}
+                                  style={{ width: `${cupoPct}%` }}
+                                />
+                              </div>
+                            </div>
+
+                            <div className="rounded-2xl border border-gray-200 bg-white shadow-xs p-4 sm:p-5 space-y-4">
+                              <div className="border-b border-gray-100 pb-2.5">
+                                <h3 className="text-sm sm:text-base font-black text-gray-900">
+                                  ¿Viajan acompañantes con {activeTitular.nombreApellidos || 'este titular'}?
+                                </h3>
+                              </div>
+
+                              {/* Buscador Inline Único para Acompañantes */}
+                              {!readOnly && (
+                                <div className="relative">
+                                  <div className="flex items-center gap-2">
+                                    <div className="relative flex-1">
+                                      <Search className="w-4 h-4 text-emerald-700 absolute left-3 top-2.5 pointer-events-none" aria-hidden="true" />
+                                      <input
+                                        type="text"
+                                        aria-label="Buscar acompañante en el censo o escribir nombre nuevo"
+                                        value={acompananteQuery}
+                                        onFocus={() => setIsAcompDropdownOpen(true)}
+                                        onBlur={() => {
+                                          setTimeout(() => setIsAcompDropdownOpen(false), 150);
+                                        }}
+                                        onChange={(e) => {
+                                          setAcompananteQuery(e.target.value);
+                                          setIsAcompDropdownOpen(true);
+                                        }}
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Enter' && acompananteQuery.trim()) {
+                                            e.preventDefault();
+                                            handleAddAcompananteWithName(activeTitular, acompananteQuery);
+                                          }
+                                        }}
+                                        placeholder="Buscar acompañante en censo o escribir nombre nuevo..."
+                                        className="w-full text-xs sm:text-sm pl-9 pr-3 py-2 bg-white border border-gray-300 rounded-xl focus:ring-2 focus:ring-emerald-600"
+                                      />
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (acompananteQuery.trim()) {
+                                          handleAddAcompananteWithName(activeTitular, acompananteQuery);
+                                        } else {
+                                          setIsAcompDropdownOpen((prev) => !prev);
+                                        }
+                                      }}
+                                      className="px-4 py-2 bg-[#008744] hover:bg-[#00743a] text-white text-xs font-bold rounded-xl shadow-xs transition flex items-center gap-1.5 shrink-0 cursor-pointer"
+                                    >
+                                      <Plus className="w-4 h-4" aria-hidden="true" />
+                                      <span>Añadir</span>
+                                    </button>
+                                  </div>
+
+                                  {isAcompDropdownOpen && filteredAcompOwners.length > 0 && (
+                                    <div className="absolute z-20 mt-1 w-full bg-white border border-emerald-200 rounded-xl shadow-lg max-h-52 overflow-y-auto divide-y divide-gray-100">
+                                      <div className="px-3 py-1.5 bg-emerald-50/80 text-[11px] font-bold text-emerald-900 sticky top-0">
+                                        Ganaderos censados disponibles (pulse para añadir como acompañante):
+                                      </div>
+                                      {filteredAcompOwners.map((owner) => (
+                                        <button
+                                          key={owner.id}
+                                          type="button"
+                                          onMouseDown={(e) => {
+                                            e.preventDefault();
+                                            handleAddAcompananteWithName(activeTitular, owner.nombreCompleto, owner);
+                                            setIsAcompDropdownOpen(false);
+                                          }}
+                                          className="w-full px-3 py-2 text-left hover:bg-emerald-50 transition flex items-center justify-between gap-2 cursor-pointer"
+                                        >
+                                          <div>
+                                            <p className="text-xs font-bold text-gray-900">{owner.nombreCompleto}</p>
+                                            <p className="text-[11px] text-gray-500 font-mono">
+                                              {owner.dniCif ? `DNI: ${owner.dniCif}` : 'Sin DNI'}
+                                              {owner.telefono ? ` · Tel: ${owner.telefono}` : ''}
+                                            </p>
+                                          </div>
+                                          <Plus className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
+                                        </button>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
+                              {/* Lista de Acompañantes Añadidos */}
+                              {acompList.length === 0 ? (
+                                <div className="p-4 bg-gray-50 border border-dashed border-gray-300 rounded-xl text-center">
+                                  <p className="text-xs text-gray-500 italic">
+                                    No viajan acompañantes en este vehículo. Si viaja solo, pulsa directamente en Siguiente.
+                                  </p>
+                                </div>
+                              ) : (
+                                <div className="space-y-2">
+                                  {acompList.map((acomp) => (
+                                    <div
+                                      key={acomp.id}
+                                      className="p-3 bg-emerald-50/40 border border-emerald-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                                    >
+                                      <div className="flex items-center gap-2.5 min-w-0">
+                                        <div className="w-7 h-7 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
+                                          <Users className="w-3.5 h-3.5" aria-hidden="true" />
+                                        </div>
+                                        <div className="min-w-0">
+                                          <p className="text-xs sm:text-sm font-bold text-gray-900 truncate">
+                                            {acomp.nombreApellidos}
+                                          </p>
+                                          <span className="text-[10px] font-bold text-emerald-700">
+                                            {acomp.ownerId ? 'Socio Censado' : 'Acompañante Manual'}
+                                          </span>
+                                        </div>
+                                      </div>
+
+                                      <div className="flex items-center gap-2 shrink-0">
+                                        <input
+                                          type="text"
+                                          disabled={readOnly}
+                                          aria-label={`Teléfono de ${acomp.nombreApellidos}`}
+                                          value={acomp.telefono || ''}
+                                          onChange={(e) => handleUpdatePersona(acomp.id, { telefono: e.target.value })}
+                                          placeholder="Teléfono..."
+                                          className="w-32 text-xs px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-600 disabled:bg-gray-50"
+                                        />
+                                        {!readOnly && (
+                                          <button
+                                            type="button"
+                                            aria-label={`Eliminar acompañante ${acomp.nombreApellidos}`}
+                                            onClick={() => handleRemovePersona(acomp.id)}
+                                            className="p-1.5 text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded-lg transition cursor-pointer"
+                                            title="Eliminar acompañante"
+                                          >
+                                            <Trash2 className="w-4 h-4" aria-hidden="true" />
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+
+                              {/* Navegación Paso 3 */}
+                              <div className="pt-3 border-t border-gray-100 flex items-center justify-between gap-3">
+                                <button
+                                  type="button"
+                                  onClick={() => handleGoToStep(2)}
+                                  className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs sm:text-sm font-bold rounded-xl transition flex items-center gap-1.5 cursor-pointer"
+                                >
+                                  <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                                  <span>Anterior</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleGoToStep(4)}
+                                  className="px-5 py-2 bg-[#008744] hover:bg-[#00743a] text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm transition flex items-center gap-1.5 cursor-pointer"
+                                >
+                                  <span>Siguiente: Ganado y Guías</span>
+                                  <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })()}
+
+                      {/* ================= PASO 4: GANADO Y GUÍAS SANITARIAS ================= */}
+                      {wizardStep === 4 && (() => {
+                        const requiresAnimals =
+                          activeTitular.faena === 'SOLTAR' || activeTitular.faena === 'RECOGER';
+                        const ownAnimalIds = new Set(titularOwnEquinos.map((e) => e.id));
+                        const extraSelectedAnimals = (activeTitular.animales || []).filter(
+                          (ani) => !ani.animalId || !ownAnimalIds.has(ani.animalId)
+                        );
+
+                        const renderGuiaActions = (ani: EntradaAnimal) => (
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {ani.guiaArchivoUrl ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setViewingDoc({
+                                      nombre:
+                                        ani.guiaArchivoNombre ||
+                                        `Guía Traslado - ${ani.plazaNumero || ani.identificacionChip || 'Equino'}`,
+                                      url: ani.guiaArchivoUrl,
+                                      tipo: 'GUIA_SANITARIA',
+                                      tamano: 'Adjunto en Entrada',
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 hover:text-emerald-950 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg border border-emerald-300 transition cursor-pointer"
+                                  title="Examinar guía adjunta en pantalla"
+                                >
+                                  <Eye className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                                  <span className="truncate max-w-[140px]">
+                                    {ani.guiaArchivoNombre || 'Guía PDF adjunta ✓'}
+                                  </span>
+                                </button>
+                                {!readOnly && (
+                                  <label
+                                    className="p-1.5 text-gray-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer transition"
+                                    title="Cambiar guía de traslado"
+                                  >
+                                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <input
+                                      type="file"
+                                      accept=".pdf,image/png,image/jpeg"
+                                      disabled={uploadingAnimalId === ani.id}
+                                      className="hidden"
+                                      onChange={(e) => {
+                                        const file = e.target.files?.[0];
+                                        if (file) handleUploadGuia(activeTitular.id, ani, file);
+                                      }}
+                                    />
+                                  </label>
+                                )}
+                              </>
+                            ) : !readOnly ? (
+                              <label className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-700 hover:text-blue-900 bg-white hover:bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-lg cursor-pointer transition">
+                                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>{uploadingAnimalId === ani.id ? 'Subiendo...' : 'Subir Guía PDF'}</span>
+                                <input
+                                  type="file"
+                                  accept=".pdf,image/png,image/jpeg"
+                                  disabled={uploadingAnimalId === ani.id}
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    if (file) handleUploadGuia(activeTitular.id, ani, file);
+                                  }}
+                                />
+                              </label>
+                            ) : (
+                              <span className="text-[11px] text-gray-400 italic">Sin guía adjunta</span>
+                            )}
+                          </div>
+                        );
+
+                        return (
+                          <div className="space-y-4">
+                            <div className="rounded-2xl border border-gray-200 bg-white shadow-xs p-4 sm:p-5 space-y-4">
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-2.5">
+                                <h3 className="text-sm sm:text-base font-black text-gray-900 flex items-center gap-2">
+                                  <span aria-hidden="true">🐎</span>
+                                  <span>
+                                    {requiresAnimals
+                                      ? `Equinos a ${activeTitular.faena === 'RECOGER' ? 'Recoger' : 'Soltar'} y Guías Sanitarias`
+                                      : `Resumen de Faena (${activeTitular.faena})`}
+                                  </span>
+                                </h3>
+                                <span className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+                                  {activeTitular.nombreApellidos}
+                                </span>
+                              </div>
+
+                              {!requiresAnimals ? (
+                                <div className="p-5 bg-emerald-50/70 border border-emerald-200 rounded-xl flex items-center gap-3">
+                                  <CheckCircle className="w-6 h-6 text-[#008744] shrink-0" aria-hidden="true" />
+                                  <div>
+                                    <p className="text-xs sm:text-sm font-bold text-emerald-950">
+                                      La faena {activeTitular.faena} no requiere asociar animales ni guías sanitarias.
+                                    </p>
+                                    <p className="text-xs text-emerald-800 mt-0.5">
+                                      Los datos de este vehículo están listos. Puedes añadir otro vehículo o guardar/enviar la solicitud.
+                                    </p>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="space-y-4">
+                                  {/* Equinos sugeridos automáticamente del Titular */}
+                                  <div className="space-y-2">
+                                    <p className="text-xs font-bold text-gray-700">
+                                      Equinos censados de {activeTitular.nombreApellidos} (marca los que entran o salen):
+                                    </p>
+
+                                    {titularOwnEquinos.length === 0 ? (
+                                      <div className="p-3 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-500 italic">
+                                        Este titular no tiene equinos censados disponibles en esta campaña (o ya están añadidos). Usa la opción inferior para buscar otro animal.
+                                      </div>
+                                    ) : (
+                                      <div className="space-y-2">
+                                        {titularOwnEquinos.map((eq) => {
+                                          const selectedEntry = (activeTitular.animales || []).find(
+                                            (a) =>
+                                              a.animalId === eq.id ||
+                                              (a.plazaNumero && normalizeText(a.plazaNumero) === normalizeText(eq.plazaNumero))
+                                          );
+                                          const isChecked = Boolean(selectedEntry);
+
+                                          return (
+                                            <div
+                                              key={eq.id}
+                                              className={`p-3 rounded-xl border transition flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                                                isChecked
+                                                  ? 'bg-emerald-50/60 border-emerald-300'
+                                                  : 'bg-white border-gray-200 hover:bg-gray-50'
+                                              }`}
+                                            >
+                                              <label className={`flex items-center gap-3 min-w-0 ${readOnly ? '' : 'cursor-pointer'}`}>
+                                                <input
+                                                  type="checkbox"
+                                                  disabled={readOnly}
+                                                  checked={isChecked}
+                                                  onChange={() => {
+                                                    if (isChecked && selectedEntry) {
+                                                      void handleRemoveAnimal(activeTitular.id, selectedEntry.id);
+                                                    } else {
+                                                      handleAddAnimalToPersona(activeTitular.id, eq);
+                                                    }
+                                                  }}
+                                                  className="w-4 h-4 rounded text-[#008744] border-gray-300 focus:ring-emerald-500"
+                                                />
+                                                <div className="min-w-0">
+                                                  <p className="text-xs sm:text-sm font-bold text-gray-900 truncate">
+                                                    {eq.nombreAnimal || 'Sin nombre'} · Plaza {eq.plazaNumero}
+                                                  </p>
+                                                  <p className="text-[11px] text-gray-500 font-mono">
+                                                    Chip {eq.identificacion1 || '—'}
+                                                  </p>
+                                                </div>
+                                              </label>
+
+                                              {isChecked && selectedEntry && renderGuiaActions(selectedEntry)}
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {/* Otros Equinos o Manuales ya añadidos */}
+                                  {extraSelectedAnimals.length > 0 && (
+                                    <div className="space-y-2 pt-2 border-t border-gray-100">
+                                      <p className="text-xs font-bold text-gray-700">
+                                        Otros equinos añadidos a este vehículo ({extraSelectedAnimals.length}):
+                                      </p>
+                                      <div className="space-y-2">
+                                        {extraSelectedAnimals.map((ani) => (
+                                          <div
+                                            key={ani.id}
+                                            className="p-3 bg-emerald-50/50 border border-emerald-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                                          >
+                                            <div className="min-w-0">
+                                              <p className="text-xs sm:text-sm font-bold text-gray-900 truncate">
+                                                {ani.nombreAnimal || 'Equino'} · Plaza {ani.plazaNumero}
+                                                {ani.propietarioNombre ? ` (${ani.propietarioNombre})` : ''}
+                                              </p>
+                                              <p className="text-[11px] text-gray-500 font-mono">
+                                                Chip {ani.identificacionChip}
+                                              </p>
+                                            </div>
+
+                                            <div className="flex items-center gap-2 shrink-0">
+                                              {renderGuiaActions(ani)}
+                                              {!readOnly && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleRemoveAnimal(activeTitular.id, ani.id)}
+                                                  className="p-1.5 text-gray-400 hover:text-rose-600 rounded-lg transition cursor-pointer"
+                                                  title="Quitar equino"
+                                                >
+                                                  <X className="w-4 h-4" aria-hidden="true" />
+                                                </button>
+                                              )}
+                                            </div>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {/* Enlace para añadir animal de otro propietario o no censado */}
+                                  {!readOnly && (
+                                    <div className="pt-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setShowOtherEquinos((prev) => !prev);
+                                          setAnimalSearchQuery('');
+                                        }}
+                                        className="text-xs font-bold text-[#008744] hover:text-emerald-900 inline-flex items-center gap-1 cursor-pointer"
+                                      >
+                                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                                        <span>
+                                          {showOtherEquinos
+                                            ? 'Ocultar buscador de otros equinos'
+                                            : 'Añadir equino de otro propietario o no censado'}
+                                        </span>
+                                      </button>
+
+                                      {showOtherEquinos && (
+                                        <div className="mt-2.5 p-3.5 bg-gray-50 border border-gray-200 rounded-xl space-y-3">
+                                          <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <span className="text-xs font-bold text-gray-800">
+                                              Buscar en todo el censo equino
+                                            </span>
+                                            <button
+                                              type="button"
+                                              onClick={() => setShowManualEquinoForm((prev) => !prev)}
+                                              className="text-xs font-bold text-gray-700 hover:text-gray-900 bg-white border border-gray-300 px-2.5 py-1 rounded-lg transition cursor-pointer"
+                                            >
+                                              {showManualEquinoForm ? 'Cerrar alta manual' : '+ Equino no censado'}
+                                            </button>
+                                          </div>
+
+                                          {showManualEquinoForm ? (
+                                            <div className="p-3 bg-white border border-emerald-200 rounded-xl grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                                              <div className="sm:col-span-4">
+                                                <label className="block text-[11px] font-bold text-gray-600 mb-1">
+                                                  Nº Plaza (ej. HI999)
+                                                </label>
+                                                <input
+                                                  type="text"
+                                                  value={manualEquinoPlaza}
+                                                  onChange={(e) => setManualEquinoPlaza(e.target.value)}
+                                                  placeholder="HI999"
+                                                  className="w-full text-xs px-2.5 py-1.5 border border-gray-300 rounded-lg uppercase"
+                                                />
+                                              </div>
+                                              <div className="sm:col-span-5">
+                                                <label className="block text-[11px] font-bold text-gray-600 mb-1">
+                                                  Microchip (15 dígitos)
+                                                </label>
+                                                <input
+                                                  type="text"
+                                                  value={manualEquinoChip}
+                                                  onChange={(e) => setManualEquinoChip(e.target.value)}
+                                                  placeholder="981000..."
+                                                  className="w-full text-xs px-2.5 py-1.5 border border-gray-300 rounded-lg font-mono"
+                                                />
+                                              </div>
+                                              <div className="sm:col-span-3">
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleAddManualAnimal(activeTitular.id)}
+                                                  className="w-full py-1.5 px-3 bg-[#008744] hover:bg-[#00743a] text-white text-xs font-bold rounded-lg transition cursor-pointer"
+                                                >
+                                                  Añadir Animal
+                                                </button>
+                                              </div>
+                                            </div>
+                                          ) : (
+                                            <>
+                                              <div className="relative">
+                                                <Search className="w-4 h-4 text-emerald-700 absolute left-3 top-2" aria-hidden="true" />
+                                                <input
+                                                  type="text"
+                                                  value={animalSearchQuery}
+                                                  onChange={(e) => setAnimalSearchQuery(e.target.value)}
+                                                  placeholder="Buscar por Plaza (HIxxx), Microchip, Nombre o Propietario..."
+                                                  className="w-full text-xs pl-9 pr-3 py-1.5 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-600"
+                                                />
+                                              </div>
+
+                                              {filteredEquinos.length > 0 ? (
+                                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto">
+                                                  {filteredEquinos.map((eq) => (
+                                                    <button
+                                                      key={eq.id}
+                                                      type="button"
+                                                      onClick={() => handleAddAnimalToPersona(activeTitular.id, eq)}
+                                                      className="p-2 bg-white hover:bg-emerald-50 border border-gray-200 hover:border-emerald-300 rounded-lg text-left transition flex items-center justify-between cursor-pointer"
+                                                    >
+                                                      <div className="min-w-0">
+                                                        <p className="text-xs font-bold text-gray-900 truncate">
+                                                          {eq.plazaNumero} · {eq.nombreAnimal || 'Sin nombre'}
+                                                        </p>
+                                                        <p className="text-[10px] text-gray-500 font-mono truncate">
+                                                          {eq.identificacion1} · {eq.propietario}
+                                                        </p>
+                                                      </div>
+                                                      <Plus className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
+                                                    </button>
+                                                  ))}
+                                                </div>
+                                              ) : (
+                                                <p className="text-xs text-gray-500 italic">
+                                                  No hay equinos disponibles con ese criterio.
+                                                </p>
+                                              )}
+                                            </>
+                                          )}
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
+                              {/* Navegación Paso 4 */}
+                              <div className="pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-3">
+                                <button
+                                  type="button"
+                                  onClick={() => handleGoToStep(3)}
+                                  className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs sm:text-sm font-bold rounded-xl transition flex items-center gap-1.5 cursor-pointer"
+                                >
+                                  <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                                  <span>Anterior</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveTab('PREVIEW')}
+                                  className="px-4 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 text-xs sm:text-sm font-bold rounded-xl transition flex items-center gap-1.5 cursor-pointer"
+                                >
+                                  <Eye className="w-4 h-4 text-emerald-700" aria-hidden="true" />
+                                  <span>Ver Vista Oficial ODS</span>
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Botón Secundario para Añadir Otro Vehículo al Día */}
+                            {!readOnly && (
+                              <button
+                                type="button"
+                                onClick={() => handleAddTitular(currentDay, true)}
+                                className="w-full py-2.5 bg-gray-50 hover:bg-emerald-50 text-emerald-800 border border-dashed border-gray-300 hover:border-emerald-400 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <Plus className="w-4 h-4" aria-hidden="true" />
+                                <span>Añadir otro vehículo a {currentDay?.label}</span>
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </>
                   )}
                 </div>
-              </div>
+              )}
             </>
           ) : (
             /* Vista Previa Oficial ODS */
@@ -1912,14 +2505,14 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-200">
-                      {(formData.personas || []).length === 0 ? (
+                      {cleanedPersonasForPreview.length === 0 ? (
                         <tr>
                           <td colSpan={7} className="p-6 text-center text-gray-400 italic">
                             No hay personas asignadas en la remesa.
                           </td>
                         </tr>
                       ) : (
-                        (formData.personas || []).map((p) => {
+                        cleanedPersonasForPreview.map((p) => {
                           const faenaStr = p.esTitular ? p.faena.toUpperCase() : '“';
                           const matriculasStr = p.esTitular ? p.matriculas || '' : '“';
                           const telefonoStr = p.esTitular ? p.telefono || '' : '“';
@@ -1960,7 +2553,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
         <div className="bg-gray-50 border-t border-gray-200 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2">
             <span className="text-xs text-gray-500 font-medium">
-              Total autorizaciones: <strong>{(formData.personas || []).length}</strong>
+              Total autorizaciones: <strong>{cleanedPersonasForPreview.length}</strong>
             </span>
           </div>
 

@@ -343,28 +343,28 @@
     <span class="cover-badge">Documento de Ingeniería & Transferencia de Software</span>
     <h1 class="cover-title" style="border:none; margin-top:15px;">MANUAL TÉCNICO Y ARQUITECTURA DEL SISTEMA</h1>
     <h2 class="cover-subtitle" style="border:none; padding:0;">Gestión Ganadera, Censo Zootécnico, Permisos de Entrada y Control de Plazas<br>Marisma de Hinojos (Parque Nacional de Doñana)</h2>
-    <p style="text-align:center; color:#64748b; font-size:9pt; margin:0;">Plataforma Web Fullstack · Node.js 24 · Express / Serverless Vercel · React 19 · TypeScript · Supabase PostgreSQL & Storage · Nodemailer AES-256</p>
+    <p style="text-align:center; color:#64748b; font-size:9pt; margin:0;">React 19 · TypeScript · Express / Serverless Vercel · Supabase PostgreSQL (RLS) · Cloudflare R2 (Presigned URLs) · Nodemailer AES-256 · WAI-ARIA AA</p>
   </div>
 
   <div class="cover-meta">
     <table>
       <tr>
         <td class="label">Sistema:</td>
-        <td class="val"><strong>Gestión Marisma 2 (Versión 2.8 Enterprise)</strong></td>
+        <td class="val"><strong>Gestión Marisma 2 (Versión 3.0 Enterprise)</strong></td>
         <td class="label">Fecha de Edición:</td>
         <td class="val">Noviembre 2026</td>
       </tr>
       <tr>
         <td class="label">Destinatarios:</td>
         <td class="val">Técnicos de Programación, DevOps y Administradores de Sistemas</td>
-        <td class="label">Ambiente DB:</td>
-        <td class="val">Supabase Cloud (PostgreSQL 15+) / Bucket <code>marisma-documents</code></td>
+        <td class="label">Datos & Storage:</td>
+        <td class="val">Supabase PostgreSQL (RLS) + Cloudflare R2 (<code>marismadocuments</code>, EEUR)</td>
       </tr>
       <tr>
         <td class="label">Arquitectura:</td>
-        <td class="val">SPA React + REST API Express / Serverless Functions</td>
-        <td class="label">Seguridad / Crypto:</td>
-        <td class="val">JWT HS256 / Scrypt / Cifrado AES-256-GCM / Rate Limiter</td>
+        <td class="val">SPA React (Rutas Limpias) + REST API Express / Vercel Serverless</td>
+        <td class="label">Seguridad / A11y:</td>
+        <td class="val">JWT HS256 / Scrypt / AES-256-GCM / OWASP Fortificado / WCAG 2.1 AA</td>
       </tr>
     </table>
   </div>
@@ -374,32 +374,30 @@
 <!-- ÍNDICE DE CONTENIDOS -->
 <!-- ========================================== -->
 <h1>Índice de Contenidos Técnicos</h1>
-<ol style="font-size:10pt; line-height:1.7;">
+<ol style="font-size:9.5pt; line-height:1.6;">
   <li><strong>Objetivos del Proyecto y Reglas Municipales de Hinojos</strong></li>
-  <li><strong>Pila Tecnológica Exhaustiva (Stack Frontend, Backend, Storage y Envío Cifrado)</strong></li>
-  <li><strong>Estructura del Repositorio y Arquitectura de Archivos</strong></li>
-  <li><strong>Modelo de Datos Relacional en Supabase (PostgreSQL) y Storage</strong></li>
-  <li><strong>Lógica de Negocio y Algoritmos Específicos del Dominio Ganadero</strong></li>
+  <li><strong>Pila Tecnológica Exhaustiva (React 19, Vercel Serverless, Supabase RLS, Cloudflare R2)</strong></li>
+  <li><strong>Estructura del Repositorio, Enrutamiento Limpio y Enlaces Semánticos</strong></li>
+  <li><strong>Modelo de Datos Relacional en Supabase (PostgreSQL + RLS) y Storage Cloudflare R2</strong></li>
+  <li><strong>Lógica de Negocio, Trazabilidad Automática e Histórico ODS</strong></li>
   <li><strong>Arquitectura del Módulo Oficial «Permisos de Entrada a la Marisma»</strong>
     <ul>
-      <li>6.1. Gestión de remesas semanales y agrupaciones oficiales (Mié/Jue y Sáb/Dom).</li>
-      <li>6.2. Autocompletado reactivo desde censo y deduplicación por persona y animal.</li>
-      <li>6.3. Almacenamiento y vinculación de Guías Sanitarias con limpieza automática de storage.</li>
-      <li>6.4. Generación oficial .ODS a partir de plantilla de Doñana (formato visual y wrap).</li>
-      <li>6.5. Módulo de auditoría y consulta de accesos por persona para mandos e informes.</li>
-      <li>6.6. Estados de remesa y marcado formal (<code>ENVIADO [DÍA] DD/MM/AA</code>).</li>
+      <li>6.1. Gestión de remesas, paginación (5/pág) y validación obligatoria de titular.</li>
+      <li>6.2. Presigned URLs en Cloudflare R2, Visor Modal (<code>DocumentViewerModal</code>) y limpieza de huérfanos.</li>
+      <li>6.3. Generación oficial .ODS (Doñana) y adjunto automático de guías sanitarias.</li>
+      <li>6.4. Blindaje anti-duplicado (<code>ENVIANDO</code>), modal <code>EnviandoEmailModal</code> y consulta por ganadero.</li>
     </ul>
   </li>
   <li><strong>Arquitectura del Módulo «Configuración SMTP» con Cifrado AES-256-GCM</strong></li>
+  <li><strong>Accesibilidad (WAI-ARIA / WCAG 2.1 AA) y Diálogos Unificados (<code>MunicipalModal</code>)</strong></li>
   <li><strong>Guía Procedimental: Cómo Realizar Cambios Futuros en el Proyecto</strong></li>
-  <li><strong>Seguridad, Autenticación y Hardening del Sistema</strong></li>
-  <li><strong>Configuración del Entorno (.env) y Guía de Comandos Oficiales</strong></li>
-  <li><strong>Subsistema de Copias de Seguridad (.ZIP Atómico) y Recuperación ante Desastres</strong></li>
+  <li><strong>Seguridad, Hardening Backend, Auditoría OWASP y Comandos Oficiales</strong></li>
+  <li><strong>Subsistema de Copias de Seguridad (.ZIP hasta 250 MB en R2) y Registro de Auditoría</strong></li>
 </ol>
 
 <div class="callout callout-info">
-  <div class="callout-title">ℹ️ Actualización de Noviembre de 2026</div>
-  Esta edición técnica incorpora la integración completa del <strong>Módulo Oficial de Permisos de Entrada a la Marisma</strong>, el sistema de almacenamiento en <strong>Supabase Storage</strong> (bucket <code>marisma-documents</code>), el envío protocolario de informes a la guardería de Doñana mediante <strong>Nodemailer con credenciales cifradas AES-256-GCM</strong> y la auditoría de accesos para superiores.
+  <div class="callout-title">ℹ️ Actualización Mayor de Arquitectura (Finales de Noviembre 2026)</div>
+  Esta edición técnica documenta la migración del almacenamiento a <strong>Cloudflare R2</strong> (bucket <code>marismadocuments</code>) mediante <strong>Presigned URLs</strong> para eludir los límites Serverless de Vercel (hasta 25 MB por documento y 250 MB en copias .ZIP), la implementación de <strong>enrutamiento limpio con enlaces semánticos</strong>, el <strong>Visor Modal de Documentos en memoria (Blob)</strong>, la <strong>auditoría de seguridad OWASP Top 10</strong>, el <strong>Registro de Auditoría en lenguaje natural</strong> y el cumplimiento integral de accesibilidad <strong>WAI-ARIA / WCAG 2.1 AA</strong>.
 </div>
 
 <!-- ========================================== -->
@@ -437,7 +435,7 @@
     <strong>Derecho de Reingreso y Reserva de Plaza:</strong> Cuando un animal es retirado temporalmente de la marisma (cura, paridera, feria), se registra un movimiento de tipo <em>Salida Temporal</em>. En este estado, el animal queda marcado como <code>FUERA</code>, pero <strong>conserva su plaza reservada</strong> sin que nadie pueda arrebatársela.
   </li>
   <li>
-    <strong>Gestión Estricta por Campañas Anuales:</strong> El sistema organiza la información en ejercicios ganaderos (ej. <code>2024-2025</code>, <code>2025-2026</code>, <code>2026-2027</code>). La creación de una nueva campaña dispone de un asistente inteligente de traspaso que clona los socios y el censo seleccionado, manteniendo los históricos intactos.
+    <strong>Gestión Estricta por Campañas Anuales:</strong> El sistema organiza la información en ejercicios ganaderos (ej. <code>2024-2025</code>, <code>2025-2026</code>, <code>2026-2027</code>). En el panel de Ajustes y Administración, las campañas se listan cronológicamente <strong>con la más reciente arriba y la más antigua abajo</strong>. La creación de una nueva campaña dispone de un asistente inteligente de traspaso que clona los socios y el censo seleccionado, manteniendo los históricos intactos.
   </li>
   <li>
     <strong>Control de Días Oficiales de Acceso:</strong> Las autorizaciones de entrada a la marisma se organizan en los turnos habituales (Miércoles/Jueves o Sábado/Domingo) o extraordinarios, limitando a un máximo estricto de 7 personas por remesa para preservar el espacio protegido.
@@ -450,14 +448,14 @@
 <div class="page-break"></div>
 <h1>2. Pila Tecnológica Exhaustiva (Stack del Sistema)</h1>
 
-<p>El sistema está construido siguiendo una arquitectura de vanguardia desacoplada, con tipado estático estricto de extremo a extremo (TypeScript) y empaquetamiento serverless compatible tanto con la nube moderna (Vercel, Supabase) como con entornos on-premise mediante Node.js nativo.</p>
+<p>El sistema está construido siguiendo una arquitectura desacoplada Fullstack, con tipado estático estricto de extremo a extremo (TypeScript), almacenamiento de objetos distribuido mediante URLs prefirmadas y empaquetamiento serverless compatible con Vercel Functions y Node.js local.</p>
 
 <table class="data-table">
   <thead>
     <tr>
       <th style="width:20%;">Capa</th>
       <th style="width:25%;">Tecnología</th>
-      <th style="width:15%;">Versión</th>
+      <th style="width:15%;">Versión / Config</th>
       <th style="width:40%;">Función y Rol en el Proyecto</th>
     </tr>
   </thead>
@@ -466,81 +464,75 @@
       <td><strong>Frontend Core</strong></td>
       <td>React + TypeScript</td>
       <td>19.0.1 / 5.8+</td>
-      <td>Renderizado reactivo por componentes, hooks personalizados y tipado riguroso de entidades.</td>
+      <td>Renderizado reactivo por componentes, hooks personalizados, enrutamiento limpio History API y accesibilidad WAI-ARIA AA.</td>
     </tr>
     <tr>
       <td><strong>Build Tool</strong></td>
       <td>Vite</td>
       <td>8.3.5+</td>
-      <td>Servidor de desarrollo ultrarrápido HMR y bundler optimizado de producción.</td>
+      <td>Servidor de desarrollo HMR (puerto 3000) y bundler optimizado de producción.</td>
     </tr>
     <tr>
       <td><strong>Estilos UI</strong></td>
       <td>Tailwind CSS</td>
       <td>v4.3+</td>
-      <td>Framework CSS utilitario de nueva generación compilado con <code>@tailwindcss/vite</code>.</td>
-    </tr>
-    <tr>
-      <td><strong>Iconografía</strong></td>
-      <td>Lucide Icons</td>
-      <td>0.546+</td>
-      <td>Conjunto de iconos vectoriales coherentes y de alto contraste (SVG limpios).</td>
+      <td>Framework CSS utilitario con punto de corte responsive <code>xl:</code> (1280px) y estilos de impresión institucional (<code>print:</code>).</td>
     </tr>
     <tr>
       <td><strong>Backend API</strong></td>
       <td>Node.js + Express</td>
       <td>24 LTS / 4.21+</td>
-      <td>Servidor HTTP RESTful modularizado, middleware de seguridad y enrutamiento institucional.</td>
+      <td>Servidor REST (puerto 3001) modularizado con Multer, JSZip, Nodemailer y bundle Serverless <code>api/index.js</code>.</td>
     </tr>
     <tr>
       <td><strong>Base de Datos</strong></td>
       <td>Supabase PostgreSQL</td>
-      <td>PG 15+</td>
-      <td>Base de datos relacional Cloud con escalabilidad automática, backups continuos y RLS.</td>
+      <td>PG 15+ (RLS)</td>
+      <td>Base de datos relacional Cloud con políticas <strong>Row Level Security (RLS)</strong> habilitadas en todas las tablas.</td>
     </tr>
     <tr>
       <td><strong>Almacenamiento</strong></td>
-      <td>Supabase Storage</td>
-      <td>Bucket <code>marisma-documents</code></td>
-      <td>Almacenamiento de guías de traslado, certificados sanitarios, pasaportes y fotos de marcas.</td>
+      <td>Cloudflare R2 (S3)</td>
+      <td>Bucket <code>marismadocuments</code> (EEUR)</td>
+      <td>Operado vía <code>@aws-sdk/client-s3</code> y <code>s3-request-presigner</code>. Subidas/descargas directas por <strong>Presigned URLs</strong> (hasta 25 MB docs / 250 MB .ZIP).</td>
     </tr>
     <tr>
       <td><strong>Salida de Correo</strong></td>
       <td>Nodemailer + Crypto</td>
       <td>AES-256-GCM</td>
-      <td>Envío oficial por SMTP de remesas .ODS a Doñana con contraseñas cifradas en base de datos.</td>
+      <td>Envío oficial por SMTP de remesas .ODS y guías sanitarias PDF a Doñana con contraseñas cifradas en BD.</td>
     </tr>
     <tr>
       <td><strong>Seguridad / Auth</strong></td>
       <td>JWT + Scrypt</td>
       <td>HS256 / 16B Salt</td>
-      <td>Criptografía nativa Node.js (<code>crypto.scryptSync</code>), tokens firmados y rate limiter en memoria.</td>
+      <td>Criptografía nativa Node.js (<code>crypto.scryptSync</code>), tokens firmados, rate limiter, política 12+ caracteres y auditoría OWASP.</td>
     </tr>
     <tr>
       <td><strong>Libros Oficiales</strong></td>
       <td>JSZip + XML Templates</td>
       <td>3.10+</td>
-      <td>Generador nativo de libros de cálculo OpenDocument (.ods) multipestaña y remesas semanales.</td>
+      <td>Generador nativo en cliente y servidor de libros OpenDocument (<code>.ods</code>) multipestaña, cronológico y remesas de Doñana.</td>
     </tr>
     <tr>
       <td><strong>Despliegue Serverless</strong></td>
       <td>esbuild + Vercel Functions</td>
       <td>0.28+</td>
-      <td>Empaquetado automático en <code>api/index.js</code> con banner de compatibilidad ESM/CJS.</td>
+      <td>Empaquetado automático en <code>api/index.js</code>. La arquitectura Presigned URLs elude el límite de carga útil de ~4.5 MB de Vercel.</td>
     </tr>
   </tbody>
 </table>
 
 <div class="screenshot-card">
   <img src="screenshots/02_censo_equino.png" alt="Vista General Censo Equino con Navegación Completa" />
-  <div class="screenshot-caption"><strong>Figura 2.1:</strong> Barra de navegación institucional oficial del Ayuntamiento de Hinojos mostrando las 6 pestañas principales (Equino, Bovino, Propietarios, Histórico, Entradas y Ajustes) con sincronización en tiempo real.</div>
+  <div class="screenshot-caption"><strong>Figura 2.1:</strong> Cabecera institucional con las 6 pestañas semánticas (<code>&lt;a href&gt;</code>), botón independiente de «Salir», sincronización de URL limpia (<code>/equinos</code>) y diseño responsive <code>xl:</code>.</div>
 </div>
 
 <!-- ========================================== -->
 <!-- CAPÍTULO 3 -->
 <!-- ========================================== -->
 <div class="page-break"></div>
-<h1>3. Estructura del Repositorio y Arquitectura de Archivos</h1>
+<h1>3. Estructura del Repositorio y Enrutamiento Limpio</h1>
 
 <p>El código fuente se organiza siguiendo el principio de separación de responsabilidades:</p>
 
@@ -548,8 +540,6 @@
 GESTION MARISMA 2/
 ├── api/                           # Salida del empaquetado Serverless para Vercel Functions
 │   └── index.js                   # Bundle unificado Node.js generado por esbuild
-├── data/                          # Almacén de base de datos local y backups SQLite
-│   └── marisma.db                 # Archivo SQLite para contingencia y snapshots
 ├── docs/                          # Documentación, capturas de pantalla y manuales PDF
 │   ├── screenshots/               # Capturas reales en alta resolución del sistema
 │   ├── MANUAL_TECNICO_GESTION_MARISMA.pdf
@@ -558,115 +548,112 @@ GESTION MARISMA 2/
 │   ├── services/
 │   │   ├── odsExportService.ts    # Motor de exportación de libros zootécnicos ODS
 │   │   ├── entradasOdsService.ts  # Generador de plantilla ODS oficial de Doñana con wrap
-│   │   └── mailService.ts         # Servicio Nodemailer con descifrado AES-256-GCM
+│   │   └── emailService.ts        # Servicio Nodemailer + adjunto de guías R2 + AES-256-GCM
 │   ├── templates/
 │   │   └── plantilla_entradas_donana.ods # Plantilla ODS oficial del Espacio Natural
-│   ├── auth.ts                    # Criptografía scrypt, generación/validación JWT y rate limiter
+│   ├── auth.ts                    # Criptografía scrypt, JWT, rate limiter y requireAdmin
 │   ├── crypto.ts                  # Algoritmo de cifrado y descifrado AES-256-GCM para SMTP
-│   ├── dataAdapter.ts             # Capa DAO con queries a Supabase (animales, remesas, smtp)
-│   ├── index.ts                   # Servidor Express, enrutador REST, validación y CORS
+│   ├── dataAdapter.ts             # Capa DAO con queries a Supabase (animales, remesas, auditoría)
+│   ├── index.ts                   # Servidor Express, CSP, CORS, redirección R2 (/uploads/documents/:filename)
 │   ├── mappers.ts                 # Mapeadores bidireccionales snake_case &lt;-&gt; camelCase
+│   ├── r2Client.ts                # Cliente Cloudflare R2 (AWS SDK S3 + Presigned URLs + limpieza)
 │   └── supabaseClient.ts          # Instancia del cliente SDK Supabase con Service Role
 ├── src/                           # Frontend React 19 + TypeScript
 │   ├── components/                # Componentes y vistas de la aplicación
-│   │   ├── AnimalDetailModal.tsx  # Ficha oficial del animal con fechas de subida de guías
-│   │   ├── AnimalModal.tsx        # Formulario de alta/edición (Paso 1 identificador obligatorio)
-│   │   ├── AnimalTable.tsx        # Tabla de censo con buscador, ordenación y acciones
-│   │   ├── EntradaConsultaPersonaModal.tsx # Consulta histórica de accesos por persona
-│   │   ├── EntradaEditorModal.tsx # Formulario completo de tramitación de permisos de entrada
-│   │   ├── EntradasView.tsx       # Listado oficial de remesas de acceso a la marisma
-│   │   ├── Header.tsx             # Cabecera institucional con las 6 pestañas oficiales
-│   │   ├── HistoryMovementsView.tsx # Trazabilidad cronológica de movimientos de animales
-│   │   ├── OwnersView.tsx         # Directorio de ganaderos con validador DNI Módulo 23
-│   │   ├── SettingsView.tsx       # Panel de administración, estadísticas, campañas y SMTP
+│   │   ├── AnimalDetailModal.tsx  # Ficha oficial imprimible con fechas de subida y visor Blob
+│   │   ├── AnimalModal.tsx        # Ficha edición (control cambios sin guardar, 5ª pestaña Entradas/Salidas)
+│   │   ├── AnimalTable.tsx        # Tabla de censo con buscador, ordenación y borrado protegido
+│   │   ├── AuditLogsView.tsx      # Registro de Auditoría en lenguaje natural e informe PDF
+│   │   ├── BackupView.tsx         # Copias .ZIP (hasta 250 MB vía R2) y estadísticas Supabase/R2
+│   │   ├── DocumentViewerModal.tsx # Visor modal seguro en memoria (Blob) con zoom y rotación
+│   │   ├── EntradaConsultaPersonaModal.tsx # Consulta de accesos por ganadero e impresión limpia
+│   │   ├── EntradaEditorModal.tsx # Formulario de permisos, guías R2 y multiselección
+│   │   ├── EntradasView.tsx       # Listado paginado (5/pág) de remesas de acceso a la marisma
+│   │   ├── EnviandoEmailModal.tsx # Modal unificado de envío SMTP (cuenta atrás 10s y beforeunload)
+│   │   ├── Header.tsx             # Cabecera con enlaces semánticos (&lt;a href&gt;) y corte xl: (1280px)
+│   │   ├── HistoryMovementsView.tsx # Trazabilidad unificada («HISTÓRICO») y Exportar ODS
+│   │   ├── LoginModal.tsx         # Acceso con botón «Iniciar Sesión» y ojito Eye/EyeOff
+│   │   ├── MunicipalModal.tsx     # Diálogo institucional unificado (sustituto de alert/confirm)
+│   │   ├── OwnersView.tsx         # Censo de Propietarios en tabla oscura (#111827) y sub-fila
+│   │   ├── SettingsView.tsx       # Panel de administración de 6 subpestañas
 │   │   ├── SmtpConfigView.tsx     # Configuración de salida de correo y prueba de envío
-│   │   ├── StallionsView.tsx      # Registro municipal del libro de sementales reproductores
-│   │   ├── SwapPlazasModal.tsx    # Modal de permuta directa e intercambio de plazas
-│   │   └── UsersView.tsx          # Gestión de cuentas de usuario y asignación de roles
+│   │   └── StallionsView.tsx      # Registro municipal del libro de sementales reproductores
 │   ├── services/
-│   │   ├── apiClient.ts           # Cliente HTTP con resiliencia, reintentos y tokens
-│   │   └── apiService.ts          # Fachada de métodos API consumidos por los componentes
-│   ├── types/
-│   │   └── marisma.ts             # Definición canónica de entidades e interfaces TypeScript
-│   ├── App.tsx                    # Componente raíz, orquestador de estado y router SPA
-│   └── index.css                  # Directivas de Tailwind CSS v4 y estilos de impresión
-├── scripts/
-│   ├── buildPdfs.ts               # Compilador de manuales HTML a PDF mediante Chromium
-│   ├── buildServerless.js         # Bundler esbuild para empaquetar API en Vercel
-│   └── captureScreenshots.ts      # Motor automatizado CDP para capturas en vivo de la app
-├── .env                           # Variables de entorno y secretos criptográficos
-├── package.json                   # Dependencias, scripts de arranque y configuración
-└── vercel.json                    # Reglas de enrutamiento y proxy serverless para Vercel
+│   │   ├── apiClient.ts           # Cliente HTTP con resiliencia, reintentos y tokens Bearer
+│   │   ├── apiService.ts          # Fachada de métodos API consumidos por los componentes
+│   │   └── dialogService.ts       # Servicio e interceptor global para MunicipalModal
+│   ├── utils/
+│   │   ├── navigation.ts          # Router limpio SPA sincronizado con History API (pushState/popstate)
+│   │   └── odsCronologicoExport.ts # Exportador ODS en cliente con JSZip para Libro Cronológico
+│   ├── types/marisma.ts           # Definición canónica de entidades e interfaces TypeScript
+│   └── App.tsx                    # Orquestador principal de estado, sesión y rutas
+└── scripts/                       # buildPdfs.ts, buildServerless.js, captureScreenshots.ts
 </pre>
+
+<h2>3.1. Enrutamiento Limpio, Enlaces Semánticos y Persistencia de Sesión</h2>
+<p>
+  <code>src/utils/navigation.ts</code> sincroniza las vistas con la <strong>History API</strong> del navegador (<code>pushState</code> y <code>popstate</code>) sin recargar la página. El logotipo y todas las pestañas en <code>Header.tsx</code> están implementados como enlaces semánticos reales (<code>&lt;a href="..."&gt;</code>): el clic izquierdo realiza navegación SPA instantánea, mientras que clic derecho (<em>«Abrir en nueva pestaña»</em>), clic central o <code>Ctrl+Clic</code> abren directamente esa ruta autenticada. La raíz (<code>/</code>) carga siempre <code>/equinos</code>; cualquier ruta directa (ej. <code>/entradas</code>, <code>/ajustes/auditoria</code>) carga esa vista al instante.
+</p>
+
+<table class="data-table">
+  <thead>
+    <tr>
+      <th style="width:20%;">Sección</th>
+      <th style="width:22%;">Subsección</th>
+      <th style="width:26%;">Ruta URL</th>
+      <th style="width:32%;">Descripción</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td>🐎 <strong>Equinos</strong></td><td>Censo / Sementales</td><td><code>/equinos</code> · <code>/equinos/sementales</code></td><td>Censo equino predeterminado y parada comunal.</td></tr>
+    <tr><td>🐂 <strong>Bovinos</strong></td><td>Censo / Sementales</td><td><code>/bovinos</code> · <code>/bovinos/sementales</code></td><td>Censo vacuno sin nombre (<code>HINxxx</code>) y reproductores.</td></tr>
+    <tr><td>👥 <strong>Propietarios</strong></td><td>General</td><td><code>/ganaderos</code></td><td>Tabla oscura de ganaderos, NIF/CIF y asociaciones.</td></tr>
+    <tr><td>📜 <strong>Histórico</strong></td><td>General</td><td><code>/historico</code></td><td>Expediente por animal y Libro Cronológico de Movimientos.</td></tr>
+    <tr><td>📄 <strong>Entradas</strong></td><td>General</td><td><code>/entradas</code></td><td>Solicitudes, guías R2 y remesas semanales a Doñana.</td></tr>
+    <tr><td>⚙️ <strong>Ajustes</strong></td><td>6 Subpestañas</td><td><code>/ajustes/estadisticas</code>, <code>.../campanas</code>, <code>.../usuarios</code>, <code>.../smtp</code>, <code>.../copias</code>, <code>.../auditoria</code></td><td>Administración integral del sistema (acceso <code>ADMINISTRADOR</code> en gestión).</td></tr>
+  </tbody>
+</table>
 
 <!-- ========================================== -->
 <!-- CAPÍTULO 4 -->
 <!-- ========================================== -->
 <div class="page-break"></div>
-<h1>4. Modelo de Datos Relacional en Supabase (PostgreSQL)</h1>
+<h1>4. Modelo de Datos en Supabase (RLS) y Storage en Cloudflare R2</h1>
 
-<p>La base de datos reside en <strong>Supabase Cloud (PostgreSQL 15+)</strong>. Las tablas principales del sistema zootécnico y del módulo de permisos de entrada son:</p>
+<p>La base de datos reside en <strong>Supabase Cloud (PostgreSQL 15+)</strong> con políticas <strong>Row Level Security (RLS)</strong> habilitadas en todas las tablas:</p>
 
 <table class="data-table">
   <thead>
     <tr>
       <th style="width:22%;">Tabla</th>
-      <th style="width:24%;">Clave Primaria (PK)</th>
-      <th style="width:24%;">Claves Foráneas (FK)</th>
-      <th style="width:30%;">Descripción del Registro</th>
+      <th style="width:22%;">Clave Primaria</th>
+      <th style="width:22%;">Claves Foráneas</th>
+      <th style="width:34%;">Descripción del Registro</th>
     </tr>
   </thead>
   <tbody>
-    <tr>
-      <td><code>animals</code></td>
-      <td><code>id (VARCHAR)</code></td>
-      <td><code>campana -&gt; campaigns</code></td>
-      <td>Plazas censadas. Contiene microchip/crotal, plaza, estado y titular.</td>
-    </tr>
-    <tr>
-      <td><code>owners</code></td>
-      <td><code>id (VARCHAR)</code></td>
-      <td><code>campana -&gt; campaigns</code></td>
-      <td>Ganaderos censados en cada campaña con DNI/CIF y código REGA.</td>
-    </tr>
-    <tr>
-      <td><code>entradas_remesas</code></td>
-      <td><code>id (VARCHAR)</code></td>
-      <td><code>campana -&gt; campaigns</code></td>
-      <td>Remesas semanales de permisos de acceso con estado, fechas y título ODS.</td>
-    </tr>
-    <tr>
-      <td><code>entradas_documentos</code></td>
-      <td><code>id (VARCHAR)</code></td>
-      <td><code>animal_id -&gt; animals</code></td>
-      <td>Guías de traslado sanitario vinculadas a una entrada y a la ficha del animal.</td>
-    </tr>
-    <tr>
-      <td><code>stallions</code></td>
-      <td><code>id (VARCHAR)</code></td>
-      <td><code>campana -&gt; campaigns</code></td>
-      <td>Libro de sementales reproductores autorizados (sin cómputo de cupo).</td>
-    </tr>
-    <tr>
-      <td><code>movements</code></td>
-      <td><code>id (VARCHAR)</code></td>
-      <td><code>animal_id -&gt; animals</code></td>
-      <td>Trazabilidad de entradas, salidas temporales, reingresos y bajas.</td>
-    </tr>
-    <tr>
-      <td><code>settings</code></td>
-      <td><code>key (VARCHAR)</code></td>
-      <td>-</td>
-      <td>Configuración del sistema: campaña activa y parámetros SMTP cifrados.</td>
-    </tr>
-    <tr>
-      <td><code>users</code></td>
-      <td><code>id (VARCHAR)</code></td>
-      <td>-</td>
-      <td>Usuarios del sistema con contraseñas scrypt y roles RBAC.</td>
-    </tr>
+    <tr><td><code>animals</code></td><td><code>id (VARCHAR)</code></td><td><code>campana -&gt; campaigns</code></td><td>Plazas censadas. Microchip/crotal, plaza, estado y titular.</td></tr>
+    <tr><td><code>owners</code></td><td><code>id (VARCHAR)</code></td><td><code>campana -&gt; campaigns</code></td><td>Ganaderos censados por campaña con DNI/CIF y REGA.</td></tr>
+    <tr><td><code>associations</code></td><td><code>id (VARCHAR)</code></td><td><code>campana -&gt; campaigns</code></td><td>Asociaciones ganaderas municipales vinculadas.</td></tr>
+    <tr><td><code>campaigns</code></td><td><code>id (VARCHAR)</code></td><td>-</td><td>Ejercicios ganaderos ordenados de más reciente a más antiguo.</td></tr>
+    <tr><td><code>entradas_remesas</code></td><td><code>id (VARCHAR)</code></td><td><code>campana -&gt; campaigns</code></td><td>Remesas de acceso (<code>BORRADOR</code>, <code>ENVIANDO</code>, <code>ENVIADO</code>).</td></tr>
+    <tr><td><code>entradas_documentos</code></td><td><code>id (VARCHAR)</code></td><td><code>animal_id -&gt; animals</code></td><td>Guías sanitarias vinculadas a entrada y ficha del animal.</td></tr>
+    <tr><td><code>stallions</code></td><td><code>id (VARCHAR)</code></td><td><code>campana -&gt; campaigns</code></td><td>Libro de sementales autorizados (sin cómputo de cupo).</td></tr>
+    <tr><td><code>movements</code></td><td><code>id (VARCHAR)</code></td><td><code>animal_id -&gt; animals</code></td><td>Trazabilidad de entradas, salidas temporales, reingresos y bajas.</td></tr>
+    <tr><td><code>settings</code></td><td><code>key (VARCHAR)</code></td><td>-</td><td>Campaña activa y parámetros SMTP cifrados con AES-256-GCM.</td></tr>
+    <tr><td><code>users</code></td><td><code>id (VARCHAR)</code></td><td>-</td><td>Cuentas RBAC (<code>ADMINISTRADOR</code> / <code>CONSULTA</code>) con scrypt.</td></tr>
+    <tr><td><code>audit_logs</code></td><td><code>id (VARCHAR)</code></td><td>-</td><td>Registro de auditoría de eventos (cambios, accesos, copias).</td></tr>
   </tbody>
 </table>
+
+<h2>4.1. Arquitectura de Cloudflare R2 y URLs Prefirmadas (Presigned URLs)</h2>
+<p>
+  El almacenamiento físico de archivos reside en <strong>Cloudflare R2</strong> (bucket <code>marismadocuments</code>, región EEUR), gestionado en <code>server/r2Client.ts</code> con <code>@aws-sdk/client-s3</code> y <code>@aws-sdk/s3-request-presigner</code>:
+</p>
+<ul>
+  <li><strong>Subida directa navegador ↔ R2:</strong> El cliente solicita una URL prefirmada PUT (<code>/api/upload/presign</code> o <code>/api/entradas/upload-guia/presign</code>), sube el binario directamente a R2 y confirma mediante <code>/confirm</code>. Esto elude el límite de carga útil de ~4.5 MB de las Vercel Serverless Functions, admitiendo documentos de hasta <strong>25 MB</strong> y copias de seguridad <code>.ZIP</code> de hasta <strong>250 MB</strong>.</li>
+  <li><strong>Descarga y visualización segura:</strong> El endpoint <code>/uploads/documents/:filename</code> responde con una redirección temporal <code>302</code> a una URL prefirmada GET de caducidad corta y cabecera <code>Content-Disposition: inline</code> con nombre saneado alfanumérico.</li>
+</ul>
 
 <!-- ========================================== -->
 <!-- CAPÍTULO 5 -->
@@ -696,15 +683,24 @@ GESTION MARISMA 2/
   <li>Si el microchip existe en <strong>campañas anteriores</strong>, el sistema emite una notificación en verde y <strong>autorrellena automáticamente</strong> todos los campos conocidos (nombre, sexo, capa, fecha de nacimiento, ganadero habitual y UELN).</li>
 </ol>
 
-<h2>5.3. Repositorio Documental con Fechas de Subida</h2>
-<p>
-  En cumplimiento de los requerimientos de trazabilidad documental, todos los archivos adjuntos (Pasaportes DIE, Guías Sanitarias y Certificados) se muestran en la ficha técnica (<code>AnimalDetailModal.tsx</code>) indicando de forma explícita su fecha de registro en el sistema con el formato visual <code>📅 DD/MM/AAAA</code>:
-</p>
+<h2>5.3. Trazabilidad Automática, Control de Cambios y Repositorio Documental en R2</h2>
+<ul>
+  <li><strong>Trazabilidad de Cambios de Propietario:</strong> Al permutar plazas o modificar el titular en la ficha (<code>POST /api/animals</code> / <code>PUT /api/animals/:id</code>), se registra automáticamente una anotación <code>DOCUMENTAL</code> con fecha <code>dd/mm/aaaa</code> en el expediente del animal y un evento <code>CAMBIO_PROPIETARIO</code> en Auditoría.</li>
+  <li><strong>Control de Cambios sin Guardar (<code>AnimalModal.tsx</code>):</strong> Al cerrar o cancelar la ficha habiendo modificaciones pendientes en cualquiera de sus 4 secciones editables (Datos básicos, Rastra, Documentos o Anotaciones), se solicita confirmación enumerando las áreas afectadas y advirtiendo del borrado automático en R2 de los archivos recién subidos si se descartan.</li>
+  <li><strong>Gestión del Último Movimiento (5ª Pestaña «Entradas/Salidas»):</strong> Permite editar o eliminar <em>únicamente el último movimiento registrado</em>, recalculando el estado del animal y bloqueando la reversión si la plaza liberada ya fue reasignada.</li>
+  <li><strong>Blindaje y Limpieza en R2:</strong> Todos los archivos adjuntos indican su fecha de registro (<code>📅 DD/MM/AAAA</code>). Las guías sanitarias creadas desde el módulo de Entradas quedan bloqueadas contra borrado en la ficha del animal (icono de candado). Si se descarta o cancela una subida sin guardar, el objeto se elimina inmediatamente de Cloudflare R2.</li>
+</ul>
 
 <div class="screenshot-card">
   <img src="screenshots/12_ficha_detalle_animal.png" alt="Ficha del Animal con Fechas Documentales" />
-  <div class="screenshot-caption"><strong>Figura 5.1:</strong> Ficha técnica oficial mostrando las guías sanitarias y pasaportes con su correspondiente fecha de subida (📅 DD/MM/AAAA) y la sección de permisos de Doñana vinculados.</div>
+  <div class="screenshot-caption"><strong>Figura 5.1:</strong> Ficha técnica oficial mostrando las guías sanitarias con fecha (<code>📅 DD/MM/AAAA</code>), permisos de Doñana vinculados y apertura en el Visor Modal seguro (<code>DocumentViewerModal</code>).</div>
 </div>
+
+<h2>5.4. Histórico Unificado (<code>HistoryMovementsView.tsx</code>) y Propietarios (<code>OwnersView.tsx</code>)</h2>
+<ul>
+  <li><strong>Histórico:</strong> Cabecera unificada en una sola fila con título <code>HISTÓRICO</code>, pestañas <em>Expediente por Animal</em> (paginación 6/pág) y <em>Libro Cronológico de Movimientos</em> (paginación 10/pág), búsqueda contextual, botón <code>+ REGISTRAR MOVIMIENTO</code> y exportación en cliente <code>odsCronologicoExport.ts</code> (<code>JSZip</code>, cabecera verde <code>#008744</code>, fechas <code>dd/mm/yyyy</code>, celdas centradas <code>fo:text-align="center"</code>). Al pulsar en cualquier animal se abre su ficha directamente.</li>
+  <li><strong>Propietarios:</strong> Tabla estilo censo de equinos con cabecera oscura <code>#111827</code>, columnas ordenables (Nombre, Asociación, Ganado asignado) y sub-fila expandible con contacto y cuadrícula de animales.</li>
+</ul>
 
 <!-- ========================================== -->
 <!-- CAPÍTULO 6 -->
@@ -713,60 +709,48 @@ GESTION MARISMA 2/
 <h1>6. Arquitectura del Módulo Oficial «Permisos de Entrada a la Marisma»</h1>
 
 <p>
-  El módulo de permisos de entrada (accesible desde la pestaña <strong>📄 Entradas</strong> del menú superior) digitaliza y agiliza la comunicación semanal entre el Ayuntamiento de Hinojos y la Guardería del Espacio Natural de Doñana.
+  El módulo (<code>EntradasView.tsx</code>, <code>EntradaEditorModal.tsx</code>, <code>EnviandoEmailModal.tsx</code>) digitaliza la comunicación semanal con Doñana. El listado principal está paginado a <strong>5 entradas por página</strong> y oculta acciones de edición/borrado/envío para usuarios <code>CONSULTA</code>.
 </p>
 
 <div class="screenshot-card">
   <img src="screenshots/17_entradas_view.png" alt="Listado de Remesas de Entrada a la Marisma" />
-  <div class="screenshot-caption"><strong>Figura 6.1:</strong> Panel principal de Entradas a la Marisma con filtros de estado (Borradores / Enviados), buscador por titular o matrícula, botón de consulta por ganadero y creación de nuevas solicitudes.</div>
+  <div class="screenshot-caption"><strong>Figura 6.1:</strong> Panel principal de Entradas paginado (5/pág), con filtros de estado, buscador, distintivo <code>ENVIADO [DÍA] DD/MM/AA</code> y botón de consulta por ganadero.</div>
 </div>
 
-<h2>6.1. Flujo de Trabajo y Tramitación de Remesas</h2>
-<p>
-  A través de <code>EntradaEditorModal.tsx</code>, los técnicos municipales registran las solicitudes de acceso agrupándolas por los turnos autorizados:
-</p>
+<h2>6.1. Validación, Autocompletado y Flujo de Remesas</h2>
 <ul>
-  <li><strong>Asistente Rápido de Días:</strong> Botones rápidos para calcular automáticamente las fechas del próximo turno ordinario (<em>Miércoles y Jueves</em> o <em>Sábado y Domingo</em>) o configurar días extraordinarios.</li>
-  <li><strong>Control de Cupo Máximo:</strong> Contador en vivo con límite estricto de <strong>7 personas</strong> por remesa.</li>
-  <li><strong>Autocompletado Asistido:</strong> Al comenzar a escribir el nombre del titular o de un equino, el sistema busca en el censo activo y autorrellena DNI, teléfono, nombre del animal, plaza y microchip.</li>
-  <li><strong>Deduplicación Estricta:</strong> El sistema impide que una misma persona o un mismo caballo figure más de una vez en la misma fecha de acceso.</li>
+  <li><strong>Validación Obligatoria de Titular:</strong> Bloqueo preventivo en frontend y backend (<code>POST /api/entradas</code>) para impedir guardar o enviar solicitudes sin al menos un titular o persona autorizada.</li>
+  <li><strong>Asistente de Días, Cupo y Multiselección:</strong> Turnos automáticos (<em>Miércoles/Jueves</em> o <em>Sábado/Domingo</em>), límite de <strong>7 personas</strong>, autocompletado desde censo activo, deduplicación por persona/animal en la misma fecha y multiselección continua de acompañantes y equinos.</li>
 </ul>
 
 <div class="screenshot-card">
   <img src="screenshots/18_editor_entrada.png" alt="Formulario de Solicitud de Entrada" />
-  <div class="screenshot-caption"><strong>Figura 6.2:</strong> Formulario de tramitación de permisos con selector de fechas oficiales, contador de cupo, asignación de vehículos/acompañantes y opciones de descarga, guardado o envío directo por correo.</div>
+  <div class="screenshot-caption"><strong>Figura 6.2:</strong> Editor de solicitud de entrada con selector de turnos, cupo en vivo, multiselección de acompañantes/equinos y gestión directa de guías sanitarias en R2.</div>
 </div>
 
-<h2>6.2. Subida de Guías Sanitarias y Limpieza de Storage</h2>
-<p>
-  Desde el propio formulario de entrada, se permite subir el archivo PDF de la <strong>Guía de Traslado Sanitaria</strong> cuando la faena implica soltar o retirar animales. La guía se almacena en el bucket <code>marisma-documents</code> de Supabase Storage y se vincula automáticamente a la ficha del animal en la marisma. Si posteriormente se elimina una solicitud, el backend purga los documentos huérfanos de Storage para no agotar la cuota de alojamiento.
-</p>
-
-<h2>6.3. Generación Oficial .ODS (LibreOffice Calc) con Plantilla Doñana</h2>
-<p>
-  El servicio <code>server/services/entradasOdsService.ts</code> utiliza la plantilla oficial de la Junta de Andalucía (<code>server/templates/plantilla_entradas_donana.ods</code>). Mediante manipulación XML directa:
-</p>
+<h2>6.2. Guías Sanitarias en R2, Visor Modal Seguro (<code>Blob</code>) y Limpieza de Huérfanos</h2>
 <ul>
-  <li>Se inyecta la cabecera verde institucional y bordes completos en todas las celdas.</li>
-  <li>Se aplica la directiva <code>fo:wrap-option="wrap"</code> en la columna de observaciones para que las explicaciones extensas no desborden la celda.</li>
-  <li>Se incluye una línea divisoria visual y elegante entre días consecutivos (ej. entre sábado y domingo).</li>
+  <li><strong>Subida y Reemplazo Ágil:</strong> Subida directa a Cloudflare R2 vía Presigned URLs (<code>/api/entradas/upload-guia/presign</code> y <code>/confirm</code>). El botón de reemplazo junto a la guía sustituye el documento en 1 clic eliminando el objeto anterior de R2.</li>
+  <li><strong>Visor Modal Interactivo (<code>DocumentViewerModal.tsx</code>):</strong> Al pulsar el icono del ojo (👁️), el cliente descarga el binario con <code>fetch</code> autenticado (cabecera <code>Authorization: Bearer</code>) y lo carga en memoria mediante <code>URL.createObjectURL(finalBlob)</code>, ofreciendo zoom (+ / -), rotación 90°, impresión en línea y descarga directa. Al cerrar, ejecuta <code>URL.revokeObjectURL()</code>, evitando bloqueos de <code>iframe</code> y fugas de tokens en URLs.</li>
+  <li><strong>Purga Rigurosa (<code>deleteEntradaRemesa</code> / <code>cleanupGuiaArchivo</code>):</strong> Al pulsar <em>«Quitar equino»</em> o eliminar una solicitud/remesa completa, el backend elimina físicamente de R2 tanto las guías sanitarias (desvinculándolas de los animales y actualizando <code>onAnimalsUpdated</code>) como el archivo <code>.ODS</code> generado (<code>archivo_ods_url</code>).</li>
 </ul>
 
-<h2>6.4. Consulta de Accesos por Ganadero para Superiores Municipal</h2>
+<h2>6.3. Generación Oficial .ODS, Estado <code>ENVIANDO</code> y <code>EnviandoEmailModal</code></h2>
+<ul>
+  <li><strong>Plantilla Doñana:</strong> <code>server/services/entradasOdsService.ts</code> inyecta filas dinámicas en <code>plantilla_entradas_donana.ods</code> con bordes completos, <code>fo:wrap-option="wrap"</code> y separador visual entre días consecutivos.</li>
+  <li><strong>Blindaje Anti-Duplicado:</strong> Al iniciar el envío SMTP, la remesa pasa al estado transitorio <code>ENVIANDO</code> en Supabase para bloquear envíos concurrentes y soportar recargas con autorrefresco en segundo plano.</li>
+  <li><strong>Modal Unificado (<code>EnviandoEmailModal.tsx</code>):</strong> Muestra cuenta atrás (~10s) con protección de cierre accidental (<code>beforeunload</code>) y transiciona en el mismo modal al resultado de éxito (con detalle de destinatarios y BCC) o error, eliminando alertas nativas.</li>
+</ul>
+
+<h2>6.4. Consulta de Accesos por Ganadero e Impresión Limpia</h2>
 <p>
-  El componente <code>EntradaConsultaPersonaModal.tsx</code> proporciona una herramienta de auditoría zootécnica para mandos del Ayuntamiento:
+  <code>EntradaConsultaPersonaModal.tsx</code> audita accesos como titular, acompañante y por faena. Al imprimir o guardar en PDF, oculta la cabecera y fondo (<code>print:hidden</code>) y ajusta la tabla al 100% (<code>print:table-fixed</code>) con fechas <code>dd/mm/aaaa</code>. Incluye botón <strong>[Ver]</strong> en solo lectura.
 </p>
 
 <div class="screenshot-card">
   <img src="screenshots/19_consulta_persona_entradas.png" alt="Consulta de Accesos por Ganadero" />
-  <div class="screenshot-caption"><strong>Figura 6.3:</strong> Modal de consulta histórica de accesos por persona con filtros temporales, desglose por faena (soltar/recoger/repasar) y botón directo [Ver] en modo solo lectura.</div>
+  <div class="screenshot-caption"><strong>Figura 6.3:</strong> Modal de consulta histórica de accesos por ganadero con tarjetas métricas, desglose por faena, impresión limpia y botón [Ver].</div>
 </div>
-
-<h2>6.5. Ciclo de Vida y Estados de Remesa</h2>
-<ul>
-  <li><strong>BORRADOR (Ámbar):</strong> Solicitud abierta en preparación.</li>
-  <li><strong>ENVIADO (Verde):</strong> Solicitud formalizada remitida a Doñana. Puede enviarse directamente por correo o marcarse manualmente (para trámites telefónicos/presenciales). El título se actualiza al formato oficial: <code>ENVIADO [DÍA_SEMANA] DD/MM/AA</code> (ej. <code>ENVIADO MARTES 17/11/26</code>).</li>
-</ul>
 
 <!-- ========================================== -->
 <!-- CAPÍTULO 7 -->
@@ -775,65 +759,80 @@ GESTION MARISMA 2/
 <h1>7. Arquitectura del Módulo «Configuración SMTP» con Cifrado AES-256-GCM</h1>
 
 <p>
-  Ubicado en la pestaña <strong>Configuración SMTP</strong> dentro de Ajustes (<code>SmtpConfigView.tsx</code>), permite gestionar la salida oficial de correo para remitir los partes semanales a Doñana:
+  Ubicado en <code>/ajustes/smtp</code> (<code>SmtpConfigView.tsx</code>), todos sus endpoints (<code>GET</code>, <code>POST</code> y prueba) están protegidos con el middleware <code>requireAdmin</code>. La contraseña SMTP se cifra en <code>server/crypto.ts</code> mediante <strong>AES-256-GCM</strong> (IV 16 bytes + AuthTag 16 bytes) antes de persistirse en la tabla <code>settings</code> de Supabase.
 </p>
 
 <div class="screenshot-card">
   <img src="screenshots/20_ajustes_smtp.png" alt="Configuración SMTP y Salida de Correo" />
-  <div class="screenshot-caption"><strong>Figura 7.1:</strong> Panel de administración SMTP con configuración de destinatarios oficiales, copias ocultas (BCC), servidor de salida y botón de comprobación en tiempo real.</div>
+  <div class="screenshot-caption"><strong>Figura 7.1:</strong> Panel de administración SMTP con credenciales cifradas AES-256-GCM, destinatarios oficiales de Doñana, BCC y prueba de conexión en tiempo real.</div>
 </div>
 
-<h2>7.1. Criptografía Simétrica AES-256-GCM en Base de Datos</h2>
-<p>
-  Para proteger las credenciales municipales, la contraseña del servidor de correo <strong>nunca se almacena en texto plano</strong>. En <code>server/crypto.ts</code> se implementa:
-</p>
-<pre><code>// Algoritmo: AES-256-GCM con Vector de Inicialización (IV) de 16 bytes
-// y Authentication Tag de 16 bytes para verificar autenticidad y prevenir manipulaciones
-const cipher = crypto.createCipheriv('aes-256-gcm', derivedKey, iv);
-let encrypted = cipher.update(plainPassword, 'utf8', 'hex');
-encrypted += cipher.final('hex');
-const authTag = cipher.getAuthTag().toString('hex');
-const storedPayload = `${iv.toString('hex')}:${authTag}:${encrypted}`;</code></pre>
-
-<h2>7.2. Protocolo de Envío Institucional</h2>
+<h2>7.1. Protocolo de Envío y Adjunto Automático de Guías (<code>emailService.ts</code>)</h2>
 <ul>
-  <li><strong>Asunto Dinámico:</strong> <code>Entradas Marisma- [Días Autorizados] [Año]</code> (ej. <em>Entradas Marisma- Sábado 21 y Domingo 22 de Noviembre 2026</em>).</li>
-  <li><strong>Cuerpo Institucional:</strong> Saludo formal del Ayuntamiento de Hinojos indicando la remisión del parte semanal adjunto en formato <code>.ods</code> para la guardería.</li>
-  <li><strong>Destinatarios y BCC:</strong> Admite listas de correos separados por comas y copia oculta automática (BCC) para el archivo del departamento.</li>
+  <li><strong>Asunto Dinámico:</strong> <code>Entradas Marisma- [Días Autorizados] [Año]</code>.</li>
+  <li><strong>Saludo Dinámico (<code>Europe/Madrid</code>):</strong> <em>«Buenos días:»</em> (06:00–13:59), <em>«Buenas tardes:»</em> (14:00–20:59) y <em>«Buenas noches:»</em> (21:00–05:59), seguido del cuerpo protocolario del Ayuntamiento.</li>
+  <li><strong>Recopilación Automática de Adjuntos:</strong> <code>emailService.ts</code> descarga los buffers binarios de todas las guías sanitarias PDF de los animales de la remesa desde Cloudflare R2 (o fallback local) y las adjunta junto al archivo <code>.ODS</code>.</li>
 </ul>
 
 <!-- ========================================== -->
-<!-- CAPÍTULO 8, 9 & 10 -->
+<!-- CAPÍTULO 8 -->
 <!-- ========================================== -->
 <div class="page-break"></div>
-<h1>8. Guía Procedimental: Cómo Realizar Cambios Futuros</h1>
+<h1>8. Accesibilidad (WAI-ARIA / WCAG 2.1 AA) y Diálogos Unificados</h1>
 
-<h2>Procedimiento 8.1: Modificar la Plantilla ODS de Doñana</h2>
+<h2>8.1. Estándares WAI-ARIA y Experiencia de Teclado</h2>
+<ul>
+  <li><strong>Focus Trap Nativo:</strong> Todos los modales implementan atrapamiento de foco con <code>modalRef</code> (<code>Tab</code> / <code>Shift+Tab</code> cíclico) impidiendo tabular al fondo.</li>
+  <li><strong>Scroll Lock y Contención:</strong> Bloqueo del scroll del body (<code>document.body.style.overflow = 'hidden'</code>) y <code>overscroll-contain</code> en el contenedor modal.</li>
+  <li><strong>Semántica y Lectores de Pantalla:</strong> Modales con <code>role="dialog"</code>, <code>aria-modal="true"</code> y <code>aria-labelledby</code>; iconos decorativos con <code>aria-hidden="true"</code>; botones de acción con <code>aria-label</code> descriptivos; pestañas dentro de <code>&lt;nav aria-label&gt;</code> con <code>aria-current="page"</code>; foco visible con <code>focus-visible:ring-2 focus-visible:ring-emerald-500</code> y cierre con <code>Escape</code>.</li>
+</ul>
+
+<h2>8.2. Sistema de Diálogos Unificado (<code>MunicipalModal.tsx</code> / <code>dialogService.ts</code>)</h2>
 <p>
-  La plantilla base reside en <code>server/templates/plantilla_entradas_donana.ods</code>. Para modificar su estructura visual:
+  Sustituye por completo a <code>window.alert()</code> y <code>window.confirm()</code> nativos mediante un diálogo institucional del Ayuntamiento de Hinojos con estados (éxito, advertencia, error, confirmación asíncrona), soporte de teclado (<code>Enter</code>/<code>Esc</code>) e interceptor global.
 </p>
-<ol>
-  <li>Abrir el fichero con LibreOffice Calc, realizar las modificaciones deseadas en títulos, logos o estilos de celda y guardar en formato ODS.</li>
-  <li>El servicio <code>server/services/entradasOdsService.ts</code> descomprime este archivo en memoria con <code>jszip</code>, localiza el fichero <code>content.xml</code> e inyecta las filas dinámicas de personas, vehículos y faenas respetando los estilos de celda originales.</li>
-</ol>
 
-<h2>Procedimiento 8.2: Añadir un Nuevo Tipo de Faena Ganadera</h2>
-<p>
-  Actualmente se contemplan <em>SOLTAR</em>, <em>RECOGER</em> y <em>REPASAR</em>. Para añadir una nueva faena (por ejemplo, <em>SANEO MUNICIPAL</em>):
-</p>
-<ol>
-  <li>En <code>src/types/marisma.ts</code>, modificar: <code>export type FaenaType = 'SOLTAR' | 'RECOGER' | 'REPASAR' | 'SANEO';</code></li>
-  <li>En <code>src/components/EntradaEditorModal.tsx</code>, añadir la opción en el desplegable de faenas con su color identificativo.</li>
-  <li>En <code>server/services/entradasOdsService.ts</code>, comprobar que el texto se mapee correctamente en la celda de faena de la hoja de cálculo.</li>
-</ol>
-
+<!-- ========================================== -->
+<!-- CAPÍTULO 9 -->
+<!-- ========================================== -->
 <div class="page-break"></div>
-<h1>9. Seguridad, Hardening y Comandos de Ejecución</h1>
+<h1>9. Guía Procedimental: Cómo Realizar Cambios Futuros</h1>
 
-<h2>9.1. Guía de Comandos Oficiales (Windows / PowerShell)</h2>
-<p>Para operar, compilar y verificar el sistema en la terminal:</p>
+<h2>Procedimiento 9.1: Añadir una Nueva Vista o Subruta Limpia</h2>
+<ol>
+  <li>Registrar la nueva ruta y su estado correspondiente en <code>src/utils/navigation.ts</code> para que soporte <code>pushState</code>, <code>popstate</code> y carga directa por URL.</li>
+  <li>En <code>src/components/Header.tsx</code>, añadir el enlace semántico <code>&lt;a href="/nueva-ruta"&gt;</code> con <code>aria-current</code> para soportar clic izquierdo SPA y apertura en nueva pestaña.</li>
+  <li>Mantener la homogeneización visual: título <code>h1</code> con <code>text-2xl sm:text-3xl font-black text-gray-900 tracking-tight</code> y sin subtítulos descriptivos redundantes.</li>
+</ol>
 
-<pre><code># 1. Arrancar el Servidor Backend (Express + Supabase en puerto 3001)
+<h2>Procedimiento 9.2: Subir o Eliminar Nuevos Tipos de Ficheros en Cloudflare R2</h2>
+<ol>
+  <li>Usar <code>server/r2Client.ts</code> para generar URLs prefirmadas PUT (subida directa) y GET (descarga/visor), evitando enviar buffers pesados a través de las Vercel Serverless Functions.</li>
+  <li>Validar siempre la firma binaria (números mágicos) antes de confirmar en base de datos y registrar la lógica de limpieza en caso de cancelación o borrado de la entidad padre.</li>
+</ol>
+
+<h2>Procedimiento 9.3: Modificar la Plantilla ODS o Añadir Faenas Ganaderas</h2>
+<ol>
+  <li><strong>Plantilla Doñana:</strong> Editar <code>server/templates/plantilla_entradas_donana.ods</code> en LibreOffice Calc; <code>entradasOdsService.ts</code> inyectará las filas en <code>content.xml</code> preservando estilos.</li>
+  <li><strong>Nueva Faena:</strong> Añadir el literal en <code>FaenaType</code> (<code>src/types/marisma.ts</code>), en el selector de <code>EntradaEditorModal.tsx</code> y en el mapeo de celdas de <code>entradasOdsService.ts</code>.</li>
+</ol>
+
+<!-- ========================================== -->
+<!-- CAPÍTULO 10 -->
+<!-- ========================================== -->
+<div class="page-break"></div>
+<h1>10. Seguridad, Hardening Backend, Auditoría OWASP y Comandos</h1>
+
+<h2>10.1. Medidas de Hardening y Auditoría OWASP Top 10 Superada</h2>
+<ul>
+  <li><strong>CSP y Cabeceras HTTP:</strong> En producción, <code>X-Frame-Options: SAMEORIGIN</code> y <code>Content-Security-Policy</code> estricta (<code>frame-ancestors 'self'</code>, <code>frame-src 'self' blob: data:</code>, <code>connect-src 'self' blob: data: https://*.r2.cloudflarestorage.com</code>). En desarrollo, soporte loopback (<code>localhost:*</code> / <code>127.0.0.1:*</code>) y omisión de <code>X-Frame-Options</code> para Vite (3000) ↔ Express (3001).</li>
+  <li><strong>CORS Estricto:</strong> En API, restringido a orígenes locales y dominios Vercel del proyecto (<code>gestion-marisma*.vercel.app</code>, <code>ayuntamiento-hinojos*.vercel.app</code>). En el bucket R2 <code>marismadocuments</code>, orígenes exactos sin barra final con métodos <code>GET</code>, <code>PUT</code>, <code>HEAD</code> y exposición de <code>ETag</code>.</li>
+  <li><strong>Control de Accesos y Contraseñas:</strong> Contraseñas de mínimo <strong>12 caracteres</strong>, rate limiter de login, verificación estricta de token en recarga, invariante de <strong>mínimo 1 administrador activo</strong> (bloqueo en UI y API), y endpoints SMTP protegidos con <code>requireAdmin</code>.</li>
+  <li><strong>Integridad y Sanitización:</strong> Validación de números mágicos (PDF, PNG, JPEG, ZIP) y sanitización por regex del parámetro <code>campana</code>. Auditoría <code>/security-audit</code> clasificada con Riesgo Muy Bajo / Fortificado y <code>0 vulnerabilities</code> en <code>npm audit</code>.</li>
+</ul>
+
+<h2>10.2. Guía de Comandos Oficiales (Windows / PowerShell)</h2>
+<pre><code># 1. Arrancar el Servidor Backend (Express + Supabase + R2 en puerto 3001)
 cmd.exe /c "npm run server"
 
 # 2. Arrancar el Frontend de Desarrollo (Vite en puerto 3000)
@@ -842,16 +841,37 @@ cmd.exe /c "npm run dev"
 # 3. Comprobación de Tipos e Integridad de TypeScript
 cmd.exe /c "npm run lint"
 
-# 4. Compilación Completa de Producción (Cliente + Servidor Serverless)
+# 4. Compilación Completa de Producción (Cliente + Servidor Serverless api/index.js)
 cmd.exe /c "npm run build"
 
 # 5. Compilación de los Manuales Oficiales a PDF
 cmd.exe /c "npm run docs:pdf"</code></pre>
 
-<h1>10. Subsistema de Copias de Seguridad (.ZIP)</h1>
+<!-- ========================================== -->
+<!-- CAPÍTULO 11 -->
+<!-- ========================================== -->
+<div class="page-break"></div>
+<h1>11. Copias de Seguridad (.ZIP hasta 250 MB) y Registro de Auditoría</h1>
+
+<h2>11.1. Subsistema de Copias de Seguridad (<code>BackupView.tsx</code>)</h2>
 <p>
-  En la pestaña <strong>Copia de Seguridad</strong> de Ajustes, el botón <em>"Descargar Copia de Seguridad Completa (.ZIP)"</em> genera en 1 clic un respaldo atómico de toda la base de datos, documentos adjuntos de Supabase Storage y manifiesto institucional con hash de integridad, permitiendo su restauración segura con copia de emergencia previa.
+  En <code>/ajustes/copias</code>, genera y restaura copias completas <code>.ZIP</code> (volcado JSON + manifiesto + todos los archivos físicos de Cloudflare R2) y <code>.JSON</code> de hasta <strong>250 MB</strong> mediante volcado en lotes y streams vía Cloudflare R2 sin riesgo de timeout en Vercel. Muestra estadísticas en vivo de Supabase y R2 y crea una copia de emergencia previa antes de cualquier restauración.
 </p>
+
+<div class="screenshot-card">
+  <img src="screenshots/10_ajustes_backup.png" alt="Copias de Seguridad ZIP y R2" />
+  <div class="screenshot-caption"><strong>Figura 11.1:</strong> Panel de Copias de Seguridad conectado en tiempo real a Supabase PostgreSQL y Cloudflare R2 (<code>marismadocuments</code>).</div>
+</div>
+
+<h2>11.2. Registro de Auditoría en Lenguaje Natural (<code>AuditLogsView.tsx</code>)</h2>
+<p>
+  En <code>/ajustes/auditoria</code> (solo <code>ADMINISTRADOR</code>), traduce los registros técnicos de <code>audit_logs</code> a etiquetas comprensibles en español (<em>Permiso de Entrada</em>, <em>Cambio Propietario</em>, <em>Edición Movimiento</em>, <em>Copia de Seguridad</em>) sin mostrar IDs internos ni JSON crudos. Paginado a <strong>10 eventos/pág</strong>, con filtros por categoría y exportación oficial a PDF generada en segundo plano.
+</p>
+
+<div class="screenshot-card">
+  <img src="screenshots/09_ajustes_auditoria.png" alt="Registro de Auditoría" />
+  <div class="screenshot-caption"><strong>Figura 11.2:</strong> Visor de Auditoría en lenguaje natural con filtros por categoría, tarjetas expandibles e informe oficial en PDF.</div>
+</div>
 
 </body>
 </html>

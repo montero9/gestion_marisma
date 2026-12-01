@@ -4,6 +4,7 @@ import { apiClient } from '../services/apiClient';
 import { ApiService } from '../services/apiService';
 import { dialogService } from '../services/dialogService';
 import { formatDateDDMMYYYY, formatDateDDMMYY } from '../utils/dateUtils';
+import { acquireBodyScrollLock } from '../utils/scrollLock';
 import { DocumentViewerModal, DocumentToView } from './DocumentViewerModal';
 import {
   CAPAS_PELAJES,
@@ -69,11 +70,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
 }) => {
   useEffect(() => {
     if (!isOpen) return;
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = originalOverflow;
-    };
+    return acquireBodyScrollLock();
   }, [isOpen]);
 
   const isEditing = !!initialAnimal;

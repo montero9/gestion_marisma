@@ -126,36 +126,63 @@ async function run() {
       activo: true,
       campanaActiva: '2025-2026'
     };
-    const token = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6InVzZXItMSIsInVzZXJuYW1lIjoiYW50b25pbyIsInJvbCI6IkFETUlOSVNUUkFET1IiLCJpYXQiOjE3OTUwMjY5NDEsImV4cCI6MTc5NTYzMTc0MX0.twFQkC-hRWKSo66Zw1ah_XD-0LB9LH5ahEUS9oKaDa0';
+    const token = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6InVzZXItMSIsInVzZXJuYW1lIjoiYW50b25pbyIsInJvbCI6IkFETUlOSVNUUkFET1IiLCJpYXQiOjE3OTYwNjg5NjUsImV4cCI6MTc5NjY3Mzc2NX0.noHxN32jEM-Kdo6wFVswdDvU_XwLT9Czr5gCdRZ0suY';
 
-    async function navigateTo(tab: string, settingsSec: string = 'ESTADISTICAS') {
+    async function navigateToPath(routePath: string) {
       await pageClient.send('Runtime.evaluate', {
         expression: `
           localStorage.setItem('marisma_auth_token', '${token}');
           localStorage.setItem('marisma_hinojos_current_user_v1', JSON.stringify(${JSON.stringify(adminUser)}));
-          localStorage.setItem('marisma_active_tab', '${tab}');
-          localStorage.setItem('marisma_settings_section', '${settingsSec}');
-          window.location.href = 'http://127.0.0.1:3000';
+          window.location.href = 'http://127.0.0.1:3000${routePath}';
         `
       });
       await sleep(2500);
     }
 
-    // Navegar primero a la aplicación para tener el origen http://127.0.0.1:3000 establecido
-    console.log('Navegando a http://127.0.0.1:3000...');
+    // 0. LOGIN MODAL (sin sesión)
+    console.log('0. Capturando Login Modal...');
     await pageClient.send('Page.navigate', { url: 'http://127.0.0.1:3000' });
-    await sleep(3000);
+    await sleep(2000);
+    await pageClient.send('Runtime.evaluate', {
+      expression: `
+        localStorage.removeItem('marisma_auth_token');
+        localStorage.removeItem('marisma_hinojos_current_user_v1');
+        window.location.href = 'http://127.0.0.1:3000';
+      `
+    });
+    await sleep(2000);
+    await pageClient.send('Runtime.evaluate', {
+      expression: `
+        const loginBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent && b.textContent.includes('Iniciar Sesión'));
+        if (loginBtn) loginBtn.click();
+      `
+    });
+    await sleep(1500);
+    const loginShot = await pageClient.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(screenshotsDir, '01_login_modal.png'), Buffer.from(loginShot.result.data, 'base64'));
 
-    // 1. CENSO EQUINO (con nueva cabecera con pestaña Entradas)
+    // 1. CENSO EQUINO (con nueva cabecera y rutas limpias)
     console.log('1. Capturando Censo Equino actualizado...');
-    await navigateTo('EQUINO');
+    await navigateToPath('/equinos');
     const equinoShot = await pageClient.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(screenshotsDir, '02_censo_equino.png'), Buffer.from(equinoShot.result.data, 'base64'));
 
+    // 1b. PROPIETARIOS / GANADEROS (nueva tabla oscura)
+    console.log('1b. Capturando Censo de Propietarios...');
+    await navigateToPath('/ganaderos');
+    const ownersShot = await pageClient.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(screenshotsDir, '04_propietarios_ganaderos.png'), Buffer.from(ownersShot.result.data, 'base64'));
+
+    // 1c. HISTÓRICO (cabecera unificada y Exportar ODS)
+    console.log('1c. Capturando Histórico de Movimientos...');
+    await navigateToPath('/historico');
+    const historicoShot = await pageClient.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(screenshotsDir, '05_historico_movimientos.png'), Buffer.from(historicoShot.result.data, 'base64'));
+
     // 2. MÓDULO ENTRADAS (Listado de remesas)
     console.log('2. Capturando Módulo Oficial de Entradas a la Marisma...');
-    await navigateTo('ENTRADAS');
-    await sleep(2000);
+    await navigateToPath('/entradas');
+    await sleep(1000);
     const entradasShot = await pageClient.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(screenshotsDir, '17_entradas_view.png'), Buffer.from(entradasShot.result.data, 'base64'));
 
@@ -173,11 +200,11 @@ async function run() {
 
     // 4. MODAL CONSULTA DE ACCESOS POR GANADERO
     console.log('4. Capturando Consulta de Accesos por Ganadero...');
-    await navigateTo('ENTRADAS');
-    await sleep(2000);
+    await navigateToPath('/entradas');
+    await sleep(1500);
     await pageClient.send('Runtime.evaluate', {
       expression: `
-        const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Consultar por Ganadero'));
+        const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent && b.textContent.includes('Consultar por Ganadero'));
         if (btn) btn.click();
       `
     });
@@ -185,25 +212,30 @@ async function run() {
     const consultaPersonaShot = await pageClient.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(screenshotsDir, '19_consulta_persona_entradas.png'), Buffer.from(consultaPersonaShot.result.data, 'base64'));
 
-    // Cerrar modal de consulta
-    await pageClient.send('Runtime.evaluate', {
-      expression: `
-        const closeBtn = document.querySelector('button[title="Cerrar"]') || Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Cerrar') || b.textContent.includes('✕'));
-        if (closeBtn) closeBtn.click();
-      `
-    });
-    await sleep(1000);
-
     // 5. AJUSTES - CONFIGURACIÓN SMTP
     console.log('5. Capturando Configuración SMTP en Ajustes...');
-    await navigateTo('AJUSTES', 'SMTP');
-    await sleep(2000);
+    await navigateToPath('/ajustes/smtp');
+    await sleep(1500);
     const smtpShot = await pageClient.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(screenshotsDir, '20_ajustes_smtp.png'), Buffer.from(smtpShot.result.data, 'base64'));
 
-    // 6. FICHA DETALLE ANIMAL (con fecha de subida de documentos)
-    console.log('6. Capturando Ficha Detalle Animal con fechas de documentos...');
-    await navigateTo('EQUINO');
+    // 5b. AJUSTES - COPIA DE SEGURIDAD (.ZIP / R2)
+    console.log('5b. Capturando Copia de Seguridad en Ajustes...');
+    await navigateToPath('/ajustes/copias');
+    await sleep(1500);
+    const backupShot = await pageClient.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(screenshotsDir, '10_ajustes_backup.png'), Buffer.from(backupShot.result.data, 'base64'));
+
+    // 5c. AJUSTES - REGISTRO DE AUDITORÍA
+    console.log('5c. Capturando Registro de Auditoría en Ajustes...');
+    await navigateToPath('/ajustes/auditoria');
+    await sleep(1500);
+    const auditShot = await pageClient.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(screenshotsDir, '09_ajustes_auditoria.png'), Buffer.from(auditShot.result.data, 'base64'));
+
+    // 6. FICHA DETALLE ANIMAL (con fecha de subida de documentos y 5ª pestaña Entradas/Salidas)
+    console.log('6. Capturando Ficha Detalle Animal...');
+    await navigateToPath('/equinos');
     await sleep(1500);
     await pageClient.send('Runtime.evaluate', {
       expression: `
