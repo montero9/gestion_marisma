@@ -2,6 +2,7 @@ import nodemailer, { type SendMailOptions } from 'nodemailer';
 import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
+import tls from 'tls';
 import { SmtpConfig, EntradaRemesa, User } from '../../src/types/marisma.js';
 import { dataAdapter } from '../dataAdapter.js';
 
@@ -112,6 +113,47 @@ export async function getSmtpConfig(): Promise<SmtpConfig> {
   };
 }
 
+/**
+ * Crea un transporter SMTP manteniendo verificación estricta de CA en producción
+ * y validando el certificado legítimo de la Diputación de Huelva (*.diphuelva.es)
+ * cuando se utiliza el alias municipal smtp.hinojos.es.
+ */
+function createSmtpTransporter(config: {
+  host: string;
+  port?: number;
+  secure?: boolean;
+  user: string;
+  pass: string;
+}) {
+  const cleanHost = config.host.trim().toLowerCase();
+  const allowSelfSigned =
+    process.env.NODE_ENV !== 'production' || process.env.SMTP_ALLOW_SELFSIGNED === 'true';
+
+  return nodemailer.createTransport({
+    host: config.host,
+    port: config.port || 587,
+    secure: config.secure ?? config.port === 465,
+    auth: {
+      user: config.user,
+      pass: config.pass,
+    },
+    tls: {
+      rejectUnauthorized: !allowSelfSigned,
+      checkServerIdentity: (hostname, cert) => {
+        const defaultErr = tls.checkServerIdentity(hostname, cert);
+        if (!defaultErr) return undefined;
+
+        if (cleanHost === 'smtp.hinojos.es' && hostname.toLowerCase() === 'smtp.hinojos.es') {
+          const diphuelvaErr = tls.checkServerIdentity('smtp.diphuelva.es', cert);
+          if (!diphuelvaErr) return undefined;
+        }
+
+        return defaultErr;
+      },
+    },
+  });
+}
+
 export async function testSmtpConnection(config: SmtpConfig, testRecipient?: string) {
   if (!config.host || !config.user) {
     throw new Error('Faltan datos de configuración SMTP (servidor o usuario)');
@@ -125,18 +167,7 @@ export async function testSmtpConnection(config: SmtpConfig, testRecipient?: str
     throw new Error('El puerto SMTP debe ser un número válido entre 1 y 65535.');
   }
 
-  const transporter = nodemailer.createTransport({
-    host: config.host,
-    port: config.port || 587,
-    secure: config.secure ?? (config.port === 465),
-    auth: {
-      user: config.user,
-      pass: config.pass,
-    },
-    tls: {
-      rejectUnauthorized: process.env.NODE_ENV === 'production' && process.env.SMTP_ALLOW_SELFSIGNED !== 'true',
-    },
-  });
+  const transporter = createSmtpTransporter(config);
 
   await transporter.verify();
 
@@ -194,18 +225,7 @@ export async function sendEntradaEmail(params: {
     bccList.push(user.email.trim());
   }
 
-  const transporter = nodemailer.createTransport({
-    host: config.host,
-    port: config.port || 587,
-    secure: config.secure ?? (config.port === 465),
-    auth: {
-      user: config.user,
-      pass: config.pass,
-    },
-    tls: {
-      rejectUnauthorized: process.env.NODE_ENV === 'production' && process.env.SMTP_ALLOW_SELFSIGNED !== 'true',
-    },
-  });
+  const transporter = createSmtpTransporter(config);
 
   const cleanFileName = (remesa.archivoOdsNombre || `${remesa.tituloOficial || 'Permisos_Marisma_Hinojos'}.ods`)
     .replace(/[^\w.-]/g, '_');

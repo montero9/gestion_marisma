@@ -56247,9 +56247,9 @@ var init_resolveCustomEndpointsConfig = __esm({
   "node_modules/@smithy/core/dist-es/submodules/config/config-resolver/endpointsConfig/resolveCustomEndpointsConfig.js"() {
     init_client2();
     resolveCustomEndpointsConfig = (input) => {
-      const { tls: tls3, endpoint, urlParser, useDualstackEndpoint } = input;
+      const { tls: tls4, endpoint, urlParser, useDualstackEndpoint } = input;
       return Object.assign(input, {
-        tls: tls3 ?? true,
+        tls: tls4 ?? true,
         endpoint: normalizeProvider(typeof endpoint === "string" ? urlParser(endpoint) : endpoint),
         isCustomEndpoint: true,
         useDualstackEndpoint: normalizeProvider(useDualstackEndpoint ?? false)
@@ -56263,7 +56263,7 @@ var getEndpointFromRegion;
 var init_getEndpointFromRegion = __esm({
   "node_modules/@smithy/core/dist-es/submodules/config/config-resolver/endpointsConfig/utils/getEndpointFromRegion.js"() {
     getEndpointFromRegion = async (input) => {
-      const { tls: tls3 = true } = input;
+      const { tls: tls4 = true } = input;
       const region = await input.region();
       const dnsHostRegex = new RegExp(/^([a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9-]{0,61}[a-zA-Z0-9])$/);
       if (!dnsHostRegex.test(region)) {
@@ -56275,7 +56275,7 @@ var init_getEndpointFromRegion = __esm({
       if (!hostname) {
         throw new Error("Cannot resolve hostname from client config");
       }
-      return input.urlParser(`${tls3 ? "https:" : "http:"}//${hostname}`);
+      return input.urlParser(`${tls4 ? "https:" : "http:"}//${hostname}`);
     };
   }
 });
@@ -56288,9 +56288,9 @@ var init_resolveEndpointsConfig = __esm({
     init_getEndpointFromRegion();
     resolveEndpointsConfig = (input) => {
       const useDualstackEndpoint = normalizeProvider(input.useDualstackEndpoint ?? false);
-      const { endpoint, useFipsEndpoint, urlParser, tls: tls3 } = input;
+      const { endpoint, useFipsEndpoint, urlParser, tls: tls4 } = input;
       return Object.assign(input, {
-        tls: tls3 ?? true,
+        tls: tls4 ?? true,
         endpoint: endpoint ? normalizeProvider(typeof endpoint === "string" ? urlParser(endpoint) : endpoint) : () => getEndpointFromRegion({ ...input, useDualstackEndpoint, useFipsEndpoint }),
         isCustomEndpoint: !!endpoint,
         useDualstackEndpoint
@@ -57074,13 +57074,13 @@ var init_getEndpointPlugin = __esm({
 // node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/resolveEndpointConfig.js
 function bindResolveEndpointConfig(getEndpointFromConfig2) {
   return (input) => {
-    const tls3 = input.tls ?? true;
+    const tls4 = input.tls ?? true;
     const { endpoint, useDualstackEndpoint, useFipsEndpoint } = input;
     const customEndpointProvider = endpoint != null ? async () => toEndpointV1(await normalizeProvider(endpoint)()) : void 0;
     const isCustomEndpoint = !!endpoint;
     const resolvedConfig = Object.assign(input, {
       endpoint: customEndpointProvider,
-      tls: tls3,
+      tls: tls4,
       isCustomEndpoint,
       useDualstackEndpoint: normalizeProvider(useDualstackEndpoint ?? false),
       useFipsEndpoint: normalizeProvider(useFipsEndpoint ?? false),
@@ -105618,6 +105618,7 @@ var nodemailer_default = nodemailer;
 import crypto9 from "crypto";
 import path6 from "path";
 import fs7 from "fs";
+import tls3 from "tls";
 
 // server/dataAdapter.ts
 import fs6 from "node:fs";
@@ -115179,6 +115180,31 @@ async function getSmtpConfig() {
     bcc
   };
 }
+function createSmtpTransporter(config) {
+  const cleanHost = config.host.trim().toLowerCase();
+  const allowSelfSigned = process.env.NODE_ENV !== "production" || process.env.SMTP_ALLOW_SELFSIGNED === "true";
+  return nodemailer_default.createTransport({
+    host: config.host,
+    port: config.port || 587,
+    secure: config.secure ?? config.port === 465,
+    auth: {
+      user: config.user,
+      pass: config.pass
+    },
+    tls: {
+      rejectUnauthorized: !allowSelfSigned,
+      checkServerIdentity: (hostname, cert) => {
+        const defaultErr = tls3.checkServerIdentity(hostname, cert);
+        if (!defaultErr) return void 0;
+        if (cleanHost === "smtp.hinojos.es" && hostname.toLowerCase() === "smtp.hinojos.es") {
+          const diphuelvaErr = tls3.checkServerIdentity("smtp.diphuelva.es", cert);
+          if (!diphuelvaErr) return void 0;
+        }
+        return defaultErr;
+      }
+    }
+  });
+}
 async function testSmtpConnection(config, testRecipient) {
   if (!config.host || !config.user) {
     throw new Error("Faltan datos de configuraci\xF3n SMTP (servidor o usuario)");
@@ -115189,18 +115215,7 @@ async function testSmtpConnection(config, testRecipient) {
   if (config.port && (config.port < 1 || config.port > 65535)) {
     throw new Error("El puerto SMTP debe ser un n\xFAmero v\xE1lido entre 1 y 65535.");
   }
-  const transporter = nodemailer_default.createTransport({
-    host: config.host,
-    port: config.port || 587,
-    secure: config.secure ?? config.port === 465,
-    auth: {
-      user: config.user,
-      pass: config.pass
-    },
-    tls: {
-      rejectUnauthorized: process.env.NODE_ENV === "production" && process.env.SMTP_ALLOW_SELFSIGNED !== "true"
-    }
-  });
+  const transporter = createSmtpTransporter(config);
   await transporter.verify();
   if (testRecipient && testRecipient.trim()) {
     await transporter.sendMail({
@@ -115236,18 +115251,7 @@ async function sendEntradaEmail(params) {
   if (user.email && user.email.includes("@") && !bccList.includes(user.email.trim())) {
     bccList.push(user.email.trim());
   }
-  const transporter = nodemailer_default.createTransport({
-    host: config.host,
-    port: config.port || 587,
-    secure: config.secure ?? config.port === 465,
-    auth: {
-      user: config.user,
-      pass: config.pass
-    },
-    tls: {
-      rejectUnauthorized: process.env.NODE_ENV === "production" && process.env.SMTP_ALLOW_SELFSIGNED !== "true"
-    }
-  });
+  const transporter = createSmtpTransporter(config);
   const cleanFileName = (remesa.archivoOdsNombre || `${remesa.tituloOficial || "Permisos_Marisma_Hinojos"}.ods`).replace(/[^\w.-]/g, "_");
   const year2 = remesa.fechas && remesa.fechas.length > 0 && remesa.fechas[0] ? remesa.fechas[0].split("-")[0] : (/* @__PURE__ */ new Date()).getFullYear().toString();
   let diasFormateados = (remesa.diasTexto || remesa.tituloOficial || "").trim();
