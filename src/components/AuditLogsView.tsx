@@ -226,11 +226,13 @@ export const AuditLogsView: React.FC = () => {
   }, [logs, filterCategory, searchTerm]);
 
   // Paginación
+  const [showAll, setShowAll] = useState<boolean>(false);
   const totalPages = Math.ceil(filteredLogs.length / ITEMS_PER_PAGE) || 1;
   const currentLogs = useMemo(() => {
+    if (showAll) return filteredLogs;
     const start = (currentPage - 1) * ITEMS_PER_PAGE;
     return filteredLogs.slice(start, start + ITEMS_PER_PAGE);
-  }, [filteredLogs, currentPage]);
+  }, [filteredLogs, currentPage, showAll]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -671,32 +673,55 @@ export const AuditLogsView: React.FC = () => {
         {!isLoading && filteredLogs.length > ITEMS_PER_PAGE && (
           <div className="px-4 py-3 bg-gray-50 border-t border-gray-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
             <span className="text-gray-500 font-medium">
-              Mostrando <span className="font-bold text-gray-800">{(currentPage - 1) * ITEMS_PER_PAGE + 1}</span> a{' '}
-              <span className="font-bold text-gray-800">{Math.min(currentPage * ITEMS_PER_PAGE, filteredLogs.length)}</span> de{' '}
-              <span className="font-bold text-gray-800">{filteredLogs.length}</span> eventos
+              {showAll ? (
+                <>
+                  Mostrando todos los <span className="font-bold text-gray-800">{filteredLogs.length}</span> eventos
+                </>
+              ) : (
+                <>
+                  Mostrando <span className="font-bold text-gray-800">{(currentPage - 1) * ITEMS_PER_PAGE + 1}</span> a{' '}
+                  <span className="font-bold text-gray-800">{Math.min(currentPage * ITEMS_PER_PAGE, filteredLogs.length)}</span> de{' '}
+                  <span className="font-bold text-gray-800">{filteredLogs.length}</span> eventos
+                </>
+              )}
             </span>
 
             <div className="flex items-center gap-1.5">
+              {!showAll && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    disabled={currentPage === 1}
+                    className="px-3 py-1.5 border border-gray-300 rounded-lg text-xs font-bold text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <span>Anterior</span>
+                  </button>
+                  <span className="px-2 font-semibold text-gray-600">
+                    Página {currentPage} de {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    disabled={currentPage === totalPages}
+                    className="px-3 py-1.5 border border-gray-300 rounded-lg text-xs font-bold text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Siguiente</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
               <button
                 type="button"
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={currentPage === 1}
-                className="px-3 py-1.5 border border-gray-300 rounded-lg text-xs font-bold text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1 cursor-pointer"
+                onClick={() => setShowAll((prev) => !prev)}
+                className={`px-3 py-1.5 border rounded-lg text-xs font-bold transition cursor-pointer ${
+                  showAll
+                    ? 'border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                    : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                }`}
               >
-                <ChevronLeft className="w-3.5 h-3.5" />
-                <span>Anterior</span>
-              </button>
-              <span className="px-2 font-semibold text-gray-600">
-                Página {currentPage} de {totalPages}
-              </span>
-              <button
-                type="button"
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                disabled={currentPage === totalPages}
-                className="px-3 py-1.5 border border-gray-300 rounded-lg text-xs font-bold text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1 cursor-pointer"
-              >
-                <span>Siguiente</span>
-                <ChevronRight className="w-3.5 h-3.5" />
+                {showAll ? 'Paginar' : 'Ver todos'}
               </button>
             </div>
           </div>

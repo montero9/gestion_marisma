@@ -456,6 +456,13 @@ export const CampaignMigrationWizard: React.FC<CampaignMigrationWizardProps> = (
       setErrorMessage('Debe seleccionar al menos un ganadero para la nueva campaña.');
       return;
     }
+    const ownersWithoutAsoc = selectedOwnersList.filter((o) => !o.asociacion || !o.asociacion.trim());
+    if (ownersWithoutAsoc.length > 0) {
+      setErrorMessage(
+        `Hay ${ownersWithoutAsoc.length} ganadero(s) seleccionado(s) sin asociación asignada (${ownersWithoutAsoc.map((o) => o.nombreCompleto).slice(0, 3).join(', ')}${ownersWithoutAsoc.length > 3 ? '...' : ''}). Debe asignarles una asociación para continuar.`
+      );
+      return;
+    }
     setCurrentStep(2);
   };
 
@@ -788,9 +795,13 @@ export const CampaignMigrationWizard: React.FC<CampaignMigrationWizardProps> = (
                               value={state.asociacion}
                               onChange={(e) => handleOwnerAsocChange(ow.id, e.target.value)}
                               disabled={!state.selected}
-                              className="w-full text-xs px-2.5 py-1.5 border border-gray-300 rounded-lg bg-white font-medium focus:ring-2 focus:ring-emerald-500 disabled:bg-gray-100 disabled:text-gray-400"
+                              className={`w-full text-xs px-2.5 py-1.5 border rounded-lg font-medium focus:ring-2 focus:ring-emerald-500 disabled:bg-gray-100 disabled:text-gray-400 ${
+                                state.selected && !state.asociacion.trim()
+                                  ? 'border-red-400 bg-red-50/40 text-red-700'
+                                  : 'border-gray-300 bg-white'
+                              }`}
                             >
-                              <option value="">-- Sin Asociación / Particular --</option>
+                              <option value="" disabled>-- Selecciona una asociación (obligatorio) --</option>
                               {associations.map((a) => (
                                 <option key={a.id} value={a.nombre}>
                                   {a.nombre}

@@ -600,6 +600,7 @@
 
 <ul>
   <li><strong>Visor de Documentos en Pantalla Completa:</strong> Al pulsar sobre cualquier documento adjunto, se abre un visor interactivo con botones de <strong>Zoom (+ / -)</strong>, <strong>Rotar 90°</strong>, <strong>Imprimir</strong> y <strong>Descargar</strong>, sin obligarte a llenar tu ordenador de archivos descargados.</li>
+  <li><strong>Apartado «PERMISOS DE ENTRADA A LA MARISMA (N)»:</strong> En la ficha de detalle del animal verás todas las entradas en las que ha participado con fechas en formato <code>DD/MM/AAAA</code>, acceso directo a la guía sanitaria en el visor y enlace a la solicitud correspondiente.</li>
   <li><strong>Fechas de Subida:</strong> Cada documento muestra claramente su fecha de registro (ej. <code>📅 29/11/2026</code>).</li>
   <li><strong>Candado en Guías de Entradas:</strong> Las guías sanitarias que proceden de un permiso de entrada están protegidas con un <strong>icono de candado</strong> y no pueden borrarse por accidente desde la ficha del animal; si necesitas cambiarlas, hazlo desde la remesa en <em>Entradas</em>.</li>
   <li><strong>5ª Pestaña «Entradas/Salidas» (Edición):</strong> En la ventana de edición del animal dispones de una quinta pestaña para consultar su historial de movimientos e incluso corregir o deshacer <em>el último movimiento registrado</em> si hubo un error.</li>
@@ -613,7 +614,7 @@
 <h1>7. Histórico y Trazabilidad de Movimientos (Exportación ODS)</h1>
 
 <p>
-  En la pestaña <strong>📜 HISTÓRICO</strong> (<code>/historico</code>) dispones de una barra superior unificada con acceso a <strong>Expediente por Animal</strong> (6 registros/pág) y <strong>Libro Cronológico de Movimientos</strong> (10 registros/pág), buscador contextual, botón <strong>«+ REGISTRAR MOVIMIENTO»</strong> y el botón oficial <strong>«Exportar ODS»</strong> junto al selector de Campaña:
+  En la pestaña <strong>📜 HISTÓRICO</strong> (<code>/historico</code>) dispones de una barra superior unificada con acceso a <strong>Expediente por Animal</strong> (paginado a <strong>5 registros/pág</strong>) y <strong>Libro Cronológico de Movimientos</strong> (paginado a <strong>7 registros/pág</strong>), buscador contextual, botón <strong>«+ REGISTRAR MOVIMIENTO»</strong> y el botón oficial <strong>«Exportar ODS»</strong> junto al selector de Campaña:
 </p>
 
 <div class="screenshot-card">
@@ -645,7 +646,7 @@
   <div class="screenshot-caption"><strong>Figura 9.1:</strong> Censo de Propietarios con tabla ordenada, cabecera oscura institucional y fila desplegable con datos de contacto y animales asignados.</div>
 </div>
 <p>
-  El directorio de ganaderos presenta una tabla limpia y ordenable por Nombre, Asociación o Ganado asignado. Pulsa en cualquier fila para desplegar los datos de contacto (DNI, REGA, teléfono, email) y ver en cuadrícula todos sus animales. Al editar un NIF/CIF, si falta la letra o es errónea, pulsa <strong>«Asignar letra oficial correcta: [X]»</strong>.
+  El directorio de ganaderos presenta una tabla limpia (paginada a <strong>8 propietarios por página</strong>) y ordenable por Nombre, Asociación o Ganado asignado. Pulsa en cualquier fila para desplegar los datos de contacto (DNI, REGA, teléfono, email) y ver en cuadrícula todos sus animales. Al editar un NIF/CIF, si falta la letra o es errónea, pulsa <strong>«Asignar letra oficial correcta: [X]»</strong>.
 </p>
 
 <!-- ========================================== -->
@@ -665,41 +666,46 @@
 
 <h2>11.1. Faenas Ganaderas y Días Oficiales de Acceso</h2>
 <ul>
-  <li><strong>Faenas Autorizadas:</strong> <strong>SOLTAR</strong> (entrada de ganado, requiere Guía Sanitaria), <strong>RECOGER</strong> (retirada de ganado) y <strong>REPASAR</strong> (revisión en campo).</li>
-  <li><strong>Días Oficiales y Cupo:</strong> Turnos de <em>Miércoles/Jueves</em>, <em>Sábado/Domingo</em> o extraordinarios, con límite de <strong>7 personas</strong> por remesa.</li>
+  <li><strong>Faenas Autorizadas:</strong> <strong>REPASAR</strong> (revisión en campo), <strong>SOLTAR</strong> (entrada de ganado, requiere Guía Sanitaria), <strong>RECOGER</strong> (retirada de ganado), <strong>SANEAMIENTO</strong> u otra faena.</li>
+  <li><strong>Días Oficiales y Cupo:</strong> Turnos de <em>Miércoles/Jueves</em>, <em>Sábado/Domingo</em> o <em>Día Extraordinario</em>, con límite de <strong>7 personas</strong> por día.</li>
 </ul>
 
-<h2>11.2. Cómo Tramitar una Nueva Solicitud (+ Nueva Solicitud)</h2>
-<p>Pulsa el botón verde <strong>«+ Nueva Solicitud»</strong>:</p>
+<h2>11.2. Asistente Guiado en 4 Pasos (+ Nueva Solicitud)</h2>
+<p>Al pulsar el botón verde <strong>«+ Nueva Solicitud»</strong> se abre el asistente paso a paso (en solicitudes nuevas empieza siempre en el <strong>Paso 1</strong> para no olvidar ninguna jornada; al editar una existente abre en el <strong>Paso 2</strong>):</p>
 
 <div class="screenshot-card">
-  <img src="screenshots/18_editor_entrada.png" alt="Formulario de Solicitud de Entrada" />
-  <div class="screenshot-caption"><strong>Figura 11.2:</strong> Formulario de solicitud de entrada con selector de días, autocompletado, multiselección continua y subida de guías sanitarias.</div>
+  <img src="screenshots/18_editor_entrada.png" alt="Asistente Guiado de Solicitud de Entrada" />
+  <div class="screenshot-caption"><strong>Figura 11.2:</strong> Asistente guiado en 4 pasos (1. Días de Entrada → 2. Titular y Vehículo → 3. Acompañantes → 4. Ganado y Guías).</div>
 </div>
 
 <div class="step-box">
   <div class="step-num">1</div>
   <div class="step-content">
-    <strong>Elige Turno y Titular Obligatorio:</strong> Selecciona las fechas e introduce al menos un titular autorizado (el sistema bloquea guardar o enviar sin titular). Escribe su nombre para autocompletar DNI y teléfono.
+    <strong>Paso 1 · Días de Entrada:</strong> Elige de forma visual entre <strong>3 tarjetas grandes</strong> (<em>Miércoles y Jueves</em>, <em>Sábado y Domingo</em> o <em>Día Extraordinario</em> con calendario integrado) y revisa o ajusta el título oficial para Doñana.
   </div>
 </div>
 <div class="step-box">
   <div class="step-num">2</div>
   <div class="step-content">
-    <strong>Vehículo, Acompañantes y Equinos (Multiselección):</strong> Indica matrícula y selecciona de forma continua varios acompañantes o equinos sin que se cierre el desplegable.
+    <strong>Paso 2 · Titular, Vehículo y Faena:</strong> Escribe en el buscador integrado de <em>Titular</em> para autocompletar su nombre y teléfono desde el censo (o introdúcelo manualmente), indica la matrícula (ej. <code>1633HRP</code>) y selecciona obligatoriamente el <strong>Tipo de Faena</strong> (con <em>Repasar</em> como primera opción; ninguna viene marcada por defecto).
   </div>
 </div>
 <div class="step-box">
   <div class="step-num">3</div>
   <div class="step-content">
-    <strong>Guía Sanitaria en PDF (Visor, Reemplazo y Limpieza):</strong> Adjunta la guía en PDF. Podrás verla al instante con el icono del ojo (👁️) en el visor de pantalla completa, sustituirla en 1 clic con el botón de reemplazo o, si pulsas <em>«Quitar equino»</em>, se borrará automáticamente de la nube.
+    <strong>Paso 3 · Acompañantes y Control de Cupo:</strong> Comprueba la barra de progreso (<code>X / 7 personas ocupadas</code>) y usa el buscador rápido con el botón <strong>+ Añadir</strong> para sumar socios del censo o acompañantes manuales (puedes editar su teléfono directamente en la lista).
   </div>
 </div>
 <div class="step-box">
   <div class="step-num">4</div>
   <div class="step-content">
-    <strong>Envío Seguro a Doñana (Cuenta atrás de 10s):</strong> Al pulsar <strong>«Enviar por Correo a Doñana»</strong>, aparecerá una ventana de envío protegido con cuenta atrás (~10 segundos) para evitar cierres accidentales. El sistema adjuntará automáticamente el parte <code>.ODS</code> y todas las guías sanitarias PDF de los animales incluidos, mostrando los destinatarios confirmados al finalizar.
+    <strong>Paso 4 · Ganado Sugerido y Guías Sanitarias (PDF):</strong> Si la faena es <em>Soltar</em> o <em>Recoger</em>, verás automáticamente una lista de verificación (<em>checklist</em>) con los equinos del titular para marcarlos en 1 clic, subir su Guía Sanitaria PDF, verla en pantalla con el icono del ojo (👁️) o sustituirla. Si necesitas añadir animales de otro titular o no censados, despliega el buscador global o el alta manual; también puedes pulsar <strong>+ Añadir otro vehículo</strong> para incluir más titulares en el mismo día.
   </div>
+</div>
+
+<div class="tip-box">
+  <div class="tip-title">✉️ Envío Seguro a Doñana (Cuenta atrás de 10s)</div>
+  Al pulsar <strong>«Enviar por Correo a Doñana»</strong>, aparecerá una ventana protegida con cuenta atrás (~10 segundos) para evitar cierres accidentales. El sistema adjuntará automáticamente el parte <code>.ODS</code> y todas las guías sanitarias PDF de los animales incluidos, mostrando los destinatarios confirmados al finalizar.
 </div>
 
 <h2>11.3. Distintivo Oficial de Remesa Enviada</h2>

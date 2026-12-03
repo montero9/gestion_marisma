@@ -385,8 +385,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   // Association Breakdown: Equinos, Bovinos, Plazas Ocupadas/Libres y Rastras por asociación
   const associationStats = useMemo(() => {
+    const campaignOwners = owners.filter((o) => !o.campana || o.campana === statsCampaign);
     const ownerByName = new Map<string, Owner>();
-    owners.forEach((o) => {
+    campaignOwners.forEach((o) => {
       ownerByName.set(o.nombreCompleto.trim().toLowerCase(), o);
     });
 
@@ -408,7 +409,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
     // Initialize with registered associations
     associations.forEach((asoc) => {
-      const ownersInAsoc = owners.filter(
+      const ownersInAsoc = campaignOwners.filter(
         (o) => o.asociacion && o.asociacion.trim().toLowerCase() === asoc.nombre.trim().toLowerCase()
       ).length;
 
@@ -432,7 +433,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     let sinAsocOcupadas = 0;
     let sinAsocLibres = 0;
     let sinAsocRastras = 0;
-    const sinAsocOwners = owners.filter((o) => !o.asociacion || !o.asociacion.trim()).length;
+    const sinAsocOwners = campaignOwners.filter((o) => !o.asociacion || !o.asociacion.trim()).length;
 
     campaignAnimals.forEach((animal) => {
       const owner = ownerByName.get(animal.propietario.trim().toLowerCase());
@@ -493,7 +494,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       totalRastras: stats.rastrasTotal,
       totalCenso,
     };
-  }, [campaignAnimals, owners, associations, stats.plazasEquinas, stats.plazasBovinas, stats.plazasOcupadas, stats.plazasLibres, stats.rastrasTotal]);
+  }, [campaignAnimals, owners, statsCampaign, associations, stats.plazasEquinas, stats.plazasBovinas, stats.plazasOcupadas, stats.plazasLibres, stats.rastrasTotal]);
 
   // Propietarios disponibles en la campaña seleccionada como origen del traspaso
   const sourceCampaignOwners = useMemo(() => {

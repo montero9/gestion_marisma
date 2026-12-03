@@ -221,7 +221,7 @@ export const Header: React.FC<HeaderProps> = ({
               currentTab === 'PROPIETARIOS' ? 'bg-emerald-800 text-white font-bold' : 'text-emerald-100'
             }`}
           >
-            <span aria-hidden="true">👥 </span>Censo
+            <span aria-hidden="true">👥 </span>Propietarios
           </a>
           <a
             href={TAB_HREFS.HISTORICO}

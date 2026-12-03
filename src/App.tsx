@@ -757,7 +757,7 @@ export default function App() {
         <div className="flex items-center gap-3 bg-emerald-900/80 border border-emerald-700/60 px-5 py-3 rounded-xl shadow-lg backdrop-blur-xs">
           <Loader2 className="w-5 h-5 text-emerald-300 animate-spin flex-shrink-0" />
           <span className="text-sm font-medium text-emerald-100">
-            Conectando con la base de datos municipal SQLite...
+            Conectando con la base de datos municipal...
           </span>
         </div>
       </div>

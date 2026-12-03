@@ -270,6 +270,7 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
   // Paginación (máximo 5 remesas por página)
   const ITEMS_PER_PAGE = 5;
   const [currentPage, setCurrentPage] = useState<number>(1);
+  const [showAll, setShowAll] = useState<boolean>(false);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -284,9 +285,10 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
   }, [currentPage, totalPages]);
 
   const paginatedRemesas = useMemo(() => {
+    if (showAll) return filteredRemesas;
     const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
     return filteredRemesas.slice(startIndex, startIndex + ITEMS_PER_PAGE);
-  }, [filteredRemesas, currentPage]);
+  }, [filteredRemesas, currentPage, showAll]);
 
   return (
     <div className="space-y-6">
@@ -609,22 +611,34 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
       {!isLoading && filteredRemesas.length > ITEMS_PER_PAGE && (
         <div className="bg-white rounded-xl border border-gray-200 px-4 py-3 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-xs">
           <div className="text-xs text-gray-500 font-medium">
-            Mostrando{' '}
-            <span className="font-bold text-gray-800">
-              {(currentPage - 1) * ITEMS_PER_PAGE + 1}
-            </span>{' '}
-            a{' '}
-            <span className="font-bold text-gray-800">
-              {Math.min(currentPage * ITEMS_PER_PAGE, filteredRemesas.length)}
-            </span>{' '}
-            de{' '}
-            <span className="font-bold text-gray-800">
-              {filteredRemesas.length}
-            </span>{' '}
-            solicitudes
+            {showAll ? (
+              <>
+                Mostrando todas las{' '}
+                <span className="font-bold text-gray-800">{filteredRemesas.length}</span>{' '}
+                solicitudes
+              </>
+            ) : (
+              <>
+                Mostrando{' '}
+                <span className="font-bold text-gray-800">
+                  {(currentPage - 1) * ITEMS_PER_PAGE + 1}
+                </span>{' '}
+                a{' '}
+                <span className="font-bold text-gray-800">
+                  {Math.min(currentPage * ITEMS_PER_PAGE, filteredRemesas.length)}
+                </span>{' '}
+                de{' '}
+                <span className="font-bold text-gray-800">
+                  {filteredRemesas.length}
+                </span>{' '}
+                solicitudes
+              </>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5">
+            {!showAll && (
+              <>
             <button
               type="button"
               onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
@@ -679,6 +693,19 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
             >
               <span>Siguiente</span>
               <ChevronRight className="w-4 h-4" />
+            </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowAll((prev) => !prev)}
+              className={`px-3 py-1.5 border rounded-lg text-xs font-bold transition cursor-pointer ${
+                showAll
+                  ? 'border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                  : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+              }`}
+            >
+              {showAll ? 'Paginar' : 'Ver todos'}
             </button>
           </div>
         </div>

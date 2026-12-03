@@ -108,7 +108,7 @@ export const ServerStatusPill: React.FC = () => {
   if (status === 'ONLINE') {
     return (
       <span
-        title="Servidor activo y sincronizado con base de datos SQLite"
+        title="Servidor activo y sincronizado con la base de datos"
         className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-800/80 text-emerald-200 border border-emerald-600/50"
       >
         <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>

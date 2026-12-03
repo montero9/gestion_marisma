@@ -114617,6 +114617,7 @@ var dataAdapter = {
     }));
   },
   async saveAssociation(asoc) {
+    const { data: existingAsoc } = await supabase.from("associations").select("nombre").eq("id", asoc.id).maybeSingle();
     const row = {
       id: asoc.id,
       nombre: asoc.nombre,
@@ -114625,6 +114626,13 @@ var dataAdapter = {
     };
     const { data, error: error3 } = await supabase.from("associations").upsert(row).select().single();
     if (error3) throw error3;
+    const previousNombre = existingAsoc?.nombre;
+    if (previousNombre && previousNombre !== data.nombre) {
+      const { error: cascadeErr } = await supabase.from("owners").update({ asociacion: data.nombre }).eq("asociacion", previousNombre);
+      if (cascadeErr) {
+        console.warn("[saveAssociation] Aviso actualizando propietarios en cascada:", cascadeErr.message);
+      }
+    }
     return {
       id: data.id,
       nombre: data.nombre,

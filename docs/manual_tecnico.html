@@ -567,14 +567,14 @@ GESTION MARISMA 2/
 │   │   ├── BackupView.tsx         # Copias .ZIP (hasta 250 MB vía R2) y estadísticas Supabase/R2
 │   │   ├── DocumentViewerModal.tsx # Visor modal seguro en memoria (Blob) con zoom y rotación
 │   │   ├── EntradaConsultaPersonaModal.tsx # Consulta de accesos por ganadero e impresión limpia
-│   │   ├── EntradaEditorModal.tsx # Formulario de permisos, guías R2 y multiselección
+│   │   ├── EntradaEditorModal.tsx # Asistente guiado en 4 pasos, guías R2 y ganado sugerido
 │   │   ├── EntradasView.tsx       # Listado paginado (5/pág) de remesas de acceso a la marisma
 │   │   ├── EnviandoEmailModal.tsx # Modal unificado de envío SMTP (cuenta atrás 10s y beforeunload)
 │   │   ├── Header.tsx             # Cabecera con enlaces semánticos (&lt;a href&gt;) y corte xl: (1280px)
-│   │   ├── HistoryMovementsView.tsx # Trazabilidad unificada («HISTÓRICO») y Exportar ODS
+│   │   ├── HistoryMovementsView.tsx # Trazabilidad unificada («HISTÓRICO», 5/7 pág) y Exportar ODS
 │   │   ├── LoginModal.tsx         # Acceso con botón «Iniciar Sesión» y ojito Eye/EyeOff
 │   │   ├── MunicipalModal.tsx     # Diálogo institucional unificado (sustituto de alert/confirm)
-│   │   ├── OwnersView.tsx         # Censo de Propietarios en tabla oscura (#111827) y sub-fila
+│   │   ├── OwnersView.tsx         # Censo de Propietarios en tabla oscura (8/pág) y sub-fila
 │   │   ├── SettingsView.tsx       # Panel de administración de 6 subpestañas
 │   │   ├── SmtpConfigView.tsx     # Configuración de salida de correo y prueba de envío
 │   │   └── StallionsView.tsx      # Registro municipal del libro de sementales reproductores
@@ -584,7 +584,8 @@ GESTION MARISMA 2/
 │   │   └── dialogService.ts       # Servicio e interceptor global para MunicipalModal
 │   ├── utils/
 │   │   ├── navigation.ts          # Router limpio SPA sincronizado con History API (pushState/popstate)
-│   │   └── odsCronologicoExport.ts # Exportador ODS en cliente con JSZip para Libro Cronológico
+│   │   ├── odsCronologicoExport.ts # Exportador ODS en cliente con JSZip para Libro Cronológico
+│   │   └── scrollLock.ts          # Bloqueo centralizado de scroll con contador (acquireBodyScrollLock)
 │   ├── types/marisma.ts           # Definición canónica de entidades e interfaces TypeScript
 │   └── App.tsx                    # Orquestador principal de estado, sesión y rutas
 └── scripts/                       # buildPdfs.ts, buildServerless.js, captureScreenshots.ts
@@ -693,13 +694,13 @@ GESTION MARISMA 2/
 
 <div class="screenshot-card">
   <img src="screenshots/12_ficha_detalle_animal.png" alt="Ficha del Animal con Fechas Documentales" />
-  <div class="screenshot-caption"><strong>Figura 5.1:</strong> Ficha técnica oficial mostrando las guías sanitarias con fecha (<code>📅 DD/MM/AAAA</code>), permisos de Doñana vinculados y apertura en el Visor Modal seguro (<code>DocumentViewerModal</code>).</div>
+  <div class="screenshot-caption"><strong>Figura 5.1:</strong> Ficha técnica oficial mostrando las guías sanitarias con fecha (<code>📅 DD/MM/AAAA</code>), el apartado <code>PERMISOS DE ENTRADA A LA MARISMA (N)</code> con enlaces directos y el Visor Modal seguro (<code>DocumentViewerModal</code>).</div>
 </div>
 
 <h2>5.4. Histórico Unificado (<code>HistoryMovementsView.tsx</code>) y Propietarios (<code>OwnersView.tsx</code>)</h2>
 <ul>
-  <li><strong>Histórico:</strong> Cabecera unificada en una sola fila con título <code>HISTÓRICO</code>, pestañas <em>Expediente por Animal</em> (paginación 6/pág) y <em>Libro Cronológico de Movimientos</em> (paginación 10/pág), búsqueda contextual, botón <code>+ REGISTRAR MOVIMIENTO</code> y exportación en cliente <code>odsCronologicoExport.ts</code> (<code>JSZip</code>, cabecera verde <code>#008744</code>, fechas <code>dd/mm/yyyy</code>, celdas centradas <code>fo:text-align="center"</code>). Al pulsar en cualquier animal se abre su ficha directamente.</li>
-  <li><strong>Propietarios:</strong> Tabla estilo censo de equinos con cabecera oscura <code>#111827</code>, columnas ordenables (Nombre, Asociación, Ganado asignado) y sub-fila expandible con contacto y cuadrícula de animales.</li>
+  <li><strong>Histórico:</strong> Cabecera unificada en una sola fila con título <code>HISTÓRICO</code>, pestañas <em>Expediente por Animal</em> (paginación de <strong>5 registros por página</strong>) y <em>Libro Cronológico de Movimientos</em> (paginación de <strong>7 registros por página</strong>), búsqueda contextual, botón <code>+ REGISTRAR MOVIMIENTO</code> y exportación en cliente <code>odsCronologicoExport.ts</code> (<code>JSZip</code>, cabecera verde <code>#008744</code>, fechas <code>dd/mm/yyyy</code>, celdas centradas <code>fo:text-align="center"</code>). Al pulsar en cualquier animal se abre su ficha directamente.</li>
+  <li><strong>Propietarios:</strong> Tabla estilo censo de equinos con cabecera oscura <code>#111827</code>, paginada a <strong>8 propietarios por página</strong>, columnas ordenables (Nombre, Asociación, Ganado asignado) y sub-fila expandible con contacto y cuadrícula de animales.</li>
 </ul>
 
 <!-- ========================================== -->
@@ -717,15 +718,20 @@ GESTION MARISMA 2/
   <div class="screenshot-caption"><strong>Figura 6.1:</strong> Panel principal de Entradas paginado (5/pág), con filtros de estado, buscador, distintivo <code>ENVIADO [DÍA] DD/MM/AA</code> y botón de consulta por ganadero.</div>
 </div>
 
-<h2>6.1. Validación, Autocompletado y Flujo de Remesas</h2>
+<h2>6.1. Asistente Guiado en 4 Pasos (<code>EntradaEditorModal.tsx</code>)</h2>
+<p>
+  El editor implementa una barra de progreso interactiva (<em>Stepper</em>): <code>1. Días de Entrada</code> → <code>2. Titular y Vehículo</code> → <code>3. Acompañantes</code> → <code>4. Ganado y Guías</code>. En nuevas solicitudes abre obligatoriamente en el Paso 1 para evitar olvidos de jornada; en edición abre en el Paso 2 con los días confirmados.
+</p>
 <ul>
-  <li><strong>Validación Obligatoria de Titular:</strong> Bloqueo preventivo en frontend y backend (<code>POST /api/entradas</code>) para impedir guardar o enviar solicitudes sin al menos un titular o persona autorizada.</li>
-  <li><strong>Asistente de Días, Cupo y Multiselección:</strong> Turnos automáticos (<em>Miércoles/Jueves</em> o <em>Sábado/Domingo</em>), límite de <strong>7 personas</strong>, autocompletado desde censo activo, deduplicación por persona/animal en la misma fecha y multiselección continua de acompañantes y equinos.</li>
+  <li><strong>Paso 1 · Días de Entrada:</strong> Selección visual mediante <strong>3 tarjetas grandes</strong> (<em>Miércoles y Jueves</em> con fechas calculadas, <em>Sábado y Domingo</em> con fechas calculadas y <em>Día Extraordinario</em> con selector calendario <code>&lt;input type="date"&gt;</code>) y previsualización editable del título oficial ODS.</li>
+  <li><strong>Paso 2 · Titular, Vehículo y Faena:</strong> Pestañas por día y selector rápido de vehículos; <strong>buscador único integrado (combobox)</strong> en <em>Titular</em> para autocompletar ganaderos y teléfono (o entrada manual); ejemplo único de matrícula (<code>1633HRP</code>); y selector segmentado de <strong>Tipo de Faena</strong> (con <code>Repasar</code> primero, todas desmarcadas por defecto al crear vehículo y <strong>validación obligatoria</strong> antes de avanzar, guardar o enviar).</li>
+  <li><strong>Paso 3 · Acompañantes y Cupo:</strong> Barra de progreso visual del cupo diario (<code>X / 7 personas ocupadas</code>), <strong>buscador inline único</strong> con botón <code>+ Añadir</code> para socios del censo o acompañantes manuales, edición inline de teléfono y control de duplicados por fecha.</li>
+  <li><strong>Paso 4 · Ganado Sugerido y Guías:</strong> Si la faena es <em>Soltar</em> o <em>Recoger</em>, lista en formato <strong>checklist</strong> los equinos censados del titular para marcarlos en 1 clic, subir/ver su Guía PDF y desplegar un buscador global o alta manual inline (sin <code>prompt()</code> nativos). Incluye botón <code>+ Añadir otro vehículo</code> para múltiples titulares en el día.</li>
 </ul>
 
 <div class="screenshot-card">
   <img src="screenshots/18_editor_entrada.png" alt="Formulario de Solicitud de Entrada" />
-  <div class="screenshot-caption"><strong>Figura 6.2:</strong> Editor de solicitud de entrada con selector de turnos, cupo en vivo, multiselección de acompañantes/equinos y gestión directa de guías sanitarias en R2.</div>
+  <div class="screenshot-caption"><strong>Figura 6.2:</strong> Asistente guiado en 4 pasos (Stepper) de <code>EntradaEditorModal.tsx</code> para tramitación de días, titular/vehículo, acompañantes y ganado con guías R2.</div>
 </div>
 
 <h2>6.2. Guías Sanitarias en R2, Visor Modal Seguro (<code>Blob</code>) y Limpieza de Huérfanos</h2>
@@ -783,7 +789,7 @@ GESTION MARISMA 2/
 <h2>8.1. Estándares WAI-ARIA y Experiencia de Teclado</h2>
 <ul>
   <li><strong>Focus Trap Nativo:</strong> Todos los modales implementan atrapamiento de foco con <code>modalRef</code> (<code>Tab</code> / <code>Shift+Tab</code> cíclico) impidiendo tabular al fondo.</li>
-  <li><strong>Scroll Lock y Contención:</strong> Bloqueo del scroll del body (<code>document.body.style.overflow = 'hidden'</code>) y <code>overscroll-contain</code> en el contenedor modal.</li>
+  <li><strong>Scroll Lock Centralizado (<code>src/utils/scrollLock.ts</code>):</strong> Al abrir cualquier modal o visor, <code>acquireBodyScrollLock()</code> incrementa un contador global de referencias para bloquear el scroll (<code>overflow = 'hidden'</code>) y restaurarlo solo al cerrar el último diálogo activo, evitando bloqueos residuales al encadenar o superponer modales (ej. visor PDF sobre ficha de animal); los contenedores aplican <code>overscroll-contain</code>.</li>
   <li><strong>Semántica y Lectores de Pantalla:</strong> Modales con <code>role="dialog"</code>, <code>aria-modal="true"</code> y <code>aria-labelledby</code>; iconos decorativos con <code>aria-hidden="true"</code>; botones de acción con <code>aria-label</code> descriptivos; pestañas dentro de <code>&lt;nav aria-label&gt;</code> con <code>aria-current="page"</code>; foco visible con <code>focus-visible:ring-2 focus-visible:ring-emerald-500</code> y cierre con <code>Escape</code>.</li>
 </ul>
 

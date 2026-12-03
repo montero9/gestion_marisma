@@ -28,6 +28,9 @@ import {
   CheckCircle,
   Pencil,
   Check,
+  UserCheck,
+  Users,
+  UserPlus,
   Eye,
   Lock,
   History,
@@ -75,9 +78,21 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
 
   const isEditing = !!initialAnimal;
 
-  // Refs for calendar date pickers
+  // Refs for calendar date pickers & autofocus
   const dateInputRef = useRef<HTMLInputElement>(null);
   const rastraDateInputRef = useRef<HTMLInputElement>(null);
+  const identificacion1Ref = useRef<HTMLInputElement>(null);
+  const rastraChipRef = useRef<HTMLInputElement>(null);
+  const rastraExternalOwnerRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (isOpen && !isEditing) {
+      const timer = setTimeout(() => {
+        identificacion1Ref.current?.focus();
+      }, 50);
+      return () => clearTimeout(timer);
+    }
+  }, [isOpen, isEditing]);
 
   // Active Tab
   const [activeTab, setActiveTab] = useState<AnimalModalTab>(initialTab);
@@ -135,6 +150,22 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
   // Rastra (Cría) State
   const [hasRastra, setHasRastra] = useState<boolean>(!!initialAnimal?.rastra);
   const [rastraPropietario, setRastraPropietario] = useState(initialAnimal?.rastra?.propietarioRastra || '');
+  const [rastraOwnerMode, setRastraOwnerMode] = useState<'MISMO' | 'OTRO_CAMPANA' | 'EXTERNO'>('MISMO');
+  const [showRastraOwnerPickerModal, setShowRastraOwnerPickerModal] = useState(false);
+  const [rastraOwnerSearch, setRastraOwnerSearch] = useState('');
+
+  useEffect(() => {
+    if (isOpen && activeTab === 'RASTRA' && hasRastra) {
+      const timer = setTimeout(() => {
+        if (rastraOwnerMode === 'MISMO') {
+          rastraChipRef.current?.focus();
+        } else if (rastraOwnerMode === 'EXTERNO') {
+          rastraExternalOwnerRef.current?.focus();
+        }
+      }, 50);
+      return () => clearTimeout(timer);
+    }
+  }, [isOpen, activeTab, hasRastra, rastraOwnerMode]);
   const [rastraChip, setRastraChip] = useState(initialAnimal?.rastra?.rastrasChip || '');
   const [rastraUeln, setRastraUeln] = useState(initialAnimal?.rastra?.ueln || '');
   const [rastraNombre, setRastraNombre] = useState(initialAnimal?.rastra?.nombre || '');
@@ -316,6 +347,15 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
         );
         setHasRastra(!!initialAnimal.rastra);
         setRastraPropietario(initialAnimal.rastra?.propietarioRastra || '');
+        const rProp = (initialAnimal.rastra?.propietarioRastra || '').trim().toUpperCase();
+        const mProp = (initialAnimal.propietario || '').trim().toUpperCase();
+        if (!rProp || rProp === mProp) {
+          setRastraOwnerMode('MISMO');
+        } else if (owners.some((o) => (!o.campana || o.campana === initialAnimal.campana) && o.nombreCompleto.trim().toUpperCase() === rProp)) {
+          setRastraOwnerMode('OTRO_CAMPANA');
+        } else {
+          setRastraOwnerMode('EXTERNO');
+        }
         setRastraChip(initialAnimal.rastra?.rastrasChip || '');
         setRastraUeln(initialAnimal.rastra?.ueln || '');
         setRastraNombre(initialAnimal.rastra?.nombre || '');
@@ -379,6 +419,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
         setEstadoPresencia('DENTRO');
         setHasRastra(false);
         setRastraPropietario('');
+        setRastraOwnerMode('MISMO');
         setRastraChip('');
         setRastraUeln('');
         setRastraNombre('');
@@ -851,19 +892,58 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
       return;
     }
 
+    const normId1 = cleanId1.replace(/\s+/g, '').toUpperCase();
+    const normId2 = identificacion2.trim().replace(/\s+/g, '').toUpperCase();
+    if (normId1 && normId2 && normId1 === normId2) {
+      dialogService.showWarning(
+        tipo === 'BOVINO'
+          ? 'El Crotal Oficial (Identificación 1) no puede ser igual que el código DIIA (Identificación 2).'
+          : 'El Microchip (Identificación 1) no puede ser igual que el UELN / Pasaporte (Identificación 2).',
+        'Identificadores Iguales'
+      );
+      setActiveTab('DATOS');
+      return;
+    }
+
     if (!propietario.trim()) {
       dialogService.showWarning('Por favor indique el propietario del animal', 'Propietario Obligatorio');
       setActiveTab('DATOS');
       return;
     }
 
-    if (tipo === 'EQUINO' && !nombreAnimal.trim()) {
-      dialogService.showWarning('Por favor introduzca el nombre del equino', 'Nombre Obligatorio');
-      setActiveTab('DATOS');
-      return;
-    }
-
     let rastraData: Rastra | null = null;
+    if (hasRastra) {
+      if (!rastraPropietario.trim()) {
+        dialogService.showWarning(
+          'Debe designar un propietario para la rastra antes de guardar.',
+          'Propietario de Rastra Obligatorio'
+        );
+        setActiveTab('RASTRA');
+        return;
+      }
+      if (!rastraChip.trim()) {
+        dialogService.showWarning(
+          tipo === 'BOVINO'
+            ? 'El Crotal Rastra es obligatorio cuando el animal tiene rastra al pie.'
+            : 'El Microchip Rastra es obligatorio cuando el animal tiene rastra al pie.',
+          'Identificación de Rastra Obligatoria'
+        );
+        setActiveTab('RASTRA');
+        return;
+      }
+      const normRastraChip = rastraChip.trim().replace(/\s+/g, '').toUpperCase();
+      const normRastraUeln = rastraUeln.trim().replace(/\s+/g, '').toUpperCase();
+      if (normRastraChip && normRastraUeln && normRastraChip === normRastraUeln) {
+        dialogService.showWarning(
+          tipo === 'BOVINO'
+            ? 'El Crotal Rastra y el UELN Rastra no pueden ser iguales.'
+            : 'El Microchip Rastra y el UELN Rastra no pueden ser iguales.',
+          'Identificadores de Rastra Iguales'
+        );
+        setActiveTab('RASTRA');
+        return;
+      }
+    }
     if (hasRastra && (rastraNombre.trim() || rastraChip.trim() || rastraUeln.trim())) {
       rastraData = {
         id: initialAnimal?.rastra?.id || `rastra-${Date.now()}`,
@@ -952,7 +1032,16 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
           <button
             type="button"
             disabled={!isAnimalFormUnlocked}
-            onClick={() => setActiveTab('RASTRA')}
+            onClick={() => {
+              if (!plazaNumero.trim() || !identificacion1.trim() || !propietario.trim()) {
+                dialogService.showWarning(
+                  'Debe rellenar primero los campos obligatorios de la madre (Nº Plaza, Microchip/Crotal y Propietario) antes de añadir una rastra.',
+                  'Datos de la Madre Incompletos'
+                );
+                return;
+              }
+              setActiveTab('RASTRA');
+            }}
             className={`py-2 px-3 border-b-2 transition flex items-center gap-1.5 whitespace-nowrap ${
               !isAnimalFormUnlocked
                 ? 'opacity-40 cursor-not-allowed border-transparent text-gray-400'
@@ -1024,14 +1113,14 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
           {/* TAB 1: DATOS DEL ANIMAL */}
           {activeTab === 'DATOS' && (
             <div className="space-y-4">
-              {/* CAMPO 1 OBLIGATORIO: IDENTIFICACIÓN 1 (MICROCHIP / CROTAL OFICIAL) */}
+              {/* CAMPO 1 OBLIGATORIO: Nº PLAZA + IDENTIFICACIÓN 1 (MICROCHIP / CROTAL) + IDENTIFICACIÓN 2 (UELN / DIIA) */}
               <div className="p-4 bg-slate-50 border-2 border-emerald-500/30 rounded-xl shadow-xs space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <label htmlFor="animal-identificacion1" className="block text-xs font-bold text-gray-800">
+                  <span className="block text-xs font-bold text-gray-800">
                     {tipo === 'BOVINO'
-                      ? '1. Crotal Oficial (Identificación 1) *'
-                      : '1. Microchip del Animal (Identificación 1) *'}
-                  </label>
+                      ? '1. Identificación Oficial (Plaza, Crotal y DIIA)'
+                      : '1. Identificación Oficial (Plaza, Microchip y UELN)'}
+                  </span>
                   {!isEditing && (
                     <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
                       Paso 1: Identificador Obligatorio
@@ -1039,28 +1128,128 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                   )}
                 </div>
 
-                <div className="relative">
-                  <input
-                    id="animal-identificacion1"
-                    name="identificacion1"
-                    type="text"
-                    spellCheck={false}
-                    autoComplete="off"
-                    value={identificacion1}
-                    onChange={(e) => setIdentificacion1(e.target.value)}
-                    placeholder={tipo === 'BOVINO' ? 'ej. ES011234567890' : 'ej. 724019010080788'}
-                    className={`w-full text-sm px-3.5 py-2.5 border rounded-lg font-mono font-bold tracking-wider uppercase transition-colors focus-visible:outline-none focus-visible:ring-2 ${
-                      duplicateAnimalInCurrentCampaign
-                        ? 'border-rose-500 bg-rose-50 text-rose-900 focus-visible:ring-rose-500'
-                        : historicalAnimalMatch
-                        ? 'border-emerald-600 bg-emerald-50/50 text-emerald-950 focus-visible:ring-emerald-600'
-                        : isChipValid
-                        ? 'border-emerald-500 bg-white text-gray-900 focus-visible:ring-emerald-500'
-                        : 'border-gray-300 bg-white text-gray-900 focus-visible:ring-emerald-500'
-                    }`}
-                    required
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">
+                      Nº Plaza *
+                    </label>
+                    {(() => {
+                      const clean = plazaNumero.trim().toUpperCase();
+                      const isSelfPlaza = Boolean(
+                        initialAnimal &&
+                        initialAnimal.plazaNumero.trim().toUpperCase() === clean &&
+                        initialAnimal.campana === campana
+                      );
+                      const duplicate = isSelfPlaza
+                        ? undefined
+                        : existingAnimals.find(
+                            (a) =>
+                              a.campana === campana &&
+                              a.id !== initialAnimal?.id &&
+                              !a.esPlazaVacante &&
+                              a.plazaNumero.trim().toUpperCase() === clean
+                          );
+                      const isDuplicate = Boolean(duplicate && clean);
+
+                      return (
+                        <>
+                          <input
+                            type="text"
+                            disabled={!isAnimalFormUnlocked}
+                            value={plazaNumero}
+                            onChange={handlePlazaChange}
+                            onBlur={handlePlazaBlur}
+                            placeholder={tipo === 'BOVINO' ? 'HIN001' : 'HI001'}
+                            className={`w-full text-sm px-3.5 py-2.5 border rounded-lg focus:ring-2 font-mono font-bold uppercase transition placeholder:text-gray-400 placeholder:font-normal placeholder:normal-case disabled:bg-gray-100 disabled:text-gray-400 disabled:opacity-60 disabled:cursor-not-allowed ${
+                              isDuplicate
+                                ? 'border-rose-500 bg-rose-50/50 text-rose-900 focus:ring-rose-500'
+                                : 'border-gray-300 bg-white text-gray-900 focus:ring-emerald-500'
+                            }`}
+                            required
+                          />
+                          {isDuplicate ? (
+                            <span className="text-[11px] text-rose-600 font-bold flex items-center gap-1 mt-1">
+                              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                              ¡Plaza ya utilizada por &quot;{duplicate?.nombreAnimal}&quot;! Debe ser única.
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-gray-500 block mt-0.5">
+                              Correlativo automático (editable manualmente).
+                            </span>
+                          )}
+                        </>
+                      );
+                    })()}
+                  </div>
+
+                  <div>
+                    <label htmlFor="animal-identificacion1" className="block text-xs font-bold text-gray-700 mb-1">
+                      {tipo === 'BOVINO'
+                        ? 'Crotal Oficial (Identificación 1) *'
+                        : 'Microchip del Animal (Identificación 1) *'}
+                    </label>
+                    <input
+                      ref={identificacion1Ref}
+                      id="animal-identificacion1"
+                      name="identificacion1"
+                      type="text"
+                      spellCheck={false}
+                      autoComplete="off"
+                      value={identificacion1}
+                      onChange={(e) => setIdentificacion1(e.target.value)}
+                      placeholder={tipo === 'BOVINO' ? 'ej. ES011234567890' : 'ej. 724019010080788'}
+                      className={`w-full text-sm px-3.5 py-2.5 border rounded-lg font-mono font-bold tracking-wider uppercase transition-colors placeholder:text-gray-400 placeholder:font-normal placeholder:tracking-normal placeholder:normal-case focus-visible:outline-none focus-visible:ring-2 ${
+                        duplicateAnimalInCurrentCampaign
+                          ? 'border-rose-500 bg-rose-50 text-rose-900 focus-visible:ring-rose-500'
+                          : historicalAnimalMatch
+                          ? 'border-emerald-600 bg-emerald-50/50 text-gray-900 focus-visible:ring-emerald-600'
+                          : isChipValid
+                          ? 'border-emerald-500 bg-white text-gray-900 focus-visible:ring-emerald-500'
+                          : 'border-gray-300 bg-white text-gray-900 focus-visible:ring-emerald-500'
+                      }`}
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="animal-identificacion2" className="block text-xs font-bold text-gray-700 mb-1">
+                      {tipo === 'BOVINO'
+                        ? 'Identificación 2 (DIIA / Código)'
+                        : 'Identificación 2 (UELN / Pasaporte)'}
+                    </label>
+                    <input
+                      id="animal-identificacion2"
+                      name="identificacion2"
+                      type="text"
+                      disabled={!isAnimalFormUnlocked}
+                      value={identificacion2}
+                      onChange={(e) => setIdentificacion2(e.target.value)}
+                      placeholder={tipo === 'BOVINO' ? 'ej. 1234567890' : 'ej. 724901000121842'}
+                      className={`w-full text-sm px-3.5 py-2.5 border rounded-lg font-mono font-semibold placeholder:text-gray-400 placeholder:font-normal focus-visible:outline-none focus-visible:ring-2 disabled:bg-gray-100 disabled:text-gray-400 disabled:opacity-60 disabled:cursor-not-allowed ${
+                        identificacion1.trim() &&
+                        identificacion2.trim() &&
+                        identificacion1.trim().replace(/\s+/g, '').toUpperCase() ===
+                          identificacion2.trim().replace(/\s+/g, '').toUpperCase()
+                          ? 'border-rose-500 bg-rose-50 text-rose-900 focus-visible:ring-rose-500'
+                          : 'border-gray-300 bg-white text-gray-900 focus-visible:ring-emerald-500'
+                      }`}
+                    />
+                  </div>
                 </div>
+
+                {identificacion1.trim() &&
+                  identificacion2.trim() &&
+                  identificacion1.trim().replace(/\s+/g, '').toUpperCase() ===
+                    identificacion2.trim().replace(/\s+/g, '').toUpperCase() && (
+                    <div className="text-xs text-rose-800 bg-rose-50 p-3 rounded-lg border border-rose-300 flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                      <p className="font-bold">
+                        {tipo === 'BOVINO'
+                          ? 'El Crotal Oficial (Identificación 1) y el código DIIA (Identificación 2) no pueden ser iguales.'
+                          : 'El Microchip (Identificación 1) y el UELN / Pasaporte (Identificación 2) no pueden ser iguales.'}
+                      </p>
+                    </div>
+                  )}
 
                 {/* Feedback según el estado del chip/crotal */}
                 {!isChipValid && (
@@ -1120,85 +1309,6 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                   !isAnimalFormUnlocked ? 'opacity-40 pointer-events-none select-none' : ''
                 }`}
               >
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">
-                      Tipo de Ganado *
-                    </label>
-                    <div className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg bg-gray-100 font-bold text-gray-900">
-                      {tipo === 'EQUINO' ? '🐎 EQUINO (Yeguas / Caballos)' : '🐂 BOVINO (Vacas / Toros)'}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">
-                      Campaña / Año *
-                    </label>
-                    <input
-                      type="text"
-                      disabled={!isAnimalFormUnlocked}
-                      value={campana}
-                      onChange={(e) => setCampana(e.target.value)}
-                      placeholder="ej. 2025-2026"
-                      className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 font-medium"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">
-                      Nº Plaza * (ej. {tipo === 'BOVINO' ? 'HIN001' : 'HI001'})
-                    </label>
-                    {(() => {
-                      const clean = plazaNumero.trim().toUpperCase();
-                      const isSelfPlaza = Boolean(
-                        initialAnimal &&
-                        initialAnimal.plazaNumero.trim().toUpperCase() === clean &&
-                        initialAnimal.campana === campana
-                      );
-                      const duplicate = isSelfPlaza
-                        ? undefined
-                        : existingAnimals.find(
-                            (a) =>
-                              a.campana === campana &&
-                              a.id !== initialAnimal?.id &&
-                              !a.esPlazaVacante &&
-                              a.plazaNumero.trim().toUpperCase() === clean
-                          );
-                      const isDuplicate = Boolean(duplicate && clean);
-
-                      return (
-                        <>
-                          <input
-                            type="text"
-                            disabled={!isAnimalFormUnlocked}
-                            value={plazaNumero}
-                            onChange={handlePlazaChange}
-                            onBlur={handlePlazaBlur}
-                            placeholder={tipo === 'BOVINO' ? 'HIN001' : 'HI001'}
-                            className={`w-full text-sm px-3 py-2 border rounded-lg focus:ring-2 font-mono font-bold uppercase transition ${
-                              isDuplicate
-                                ? 'border-rose-500 bg-rose-50/50 text-rose-900 focus:ring-rose-500'
-                                : 'border-gray-300 text-emerald-900 focus:ring-emerald-500'
-                            }`}
-                            required
-                          />
-                          {isDuplicate ? (
-                            <span className="text-[11px] text-rose-600 font-bold flex items-center gap-1 mt-1">
-                              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                              ¡Plaza ya utilizada por &quot;{duplicate?.nombreAnimal}&quot;! Debe ser única.
-                            </span>
-                          ) : (
-                            <span className="text-[10px] text-gray-500 block mt-0.5">
-                              Correlativo automático (editable manualmente).
-                            </span>
-                          )}
-                        </>
-                      );
-                    })()}
-                  </div>
-                </div>
-
                 {/* Propietario row - Solo ganaderos dados de alta en la aplicación */}
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
                   <label className="block text-xs font-bold text-gray-700 mb-1">
@@ -1209,16 +1319,18 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                     value={propietario}
                     onChange={handleSelectOwner}
                     required
-                    className="w-full text-xs sm:text-sm px-3 py-2.5 border border-gray-300 rounded-lg bg-white font-semibold text-gray-900 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 cursor-pointer"
+                    className={`w-full text-xs sm:text-sm px-3 py-2.5 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 cursor-pointer ${
+                      !propietario ? 'text-gray-400 font-normal' : 'text-gray-900 font-semibold'
+                    }`}
                   >
-                    <option value="">-- Seleccione un ganadero dado de alta en la campaña ({campana}) --</option>
+                    <option value="" className="text-gray-400">-- Seleccione un ganadero dado de alta en la campaña ({campana}) --</option>
                     {propietario && !campaignOwners.some((o) => o.nombreCompleto.toUpperCase() === propietario.toUpperCase()) && (
-                      <option value={propietario}>
+                      <option value={propietario} className="text-gray-900">
                         {propietario} (Actual)
                       </option>
                     )}
                     {campaignOwners.map((owner) => (
-                      <option key={owner.id} value={owner.nombreCompleto}>
+                      <option key={owner.id} value={owner.nombreCompleto} className="text-gray-900">
                         {owner.nombreCompleto} ({owner.dniCif}){owner.codigoRega ? ` · REGA: ${owner.codigoRega}` : ''}
                       </option>
                     ))}
@@ -1228,45 +1340,12 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                   </p>
                 </div>
 
-                {/* Identifications: Finca & Identificación 2 */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">
-                      Finca
-                    </label>
-                    <input
-                      type="text"
-                      disabled={!isAnimalFormUnlocked}
-                      value={finca}
-                      onChange={(e) => setFinca(e.target.value.toUpperCase())}
-                      placeholder="HINOJOS"
-                      className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white uppercase font-medium"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">
-                      {tipo === 'BOVINO'
-                        ? 'Identificación 2 (DIIA / Código)'
-                        : 'Identificación 2 (UELN / Pasaporte)'}
-                    </label>
-                    <input
-                      type="text"
-                      disabled={!isAnimalFormUnlocked}
-                      value={identificacion2}
-                      onChange={(e) => setIdentificacion2(e.target.value)}
-                      placeholder={tipo === 'BOVINO' ? 'ej. 1234567890' : 'ej. 724901000121842'}
-                      className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white font-mono text-gray-800"
-                    />
-                  </div>
-                </div>
-
-                {/* Animal Name, Sex, Birth, Coat */}
+                {/* Animal Name, Birth, Coat, Sex */}
                 <div className={`grid grid-cols-2 ${tipo === 'BOVINO' ? 'sm:grid-cols-3' : 'sm:grid-cols-4'} gap-3`}>
                   {tipo === 'EQUINO' && (
                     <div className="col-span-2 sm:col-span-1">
                       <label className="block text-xs font-bold text-gray-700 mb-1">
-                        Nombre del Animal *
+                        Nombre del Animal
                       </label>
                       <input
                         type="text"
@@ -1274,87 +1353,52 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                         value={nombreAnimal}
                         onChange={(e) => setNombreAnimal(e.target.value.toUpperCase())}
                         placeholder="ej. NIEBLA"
-                        className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white font-bold text-emerald-900 uppercase"
-                        required
+                        className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white font-bold text-gray-900 uppercase placeholder:text-gray-400 placeholder:font-normal placeholder:normal-case focus:ring-2 focus:ring-emerald-500"
                       />
                     </div>
                   )}
 
                   <div>
                     <label className="block text-xs font-bold text-gray-700 mb-1">
-                      Sexo *
-                    </label>
-                    <select
-                      disabled={!isAnimalFormUnlocked}
-                      value={sexo}
-                      onChange={(e) => setSexo(e.target.value as 'H' | 'M')}
-                      className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white font-semibold"
-                    >
-                      <option value="H">Hembra (H)</option>
-                      <option value="M">Macho (M)</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">
                       Fecha Nacimiento (FN)
                     </label>
-                    <div className="relative flex items-center">
-                      <input
-                        ref={dateInputRef}
-                        type="date"
-                        disabled={!isAnimalFormUnlocked}
-                        value={toInputDate(fechaNacimiento)}
-                        onChange={(e) => {
-                          if (e.target.value) {
-                            setFechaNacimiento(fromInputDate(e.target.value));
-                          } else {
-                            setFechaNacimiento('');
-                          }
-                        }}
-                        onClick={(e) => {
-                          try {
-                            (e.currentTarget as any).showPicker?.();
-                          } catch {}
-                        }}
-                        className="w-full text-sm px-3 py-2 pr-10 border border-gray-300 rounded-lg bg-white font-mono focus:ring-2 focus:ring-emerald-500 cursor-pointer"
-                        title="Haz clic para abrir el calendario"
-                      />
-                      <button
-                        type="button"
-                        disabled={!isAnimalFormUnlocked}
-                        onClick={() => {
-                          try {
-                            dateInputRef.current?.showPicker?.();
-                          } catch {
-                            dateInputRef.current?.focus();
-                          }
-                        }}
-                        className="absolute right-2 p-1.5 text-gray-400 hover:text-emerald-700 transition"
-                        title="Abrir calendario"
-                      >
-                        <Calendar className="w-4 h-4 text-emerald-700" />
-                      </button>
-                    </div>
-                    {fechaNacimiento && (
-                      <span className="text-[11px] text-emerald-700 font-mono mt-0.5 block">
-                        Registrado: {fechaNacimiento}
-                      </span>
-                    )}
+                    <input
+                      ref={dateInputRef}
+                      type="date"
+                      disabled={!isAnimalFormUnlocked}
+                      value={toInputDate(fechaNacimiento)}
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          setFechaNacimiento(fromInputDate(e.target.value));
+                        } else {
+                          setFechaNacimiento('');
+                        }
+                      }}
+                      onClick={(e) => {
+                        try {
+                          (e.currentTarget as any).showPicker?.();
+                        } catch {}
+                      }}
+                      className={`w-full text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white font-mono focus:ring-2 focus:ring-emerald-500 cursor-pointer ${
+                        !fechaNacimiento ? 'text-gray-400 font-normal' : 'text-gray-900 font-medium'
+                      }`}
+                      title="Haz clic para abrir el calendario"
+                    />
                   </div>
 
                   <div>
                     <label className="block text-xs font-bold text-gray-700 mb-1">
-                      Capa / Pelaje *
+                      Capa / Pelaje
                     </label>
                     <select
                       disabled={!isAnimalFormUnlocked}
                       value={capa}
                       onChange={(e) => setCapa(e.target.value)}
-                      className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white font-semibold focus:ring-2 focus:ring-emerald-500 cursor-pointer"
-                      required
+                      className={`w-full text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-emerald-500 cursor-pointer ${
+                        !capa ? 'text-gray-400 font-normal' : 'text-gray-900 font-semibold'
+                      }`}
                     >
-                      <option value="">-- Seleccionar Capa / Pelaje --</option>
+                      <option value="" className="text-gray-400">-- Seleccionar Capa / Pelaje --</option>
                       {capa && !CAPAS_PELAJES.includes(capa) && (
                         <option value={capa}>{capa} (Actual)</option>
                       )}
@@ -1368,6 +1412,21 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                           {item}
                         </option>
                       ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">
+                      Sexo *
+                    </label>
+                    <select
+                      disabled={!isAnimalFormUnlocked}
+                      value={sexo}
+                      onChange={(e) => setSexo(e.target.value as 'H' | 'M')}
+                      className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white font-semibold text-gray-900 focus:ring-2 focus:ring-emerald-500"
+                    >
+                      <option value="H">Hembra (H)</option>
+                      <option value="M">Macho (M)</option>
                     </select>
                   </div>
                 </div>
@@ -1384,7 +1443,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                       value={fechaUltimaRevision}
                       onChange={(e) => setFechaUltimaRevision(e.target.value)}
                       placeholder="ej. 14/05/2026 o ENTRA 26/04/26"
-                      className="w-full text-sm px-3 py-2 border border-emerald-300 rounded-lg bg-white font-medium"
+                      className="w-full text-sm px-3 py-2 border border-emerald-300 rounded-lg bg-white text-gray-900 font-medium placeholder:text-gray-400 placeholder:font-normal focus:ring-2 focus:ring-emerald-500"
                     />
                     <span className="text-[11px] text-gray-500 block mt-1">
                       Última vez revisado por los guardas o anotación como &quot;ENTRA 26/04/26&quot;.
@@ -1399,7 +1458,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                       disabled={!isAnimalFormUnlocked}
                       value={estadoPresencia}
                       onChange={(e) => setEstadoPresencia(e.target.value as any)}
-                      className="w-full text-sm px-3 py-2 border border-emerald-300 rounded-lg bg-white font-semibold text-emerald-900"
+                      className="w-full text-sm px-3 py-2 border border-emerald-300 rounded-lg bg-white font-semibold text-gray-900 focus:ring-2 focus:ring-emerald-500"
                     >
                       <option value="DENTRO">🟢 Dentro de la Marisma (Presente)</option>
                       <option value="FUERA">⚪ Fuera de la Marisma (En cuadra / trasladado)</option>
@@ -1414,18 +1473,15 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
           {/* TAB 2: RASTRA (CRÍA AL PIE) */}
           {activeTab === 'RASTRA' && (
             <div className="space-y-4">
-              <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-xl flex items-center justify-between">
+              <div className="px-3.5 py-2 bg-amber-50/70 border border-amber-200 rounded-xl flex items-center justify-between">
                 <div>
-                  <h3 className="text-sm font-bold text-amber-950 flex items-center gap-1.5">
+                  <h3 className="text-xs sm:text-sm font-bold text-amber-950 flex items-center gap-1.5">
                     <Baby className="w-4 h-4 text-amber-700" />
                     <span>Control de Rastra (Cría de este animal)</span>
                   </h3>
-                  <p className="text-xs text-amber-800 mt-0.5">
-                    Una rastra es la cría que acompaña al animal principal al pie de la madre en la marisma.
-                  </p>
                 </div>
 
-                <label className="flex items-center gap-2 cursor-pointer font-bold text-xs bg-white px-3 py-2 rounded-lg border border-amber-300 shadow-xs">
+                <label className="flex items-center gap-2 cursor-pointer font-bold text-xs bg-white px-2.5 py-1.5 rounded-lg border border-amber-300 shadow-xs">
                   <input
                     type="checkbox"
                     checked={hasRastra}
@@ -1442,46 +1498,143 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
               </div>
 
               {hasRastra ? (
-                <div className="space-y-3 p-4 bg-white border border-gray-200 rounded-xl">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-bold text-gray-700 mb-1">
-                        Propietario de la Rastra
-                      </label>
+                <div className="space-y-4 p-4 bg-white border border-gray-200 rounded-xl">
+                  {/* Selector de Propietario de la Rastra con 3 opciones e iconos */}
+                  <div className="space-y-2.5">
+                    <label className="block text-xs font-bold text-gray-800">
+                      Propietario de la Rastra (Cría al pie)
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRastraOwnerMode('MISMO');
+                          setRastraPropietario(propietario);
+                        }}
+                        className={`flex items-start gap-2.5 p-3 rounded-xl border-2 text-left transition cursor-pointer ${
+                          rastraOwnerMode === 'MISMO'
+                            ? 'border-emerald-600 bg-emerald-50/70 text-emerald-950 shadow-xs'
+                            : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'
+                        }`}
+                      >
+                        <UserCheck className={`w-5 h-5 shrink-0 mt-0.5 ${rastraOwnerMode === 'MISMO' ? 'text-emerald-700' : 'text-gray-400'}`} />
+                        <div>
+                          <div className="text-xs font-bold leading-tight">Mismo que la madre</div>
+                          <div className="text-[11px] text-gray-500 mt-0.5">Titular oficial de la madre</div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRastraOwnerMode('OTRO_CAMPANA');
+                          if (rastraPropietario.trim().toUpperCase() === propietario.trim().toUpperCase()) {
+                            setRastraPropietario('');
+                          }
+                          setRastraOwnerSearch('');
+                          setShowRastraOwnerPickerModal(true);
+                        }}
+                        className={`flex items-start gap-2.5 p-3 rounded-xl border-2 text-left transition cursor-pointer ${
+                          rastraOwnerMode === 'OTRO_CAMPANA'
+                            ? 'border-amber-500 bg-amber-50/70 text-amber-950 shadow-xs'
+                            : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'
+                        }`}
+                      >
+                        <Users className={`w-5 h-5 shrink-0 mt-0.5 ${rastraOwnerMode === 'OTRO_CAMPANA' ? 'text-amber-700' : 'text-gray-400'}`} />
+                        <div>
+                          <div className="text-xs font-bold leading-tight">Otro ganadero (Campaña)</div>
+                          <div className="text-[11px] text-gray-500 mt-0.5">Elegir del censo actual</div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRastraOwnerMode('EXTERNO');
+                          if (rastraPropietario.trim().toUpperCase() === propietario.trim().toUpperCase()) {
+                            setRastraPropietario('');
+                          }
+                        }}
+                        className={`flex items-start gap-2.5 p-3 rounded-xl border-2 text-left transition cursor-pointer ${
+                          rastraOwnerMode === 'EXTERNO'
+                            ? 'border-amber-500 bg-amber-50/70 text-amber-950 shadow-xs'
+                            : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'
+                        }`}
+                      >
+                        <UserPlus className={`w-5 h-5 shrink-0 mt-0.5 ${rastraOwnerMode === 'EXTERNO' ? 'text-amber-700' : 'text-gray-400'}`} />
+                        <div>
+                          <div className="text-xs font-bold leading-tight">Persona externa</div>
+                          <div className="text-[11px] text-gray-500 mt-0.5">Introducir nombre manual</div>
+                        </div>
+                      </button>
+                    </div>
+
+                    {rastraOwnerMode === 'MISMO' && (
+                      <div className="px-3 py-2 bg-emerald-50/50 border border-emerald-200 rounded-lg text-xs font-semibold text-emerald-900">
+                        Propietario asignado: <span className="uppercase">{propietario || 'Sin titular asignado en la madre'}</span>
+                      </div>
+                    )}
+
+                    {rastraOwnerMode === 'OTRO_CAMPANA' && (
+                      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-amber-50/60 border border-amber-200 rounded-lg">
+                        <div className="text-xs font-semibold text-amber-950 truncate">
+                          {rastraPropietario ? (
+                            <>Propietario seleccionado: <span className="uppercase font-bold">{rastraPropietario}</span></>
+                          ) : (
+                            <span className="text-amber-700 font-normal">Ningún ganadero seleccionado todavía</span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRastraOwnerSearch('');
+                            setShowRastraOwnerPickerModal(true);
+                          }}
+                          className="shrink-0 text-xs font-bold px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-md transition cursor-pointer"
+                        >
+                          {rastraPropietario ? 'Cambiar ganadero' : 'Elegir ganadero'}
+                        </button>
+                      </div>
+                    )}
+
+                    {rastraOwnerMode === 'EXTERNO' && (
                       <input
+                        ref={rastraExternalOwnerRef}
                         type="text"
                         value={rastraPropietario}
                         onChange={(e) => setRastraPropietario(e.target.value.toUpperCase())}
-                        placeholder={propietario || 'NOMBRE DEL PROPIETARIO'}
-                        className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg uppercase font-semibold"
+                        placeholder="Nombre completo de la persona externa"
+                        className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white uppercase font-semibold text-gray-900 placeholder:text-gray-400 placeholder:font-normal placeholder:normal-case focus:ring-2 focus:ring-amber-500"
                       />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-gray-700 mb-1">
-                        Nombre de la Rastra (Cría) *
-                      </label>
-                      <input
-                        type="text"
-                        value={rastraNombre}
-                        onChange={(e) => setRastraNombre(e.target.value.toUpperCase())}
-                        placeholder="ej. DUDOSO, JARDINERO JR..."
-                        className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg font-bold text-amber-900 uppercase"
-                      />
-                    </div>
+                    )}
                   </div>
 
+                  <fieldset
+                    disabled={!rastraPropietario.trim()}
+                    className={`space-y-3 transition-opacity ${
+                      !rastraPropietario.trim() ? 'opacity-40 pointer-events-none select-none' : ''
+                    }`}
+                  >
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-bold text-gray-700 mb-1">
-                        RASTRAS (Microchip / Crotal Rastra)
+                        {tipo === 'BOVINO' ? 'RASTRAS (Crotal Rastra) *' : 'RASTRA (Microchip Rastra) *'}
                       </label>
                       <input
+                        ref={rastraChipRef}
                         type="text"
+                        required
                         value={rastraChip}
                         onChange={(e) => setRastraChip(e.target.value)}
                         placeholder="ej. 724019010094786"
-                        className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg font-mono text-gray-800"
+                        className={`w-full text-sm px-3 py-2 border rounded-lg font-mono text-gray-900 placeholder:text-gray-400 placeholder:font-normal ${
+                          rastraChip.trim() &&
+                          rastraUeln.trim() &&
+                          rastraChip.trim().replace(/\s+/g, '').toUpperCase() ===
+                            rastraUeln.trim().replace(/\s+/g, '').toUpperCase()
+                            ? 'border-rose-500 bg-rose-50 text-rose-900'
+                            : 'border-gray-300 bg-white'
+                        }`}
                       />
                     </div>
 
@@ -1494,24 +1647,44 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                         value={rastraUeln}
                         onChange={(e) => setRastraUeln(e.target.value)}
                         placeholder="ej. 724901000126052"
-                        className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg font-mono text-gray-800"
+                        className={`w-full text-sm px-3 py-2 border rounded-lg font-mono text-gray-900 placeholder:text-gray-400 placeholder:font-normal ${
+                          rastraChip.trim() &&
+                          rastraUeln.trim() &&
+                          rastraChip.trim().replace(/\s+/g, '').toUpperCase() ===
+                            rastraUeln.trim().replace(/\s+/g, '').toUpperCase()
+                            ? 'border-rose-500 bg-rose-50 text-rose-900'
+                            : 'border-gray-300 bg-white'
+                        }`}
                       />
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-3">
-                    <div>
+                  {rastraChip.trim() &&
+                    rastraUeln.trim() &&
+                    rastraChip.trim().replace(/\s+/g, '').toUpperCase() ===
+                      rastraUeln.trim().replace(/\s+/g, '').toUpperCase() && (
+                      <div className="text-xs text-rose-800 bg-rose-50 p-2.5 rounded-lg border border-rose-300 flex items-start gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                        <p className="font-bold">
+                          {tipo === 'BOVINO'
+                            ? 'El Crotal Rastra y el UELN Rastra no pueden ser iguales.'
+                            : 'El Microchip Rastra y el UELN Rastra no pueden ser iguales.'}
+                        </p>
+                      </div>
+                    )}
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="col-span-2 sm:col-span-1">
                       <label className="block text-xs font-bold text-gray-700 mb-1">
-                        Sexo Rastra
+                        Nombre de la Rastra (Cría)
                       </label>
-                      <select
-                        value={rastraSexo}
-                        onChange={(e) => setRastraSexo(e.target.value as 'H' | 'M')}
-                        className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg"
-                      >
-                        <option value="H">Hembra (H)</option>
-                        <option value="M">Macho (M)</option>
-                      </select>
+                      <input
+                        type="text"
+                        value={rastraNombre}
+                        onChange={(e) => setRastraNombre(e.target.value.toUpperCase())}
+                        placeholder="ej. DUDOSO, JARDINERO JR..."
+                        className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg font-bold text-gray-900 uppercase placeholder:text-gray-400 placeholder:font-normal placeholder:normal-case"
+                      />
                     </div>
 
                     <div>
@@ -1585,6 +1758,20 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                         ))}
                       </select>
                     </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-gray-700 mb-1">
+                        Sexo Rastra
+                      </label>
+                      <select
+                        value={rastraSexo}
+                        onChange={(e) => setRastraSexo(e.target.value as 'H' | 'M')}
+                        className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white font-semibold text-gray-900"
+                      >
+                        <option value="H">Hembra (H)</option>
+                        <option value="M">Macho (M)</option>
+                      </select>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-gray-100">
@@ -1627,6 +1814,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                       className="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg"
                     />
                   </div>
+                  </fieldset>
                 </div>
               ) : (
                 <div className="text-center py-10 bg-gray-50 rounded-xl border border-dashed border-gray-300 text-gray-500">
@@ -2264,6 +2452,87 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
         onClose={() => setViewingDoc(null)}
         document={viewingDoc}
       />
+
+      {/* Submodal: Selector de Ganadero para la Rastra */}
+      {showRastraOwnerPickerModal && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+          onClick={() => setShowRastraOwnerPickerModal(false)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-lg max-h-[80vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-amber-600 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Users className="w-5 h-5" />
+                <h3 className="text-sm sm:text-base font-bold">
+                  Elegir Ganadero de la Campaña ({campana})
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowRastraOwnerPickerModal(false)}
+                className="p-1 rounded-lg hover:bg-amber-700 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 border-b border-gray-200 bg-gray-50">
+              <input
+                type="text"
+                autoFocus
+                value={rastraOwnerSearch}
+                onChange={(e) => setRastraOwnerSearch(e.target.value)}
+                placeholder="Buscar por nombre, DNI/CIF o REGA..."
+                className="w-full text-sm px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-gray-900 placeholder:text-gray-400 focus:ring-2 focus:ring-amber-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex-1 overflow-y-auto divide-y divide-gray-100">
+              {campaignOwners
+                .filter((o) => {
+                  const q = rastraOwnerSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    o.nombreCompleto.toLowerCase().includes(q) ||
+                    (o.dniCif || '').toLowerCase().includes(q) ||
+                    (o.codigoRega || '').toLowerCase().includes(q)
+                  );
+                })
+                .map((owner) => {
+                  const isSelected =
+                    rastraPropietario.trim().toUpperCase() === owner.nombreCompleto.trim().toUpperCase();
+                  return (
+                    <button
+                      key={owner.id}
+                      type="button"
+                      onClick={() => {
+                        setRastraPropietario(owner.nombreCompleto);
+                        setShowRastraOwnerPickerModal(false);
+                      }}
+                      className={`w-full text-left px-4 py-3 flex items-center justify-between gap-3 hover:bg-amber-50/70 transition cursor-pointer ${
+                        isSelected ? 'bg-amber-50' : ''
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-gray-900 truncate">
+                          {owner.nombreCompleto}
+                        </div>
+                        <div className="text-xs text-gray-500">
+                          DNI/CIF: {owner.dniCif || 'N/D'}
+                          {owner.codigoRega ? ` · REGA: ${owner.codigoRega}` : ''}
+                        </div>
+                      </div>
+                      {isSelected && <Check className="w-4 h-4 text-amber-600 shrink-0" />}
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
