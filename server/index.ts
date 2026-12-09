@@ -6,7 +6,7 @@ import JSZip from 'jszip';
 import fs from 'node:fs';
 import path from 'node:path';
 import { OdsExportService } from './services/odsExportService.js';
-import { generateEntradaOds } from './services/odsEntradasService.js';
+import { generateEntradaXlsx, buildEntradaXlsxFilename } from './services/xlsxEntradasService.js';
 import { sendEntradaEmail, testSmtpConnection, getSmtpConfig, encryptPassword } from './services/emailService.js';
 import { dataAdapter } from './dataAdapter.js';
 import { getR2EndpointOrigin, R2_BUCKET_NAME } from './r2Client.js';
@@ -1928,28 +1928,44 @@ app.delete('/api/entradas/:id', async (req: AuthenticatedRequest, res) => {
   }
 });
 
-// Descargar ODS oficial de la remesa
-app.get('/api/entradas/:id/download-ods', async (req: AuthenticatedRequest, res) => {
+async function buildEntradaXlsxForRemesa(remesa: EntradaRemesa): Promise<Buffer> {
+  const owners = await dataAdapter.getOwners(remesa.campana);
+  const ownerDniById: Record<string, string> = {};
+  for (const ow of owners) {
+    if (ow.id && ow.dniCif) {
+      ownerDniById[ow.id] = ow.dniCif;
+    }
+  }
+  return await generateEntradaXlsx(remesa, ownerDniById);
+}
+
+// Descargar XLSX oficial de la remesa (mantiene alias /download-ods por compatibilidad)
+const handleDownloadEntradaXlsx = async (req: AuthenticatedRequest, res: express.Response) => {
   try {
     const remesa = await dataAdapter.getEntradaRemesaById(req.params.id);
     if (!remesa) return res.status(404).json({ error: 'Remesa no encontrada' });
 
-    const buffer = await generateEntradaOds(remesa);
-    const filename = (remesa.archivoOdsNombre || `${remesa.tituloOficial || 'Permisos_Marisma_Hinojos'}.ods`)
-      .replace(/[^\w.-]/g, '_');
+    const buffer = await buildEntradaXlsxForRemesa(remesa);
+    const filename = buildEntradaXlsxFilename(remesa.campana);
 
     await auditLog(req, 'DESCARGA_ODS_ENTRADA', 'ENTRADA', remesa.id, {
       archivo: filename,
     });
 
-    res.setHeader('Content-Type', 'application/vnd.oasis.opendocument.spreadsheet');
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`
+    );
     res.send(buffer);
   } catch (error: any) {
-    console.error('Error descargando ODS de entrada:', error);
+    console.error('Error descargando XLSX de entrada:', error);
     res.status(500).json({ error: error.message });
   }
-});
+};
+
+app.get('/api/entradas/:id/download-xlsx', handleDownloadEntradaXlsx);
+app.get('/api/entradas/:id/download-ods', handleDownloadEntradaXlsx);
 
 // Enviar remesa por correo electrónico
 app.post('/api/entradas/:id/enviar-email', async (req: AuthenticatedRequest, res) => {
@@ -1977,7 +1993,7 @@ app.post('/api/entradas/:id/enviar-email', async (req: AuthenticatedRequest, res
 
     try {
       const { destinatariosOverride } = req.body;
-      const odsBuffer = await generateEntradaOds(remesa);
+      const xlsxBuffer = await buildEntradaXlsxForRemesa(remesa);
 
       let currentUser: User | null = null;
       if (req.user) {
@@ -1998,7 +2014,7 @@ app.post('/api/entradas/:id/enviar-email', async (req: AuthenticatedRequest, res
 
       const sendResult = await sendEntradaEmail({
         remesa,
-        odsBuffer,
+        odsBuffer: xlsxBuffer,
         destinatariosOverride,
         user: currentUser,
       });
@@ -2006,7 +2022,7 @@ app.post('/api/entradas/:id/enviar-email', async (req: AuthenticatedRequest, res
       // Actualizar estado de la remesa a ENVIADO de forma definitiva
       const fechaEnvioEmail = new Date().toISOString();
       const destinatariosEmail = sendResult.recipients.join(', ');
-      const archivoOdsNombre = remesa.archivoOdsNombre || `${(remesa.tituloOficial || 'Permisos_Marisma').replace(/[^\w.-]/g, '_')}.ods`;
+      const archivoOdsNombre = buildEntradaXlsxFilename(remesa.campana);
 
       await dataAdapter.updateEntradaRemesaEstado(remesa.id, {
         estado: 'ENVIADO',

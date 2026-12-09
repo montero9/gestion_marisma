@@ -227,8 +227,11 @@ export async function sendEntradaEmail(params: {
 
   const transporter = createSmtpTransporter(config);
 
-  const cleanFileName = (remesa.archivoOdsNombre || `${remesa.tituloOficial || 'Permisos_Marisma_Hinojos'}.ods`)
-    .replace(/[^\w.-]/g, '_');
+  const shortCamp = (remesa.campana || '2026-2027')
+    .trim()
+    .replace(/\b20(\d{2})\b/g, '$1')
+    .replace(/[\\/:*?"<>|]/g, '-');
+  const cleanFileName = `SOLICITUD PERMISOS ENTRADA GANADEROS AYTO HINOJOS ${shortCamp}.xlsx`;
 
   const year =
     remesa.fechas && remesa.fechas.length > 0 && remesa.fechas[0]
@@ -262,12 +265,12 @@ export async function sendEntradaEmail(params: {
 
   const diasConAno = diasFormateados || `${remesa.tituloOficial || 'Permisos'} ${year}`;
 
-  // Preparar lista de archivos adjuntos (hoja ODS principal + guías sanitarias y documentos de animales)
+  // Preparar lista de archivos adjuntos (hoja XLSX principal + guías sanitarias y documentos de animales)
   const attachments: Array<{ filename: string; content: Buffer; contentType: string }> = [
     {
       filename: cleanFileName,
       content: odsBuffer,
-      contentType: 'application/vnd.oasis.opendocument.spreadsheet',
+      contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     },
   ];
 

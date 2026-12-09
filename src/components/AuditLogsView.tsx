@@ -86,6 +86,9 @@ export const AuditLogsView: React.FC = () => {
     if (act.includes('BACKUP') || act.includes('COPIA')) {
       return { label: 'Copia / Respaldo', bg: 'bg-purple-100 text-purple-800 border-purple-300' };
     }
+    if (act === 'DESCARGA_ODS_ENTRADA') {
+      return { label: 'Descarga XLSX', bg: 'bg-cyan-100 text-cyan-800 border-cyan-300' };
+    }
     if (act.includes('ODS')) {
       return { label: 'Descarga ODS', bg: 'bg-cyan-100 text-cyan-800 border-cyan-300' };
     }

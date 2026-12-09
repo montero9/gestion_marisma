@@ -149,6 +149,7 @@ export function mapEntradaPersonaRow(row: any, animales: EntradaAnimal[] = []): 
     fecha: row.fecha,
     esTitular: Boolean(row.es_titular),
     titularId: row.titular_id || null,
+    dni: row.dni || '',
     nombreApellidos: row.nombre_apellidos,
     ownerId: row.owner_id || null,
     faena: row.faena,

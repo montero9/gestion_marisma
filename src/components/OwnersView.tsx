@@ -802,16 +802,6 @@ const DeleteOwnerModal: React.FC<DeleteOwnerModalProps> = ({
     return acquireBodyScrollLock();
   }, []);
 
-  const dniInputRef = React.useRef<HTMLInputElement>(null);
-  React.useEffect(() => {
-    if (!owner) {
-      const timer = setTimeout(() => {
-        dniInputRef.current?.focus();
-      }, 50);
-      return () => clearTimeout(timer);
-    }
-  }, [owner]);
-
   // Animales asignados a este propietario en esta campaña
   const assignedAnimals = useMemo(() => {
     const cleanName = owner.nombreCompleto.trim().toLowerCase();
@@ -1611,16 +1601,6 @@ const AssociationsModal: React.FC<AssociationsModalProps> = ({
   React.useEffect(() => {
     return acquireBodyScrollLock();
   }, []);
-
-  const dniInputRef = React.useRef<HTMLInputElement>(null);
-  React.useEffect(() => {
-    if (!owner) {
-      const timer = setTimeout(() => {
-        dniInputRef.current?.focus();
-      }, 50);
-      return () => clearTimeout(timer);
-    }
-  }, [owner]);
 
   const [nombre, setNombre] = useState('');
   const [cif, setCif] = useState('');

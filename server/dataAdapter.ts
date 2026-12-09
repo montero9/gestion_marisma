@@ -940,6 +940,7 @@ export const dataAdapter = {
         fecha: p.fecha,
         es_titular: p.esTitular ? 1 : 0,
         titular_id: p.titularId || null,
+        dni: p.dni ? String(p.dni).trim().toUpperCase() : null,
         nombre_apellidos: p.nombreApellidos,
         owner_id: p.ownerId || null,
         faena: p.faena,

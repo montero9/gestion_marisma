@@ -584,21 +584,21 @@ export const ApiService = {
   },
 
   async downloadEntradaOds(id: string, defaultFilename?: string): Promise<void> {
-    const url = `${apiClient.getBaseUrl()}/api/entradas/${id}/download-ods`;
+    const url = `${apiClient.getBaseUrl()}/api/entradas/${id}/download-xlsx`;
     const token = apiClient.getToken();
     const headers: Record<string, string> = {};
     if (token) headers['Authorization'] = `Bearer ${token}`;
 
     const res = await fetch(url, { headers });
     if (!res.ok) {
-      throw new Error(`Error ${res.status}: no se pudo descargar el archivo ODS`);
+      throw new Error(`Error ${res.status}: no se pudo descargar el archivo XLSX`);
     }
 
     const blob = await res.blob();
     const downloadUrl = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = downloadUrl;
-    a.download = defaultFilename || `Permisos_Entrada_Hinojos_${id}.ods`;
+    a.download = defaultFilename || `Permisos_Entrada_Hinojos_${id}.xlsx`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

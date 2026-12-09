@@ -150,7 +150,7 @@ export const SmtpConfigView: React.FC = () => {
                 required
               />
               <p className="text-[11px] text-gray-500 mt-1">
-                Puede especificar uno o varios correos separados por comas. A estas direcciones se enviará el archivo .ODS oficial.
+                Puede especificar uno o varios correos separados por comas. A estas direcciones se enviará el archivo .XLSX oficial.
               </p>
             </div>
 

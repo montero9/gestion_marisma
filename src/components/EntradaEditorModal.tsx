@@ -27,7 +27,6 @@ import {
   AlertCircle,
   Clock,
   Car,
-  Phone,
   Search,
   Paperclip,
   Loader2,
@@ -76,9 +75,28 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
 }) => {
   const readOnly = readOnlyProp || currentUser.rol !== 'ADMINISTRADOR';
   const modalRef = React.useRef<HTMLDivElement>(null);
+  const titularDropdownRef = React.useRef<HTMLDivElement>(null);
+  const acompDropdownRef = React.useRef<HTMLDivElement>(null);
+  const autofillNonce = useMemo(() => Math.random().toString(36).slice(2, 8), []);
   const unsavedGuiasRef = React.useRef<
     Map<string, { guiaArchivoUrl: string; guiaDocumentoId?: string; animalId?: string | null }>
   >(new Map());
+
+  // Cerrar desplegables al hacer clic fuera del buscador (evita fallos de onBlur con botones)
+  useEffect(() => {
+    if (!isOpen) return;
+    const handlePointerDownOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (titularDropdownRef.current && !titularDropdownRef.current.contains(target)) {
+        setIsTitularDropdownOpen(false);
+      }
+      if (acompDropdownRef.current && !acompDropdownRef.current.contains(target)) {
+        setIsAcompDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDownOutside);
+    return () => document.removeEventListener('mousedown', handlePointerDownOutside);
+  }, [isOpen]);
 
   const cleanupUnsavedGuia = async (url?: string | null) => {
     if (!url) return;
@@ -169,14 +187,14 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen, onClose]);
-  // Solo equinos censados de la campaña correspondiente, desduplicados por microchip / plaza
+  // Animales censados (equinos y bovinos) de la campaña correspondiente, desduplicados por microchip/crotal o plaza
   const equinos = useMemo(() => {
     const targetCamp = remesa?.campana || activeCampaign;
     let list = animals.filter(
-      (a) => a.tipo === 'EQUINO' && (!a.campana || a.campana === targetCamp) && !a.esPlazaVacante
+      (a) => (!a.campana || a.campana === targetCamp) && !a.esPlazaVacante
     );
     if (list.length === 0) {
-      list = animals.filter((a) => a.tipo === 'EQUINO' && !a.esPlazaVacante);
+      list = animals.filter((a) => !a.esPlazaVacante);
     }
     const map = new Map<string, Animal>();
     for (const a of list) {
@@ -351,7 +369,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
   };
 
   const getDayName = (d: Date): string => {
-    const names = ['DOMINGO', 'LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO'];
+    const names = ['DOMINGO', 'LUNES', 'MARTES', 'MIÉRCOLES', 'JUEVES', 'VIERNES', 'SÁBADO'];
     return names[d.getDay()];
   };
 
@@ -392,7 +410,10 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
     }
 
     const fechasStr = dates.map(formatDateYMD);
-    const titulo = `PERMISOS PARA EL ${dates.map(formatDateDM).join(' Y ')}`;
+    const titulo =
+      dates.length > 1
+        ? `PERMISOS DE ENTRADA DE GANADEROS PARA LOS DÍAS ${dates.map(formatDateDM).join(' Y ')}`
+        : `PERMISOS DE ENTRADA DE GANADEROS PARA EL DÍA ${dates.map(formatDateDM).join(' Y ')}`;
     const shortRangeLabel = dates.map((dt) => `${getDayShortTitle(dt)} ${formatDateDM(dt)}`).join(' y ');
 
     return {
@@ -562,11 +583,12 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
       diaSemana: targetDay.diaSemana,
       fecha: targetDay.fecha,
       esTitular: true,
+      dni: '',
       nombreApellidos: '',
       faena: '',
       finca: 'MARISMA DE HINOJOS',
       matriculas: '',
-      telefono: '',
+      observacionesRaw: '',
       ordenFila: (formData.personas || []).length,
       animales: [],
     };
@@ -689,12 +711,12 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
       fecha: titular.fecha,
       esTitular: false,
       titularId: titular.id,
+      dni: owner?.dniCif || '',
       nombreApellidos: owner ? owner.nombreCompleto : cleanName,
       ownerId: owner?.id || null,
       faena: titular.faena,
       finca: titular.finca || 'MARISMA DE HINOJOS',
-      matriculas: titular.matriculas || '',
-      telefono: owner?.telefono || '',
+      matriculas: '',
       ordenFila: (formData.personas || []).length + 1,
       animales: [],
     };
@@ -783,7 +805,6 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
         }
         if (p.titularId === personaId) {
           const syncUpdates: Partial<EntradaPersona> = {};
-          if (updates.matriculas !== undefined) syncUpdates.matriculas = updates.matriculas;
           if (updates.faena !== undefined) syncUpdates.faena = updates.faena;
           return { ...p, ...syncUpdates };
         }
@@ -811,7 +832,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
 
     handleUpdatePersona(personaId, {
       nombreApellidos: owner.nombreCompleto,
-      telefono: owner.telefono || '',
+      dni: owner.dniCif || '',
       ownerId: owner.id || null,
     });
   };
@@ -844,7 +865,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
     if (existingEmptyAcomp) {
       handleUpdatePersona(existingEmptyAcomp.id, {
         nombreApellidos: owner.nombreCompleto,
-        telefono: owner.telefono || '',
+        dni: owner.dniCif || '',
         ownerId: owner.id || null,
       });
     } else {
@@ -855,12 +876,12 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
         fecha: titular.fecha,
         esTitular: false,
         titularId: titular.id,
+        dni: owner.dniCif || '',
         nombreApellidos: owner.nombreCompleto,
         ownerId: owner.id || null,
         faena: titular.faena,
         finca: titular.finca,
-        matriculas: titular.matriculas || '',
-        telefono: owner.telefono || '',
+        matriculas: '',
         ordenFila: (formData.personas || []).length + 1,
         animales: [],
       };
@@ -1021,13 +1042,36 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
     }
   };
 
-  // Limpiar borradores vacíos sin nombre antes de guardar o previsualizar
+  // Limpiar borradores vacíos y ordenar jerárquicamente por día: Titular seguido inmediatamente de sus acompañantes
   const getCleanedPersonas = (personasList: EntradaPersona[] = formData.personas || []) => {
     const valid = personasList.filter(
       (p) => p && typeof p.nombreApellidos === 'string' && p.nombreApellidos.trim().length > 0
     );
     const validTitularIds = new Set(valid.filter((p) => p.esTitular).map((p) => p.id));
-    return valid.filter((p) => p.esTitular || !p.titularId || validTitularIds.has(p.titularId));
+    const filtered = valid.filter((p) => p.esTitular || !p.titularId || validTitularIds.has(p.titularId));
+
+    const result: EntradaPersona[] = [];
+    const usedIds = new Set<string>();
+    const fechasEnLista = Array.from(new Set(filtered.map((p) => p.fecha || '')));
+
+    for (const fechaKey of fechasEnLista) {
+      const dayItems = filtered.filter((p) => (p.fecha || '') === fechaKey);
+      for (const titular of dayItems.filter((p) => p.esTitular)) {
+        result.push(titular);
+        usedIds.add(titular.id);
+        for (const acomp of dayItems.filter((p) => !p.esTitular && p.titularId === titular.id)) {
+          result.push(acomp);
+          usedIds.add(acomp.id);
+        }
+      }
+      for (const leftover of dayItems) {
+        if (!usedIds.has(leftover.id)) {
+          result.push(leftover);
+          usedIds.add(leftover.id);
+        }
+      }
+    }
+    return result;
   };
 
   // Validación unificada de titular, tipo de faena y duplicados antes de guardar o enviar
@@ -1050,6 +1094,25 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
       if (dayIdx >= 0) setSelectedDayIndex(dayIdx);
       setActiveTitularId(missingFaenaTitular.id);
       setWizardStep(2);
+      return null;
+    }
+
+    const missingAnimalsTitular = validPersonas.find(
+      (p) =>
+        p.esTitular &&
+        (p.faena === 'SOLTAR' || p.faena === 'RECOGER') &&
+        (!p.animales || p.animales.length === 0)
+    );
+    if (missingAnimalsTitular) {
+      await dialogService.showWarning(
+        `El titular "${missingAnimalsTitular.nombreApellidos}" tiene la faena ${missingAnimalsTitular.faena}, por lo que debe añadir al menos 1 animal en el Paso 4 ("Ganado y Guías") antes de guardar o descargar el documento.`,
+        'Animales Obligatorios'
+      );
+      const dayIdx = activeDays.findIndex((d) => d.fecha === missingAnimalsTitular.fecha);
+      if (dayIdx >= 0) setSelectedDayIndex(dayIdx);
+      setActiveTitularId(missingAnimalsTitular.id);
+      setWizardStep(4);
+      setActiveTab('DATOS');
       return null;
     }
 
@@ -1098,15 +1161,19 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
     }
   };
 
-  // Descargar ODS directo
+  // Descargar XLSX directo
   const handleDownloadOds = async () => {
     try {
       const saved = await handleSave(true);
       if (!saved) return;
-      const cleanFileName = `${(saved.tituloOficial || 'Permisos_Marisma').replace(/[^\w.-]/g, '_')}.ods`;
+      const shortCamp = (saved.campana || activeCampaign || '2026-2027')
+        .trim()
+        .replace(/\b20(\d{2})\b/g, '$1')
+        .replace(/[\\/:*?"<>|]/g, '-');
+      const cleanFileName = `SOLICITUD PERMISOS ENTRADA GANADEROS AYTO HINOJOS ${shortCamp}.xlsx`;
       await ApiService.downloadEntradaOds(saved.id, cleanFileName);
     } catch (err: any) {
-      dialogService.showError('Error al descargar el archivo ODS: ' + err.message);
+      dialogService.showError('Error al descargar el archivo XLSX: ' + err.message);
     }
   };
 
@@ -1349,7 +1416,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                   activeTab === 'PREVIEW' ? 'bg-white text-emerald-900 shadow-xs' : 'text-emerald-200 hover:text-white'
                 }`}
               >
-                Vista Oficial ODS
+                Vista Oficial XLSX
               </button>
             </div>
 
@@ -1550,11 +1617,11 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Previsualización y edición del Título Oficial ODS */}
+                  {/* Previsualización y edición del Título Oficial XLSX */}
                   <div className="bg-gray-50 border border-gray-200 rounded-xl p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label htmlFor="titulo-oficial-ods" className="block text-xs font-bold text-gray-700 mb-1">
-                        Título Oficial en el Archivo ODS
+                        Título Oficial en el Archivo XLSX
                       </label>
                       <input
                         id="titulo-oficial-ods"
@@ -1743,22 +1810,31 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                           </div>
 
                           {/* Buscador Único Integrado para Titular */}
-                          <div className="relative">
-                            <label htmlFor="titular-combobox-input" className="block text-xs font-bold text-gray-700 mb-1">
+                          <div ref={titularDropdownRef} className="relative">
+                            <span className="block text-xs font-bold text-gray-700 mb-1">
                               Titular (buscar en censo o escribir nombre)
-                            </label>
+                            </span>
                             <div className="relative">
                               <Search className="w-4 h-4 text-emerald-700 absolute left-3 top-2.5 pointer-events-none" aria-hidden="true" />
                               <input
-                                id="titular-combobox-input"
+                                id={`fld-${autofillNonce}-${activeTitular.id}-t`}
+                                name={`fld-${autofillNonce}-${activeTitular.id}-t`}
                                 type="text"
+                                role="combobox"
+                                aria-label="Buscar titular en censo o escribir nombre"
+                                aria-autocomplete="list"
+                                aria-expanded={isTitularDropdownOpen}
+                                autoComplete="one-time-code"
+                                data-lpignore="true"
+                                data-form-type="other"
+                                spellCheck={false}
                                 disabled={readOnly}
                                 value={activeTitular.nombreApellidos}
                                 onFocus={() => {
                                   if (!readOnly) setIsTitularDropdownOpen(true);
                                 }}
-                                onBlur={() => {
-                                  setTimeout(() => setIsTitularDropdownOpen(false), 150);
+                                onClick={() => {
+                                  if (!readOnly) setIsTitularDropdownOpen(true);
                                 }}
                                 onChange={(e) => {
                                   handleUpdatePersona(activeTitular.id, {
@@ -1778,7 +1854,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                   onClick={() => {
                                     handleUpdatePersona(activeTitular.id, {
                                       nombreApellidos: '',
-                                      telefono: '',
+                                      dni: '',
                                       ownerId: null,
                                     });
                                     setIsTitularDropdownOpen(true);
@@ -1812,7 +1888,6 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                       <p className="text-xs font-bold text-gray-900">{owner.nombreCompleto}</p>
                                       <p className="text-[11px] text-gray-500 font-mono">
                                         {owner.dniCif ? `DNI: ${owner.dniCif}` : 'Sin DNI'}
-                                        {owner.telefono ? ` · Tel: ${owner.telefono}` : ''}
                                       </p>
                                     </div>
                                     <span className="text-[11px] font-bold text-emerald-700 shrink-0">Seleccionar</span>
@@ -1822,37 +1897,63 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                             )}
                           </div>
 
-                          {/* Matrículas y Teléfono */}
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {/* DNI, Matrícula (para Observaciones) y Observaciones */}
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div>
-                              <label htmlFor="vehiculo-matriculas" className="block text-xs font-bold text-gray-700 mb-1 flex items-center gap-1">
-                                <Car className="w-3.5 h-3.5 text-gray-500" aria-hidden="true" />
-                                <span>Matrículas del Vehículo</span>
-                              </label>
+                              <span className="block text-xs font-bold text-gray-700 mb-1">
+                                DNI del Titular
+                              </span>
                               <input
-                                id="vehiculo-matriculas"
+                                id={`fld-${autofillNonce}-${activeTitular.id}-dni`}
+                                name={`fld-${autofillNonce}-${activeTitular.id}-dni`}
                                 type="text"
+                                autoComplete="one-time-code"
+                                data-lpignore="true"
+                                data-form-type="other"
                                 disabled={readOnly}
-                                value={activeTitular.matriculas || ''}
-                                onChange={(e) => handleUpdatePersona(activeTitular.id, { matriculas: e.target.value })}
-                                placeholder="1633HRP"
-                                className="w-full text-xs sm:text-sm px-3 py-2 bg-white border border-gray-300 rounded-xl focus:ring-2 focus:ring-emerald-600 font-mono disabled:bg-gray-50"
+                                value={activeTitular.dni || ''}
+                                onChange={(e) => handleUpdatePersona(activeTitular.id, { dni: e.target.value.toUpperCase() })}
+                                placeholder="ej. 12345678A"
+                                className="w-full text-xs sm:text-sm px-3 py-2 bg-white border border-gray-300 rounded-xl focus:ring-2 focus:ring-emerald-600 font-mono uppercase disabled:bg-gray-50"
                               />
                             </div>
 
                             <div>
-                              <label htmlFor="vehiculo-telefono" className="block text-xs font-bold text-gray-700 mb-1 flex items-center gap-1">
-                                <Phone className="w-3.5 h-3.5 text-gray-500" aria-hidden="true" />
-                                <span>Teléfono del Titular</span>
-                              </label>
+                              <span className="block text-xs font-bold text-gray-700 mb-1 flex items-center gap-1">
+                                <Car className="w-3.5 h-3.5 text-gray-500" aria-hidden="true" />
+                                <span>Matrícula (Observaciones)</span>
+                              </span>
                               <input
-                                id="vehiculo-telefono"
+                                id={`fld-${autofillNonce}-${activeTitular.id}-mat`}
+                                name={`fld-${autofillNonce}-${activeTitular.id}-mat`}
                                 type="text"
+                                autoComplete="one-time-code"
+                                data-lpignore="true"
+                                data-form-type="other"
                                 disabled={readOnly}
-                                value={activeTitular.telefono || ''}
-                                onChange={(e) => handleUpdatePersona(activeTitular.id, { telefono: e.target.value })}
-                                placeholder="600112233"
-                                className="w-full text-xs sm:text-sm px-3 py-2 bg-white border border-gray-300 rounded-xl focus:ring-2 focus:ring-emerald-600 disabled:bg-gray-50"
+                                value={activeTitular.matriculas || ''}
+                                onChange={(e) => handleUpdatePersona(activeTitular.id, { matriculas: e.target.value.toUpperCase() })}
+                                placeholder="ej. 1012HBB, 1010GHG"
+                                className="w-full text-xs sm:text-sm px-3 py-2 bg-white border border-gray-300 rounded-xl focus:ring-2 focus:ring-emerald-600 font-mono uppercase disabled:bg-gray-50"
+                              />
+                            </div>
+
+                            <div>
+                              <span className="block text-xs font-bold text-gray-700 mb-1">
+                                Observaciones adicionales
+                              </span>
+                              <input
+                                id={`fld-${autofillNonce}-${activeTitular.id}-obs`}
+                                name={`fld-${autofillNonce}-${activeTitular.id}-obs`}
+                                type="text"
+                                autoComplete="one-time-code"
+                                data-lpignore="true"
+                                data-form-type="other"
+                                disabled={readOnly}
+                                value={activeTitular.observacionesRaw || ''}
+                                onChange={(e) => handleUpdatePersona(activeTitular.id, { observacionesRaw: e.target.value.toUpperCase() })}
+                                placeholder="Opcional..."
+                                className="w-full text-xs sm:text-sm px-3 py-2 bg-white border border-gray-300 rounded-xl focus:ring-2 focus:ring-emerald-600 uppercase disabled:bg-gray-50"
                               />
                             </div>
                           </div>
@@ -1944,18 +2045,25 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
 
                               {/* Buscador Inline Único para Acompañantes */}
                               {!readOnly && (
-                                <div className="relative">
+                                <div ref={acompDropdownRef} className="relative">
                                   <div className="flex items-center gap-2">
                                     <div className="relative flex-1">
                                       <Search className="w-4 h-4 text-emerald-700 absolute left-3 top-2.5 pointer-events-none" aria-hidden="true" />
                                       <input
                                         type="text"
+                                        role="combobox"
+                                        aria-autocomplete="list"
+                                        aria-expanded={isAcompDropdownOpen}
+                                        id={`fld-${autofillNonce}-acomp-s`}
+                                        name={`fld-${autofillNonce}-acomp-s`}
+                                        autoComplete="one-time-code"
+                                        data-lpignore="true"
+                                        data-form-type="other"
+                                        spellCheck={false}
                                         aria-label="Buscar acompañante en el censo o escribir nombre nuevo"
                                         value={acompananteQuery}
                                         onFocus={() => setIsAcompDropdownOpen(true)}
-                                        onBlur={() => {
-                                          setTimeout(() => setIsAcompDropdownOpen(false), 150);
-                                        }}
+                                        onClick={() => setIsAcompDropdownOpen(true)}
                                         onChange={(e) => {
                                           setAcompananteQuery(e.target.value);
                                           setIsAcompDropdownOpen(true);
@@ -2006,7 +2114,6 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                             <p className="text-xs font-bold text-gray-900">{owner.nombreCompleto}</p>
                                             <p className="text-[11px] text-gray-500 font-mono">
                                               {owner.dniCif ? `DNI: ${owner.dniCif}` : 'Sin DNI'}
-                                              {owner.telefono ? ` · Tel: ${owner.telefono}` : ''}
                                             </p>
                                           </div>
                                           <Plus className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
@@ -2048,12 +2155,17 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                       <div className="flex items-center gap-2 shrink-0">
                                         <input
                                           type="text"
+                                          id={`fld-${autofillNonce}-acomp-dni-${acomp.id}`}
+                                          name={`fld-${autofillNonce}-acomp-dni-${acomp.id}`}
+                                          autoComplete="one-time-code"
+                                          data-lpignore="true"
+                                          data-form-type="other"
                                           disabled={readOnly}
-                                          aria-label={`Teléfono de ${acomp.nombreApellidos}`}
-                                          value={acomp.telefono || ''}
-                                          onChange={(e) => handleUpdatePersona(acomp.id, { telefono: e.target.value })}
-                                          placeholder="Teléfono..."
-                                          className="w-32 text-xs px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-600 disabled:bg-gray-50"
+                                          aria-label={`DNI de ${acomp.nombreApellidos}`}
+                                          value={acomp.dni || ''}
+                                          onChange={(e) => handleUpdatePersona(acomp.id, { dni: e.target.value.toUpperCase() })}
+                                          placeholder="DNI..."
+                                          className="w-32 text-xs px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-600 font-mono uppercase disabled:bg-gray-50"
                                         />
                                         {!readOnly && (
                                           <button
@@ -2178,7 +2290,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                   <span aria-hidden="true">🐎</span>
                                   <span>
                                     {requiresAnimals
-                                      ? `Equinos a ${activeTitular.faena === 'RECOGER' ? 'Recoger' : 'Soltar'} y Guías Sanitarias`
+                                      ? `Animales a ${activeTitular.faena === 'RECOGER' ? 'Recoger' : 'Soltar'} y Guías Sanitarias`
                                       : `Resumen de Faena (${activeTitular.faena})`}
                                   </span>
                                 </h3>
@@ -2204,12 +2316,12 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                   {/* Equinos sugeridos automáticamente del Titular */}
                                   <div className="space-y-2">
                                     <p className="text-xs font-bold text-gray-700">
-                                      Equinos censados de {activeTitular.nombreApellidos} (marca los que entran o salen):
+                                      Animales censados de {activeTitular.nombreApellidos} (marca al menos 1 si la faena es {activeTitular.faena}):
                                     </p>
 
                                     {titularOwnEquinos.length === 0 ? (
                                       <div className="p-3 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-500 italic">
-                                        Este titular no tiene equinos censados disponibles en esta campaña (o ya están añadidos). Usa la opción inferior para buscar otro animal.
+                                        Este titular no tiene animales censados disponibles en esta campaña (o ya están añadidos). Usa la opción inferior para buscar otro animal o dar de alta uno manual.
                                       </div>
                                     ) : (
                                       <div className="space-y-2">
@@ -2246,10 +2358,11 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                                 />
                                                 <div className="min-w-0">
                                                   <p className="text-xs sm:text-sm font-bold text-gray-900 truncate">
+                                                    {eq.tipo === 'BOVINO' ? '🐂 ' : '🐎 '}
                                                     {eq.nombreAnimal || 'Sin nombre'} · Plaza {eq.plazaNumero}
                                                   </p>
                                                   <p className="text-[11px] text-gray-500 font-mono">
-                                                    Chip {eq.identificacion1 || '—'}
+                                                    {eq.tipo === 'BOVINO' ? 'Crotal' : 'Chip'} {eq.identificacion1 || '—'}
                                                   </p>
                                                 </div>
                                               </label>
@@ -2379,6 +2492,12 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                                 <Search className="w-4 h-4 text-emerald-700 absolute left-3 top-2" aria-hidden="true" />
                                                 <input
                                                   type="text"
+                                                  id={`fld-${autofillNonce}-ani-s`}
+                                                  name={`fld-${autofillNonce}-ani-s`}
+                                                  autoComplete="one-time-code"
+                                                  data-lpignore="true"
+                                                  data-form-type="other"
+                                                  spellCheck={false}
                                                   value={animalSearchQuery}
                                                   onChange={(e) => setAnimalSearchQuery(e.target.value)}
                                                   placeholder="Buscar por Plaza (HIxxx), Microchip, Nombre o Propietario..."
@@ -2438,7 +2557,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                   className="px-4 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 text-xs sm:text-sm font-bold rounded-xl transition flex items-center gap-1.5 cursor-pointer"
                                 >
                                   <Eye className="w-4 h-4 text-emerald-700" aria-hidden="true" />
-                                  <span>Ver Vista Oficial ODS</span>
+                                  <span>Ver Vista Oficial XLSX</span>
                                 </button>
                               </div>
                             </div>
@@ -2463,12 +2582,23 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
               )}
             </>
           ) : (
-            /* Vista Previa Oficial ODS */
+            /* Vista Previa Oficial XLSX */
             <div className="space-y-4">
+              {cleanedPersonasForPreview.some(
+                (p) => p.esTitular && (p.faena === 'SOLTAR' || p.faena === 'RECOGER') && (!p.animales || p.animales.length === 0)
+              ) && (
+                <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-900 font-semibold flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    Hay titulares con faena SOLTAR o RECOGER sin animales asignados. Añade al menos 1 animal en el Paso 4 para que aparezca el conteo y sus plazas/chips antes de guardar o descargar.
+                  </span>
+                </div>
+              )}
+
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-xs font-black uppercase tracking-wider text-gray-800">
-                    Previsualización Exacta del Documento Oficial
+                    Previsualización Exacta del Documento Oficial (.XLSX)
                   </h3>
                 </div>
 
@@ -2478,69 +2608,108 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                   className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-lg transition flex items-center gap-1.5 shadow-sm cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>Descargar .ODS</span>
+                  <span>Descargar .XLSX</span>
                 </button>
               </div>
 
-              {/* Tabla estética idéntica al ODS */}
-              <div className="border border-gray-300 rounded-xl overflow-hidden shadow-xs">
+              {/* Tabla estética idéntica al XLSX oficial */}
+              <div className="border-2 border-gray-800 rounded-xl overflow-hidden shadow-xs bg-white">
                 {/* Cabecera del Documento */}
-                <div className="bg-[#f2f2f2] p-3 text-center border-b border-gray-300">
-                  <span className="font-bold text-sm text-gray-900 tracking-wide uppercase">
-                    {formData.tituloOficial || 'PERMISOS PARA EL ACCESO A LA MARISMA'}
+                <div className="pt-2.5 pb-1 text-center bg-white">
+                  <span className="font-bold underline text-xs sm:text-sm text-gray-900 tracking-wide uppercase">
+                    AYUNTAMIENTO DE HINOJOS
+                  </span>
+                </div>
+                <div className="bg-[#FF8000] px-3 py-1.5 text-center border-y border-gray-800 mx-4 mb-2">
+                  <span className="font-bold text-xs sm:text-sm text-gray-900 tracking-wide uppercase">
+                    {formData.tituloOficial || 'PERMISOS DE ENTRADA DE GANADEROS A LA MARISMA DE HINOJOS'}
                   </span>
                 </div>
 
                 <div className="overflow-x-auto">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-[#e6e6e6] text-gray-800 font-bold border-b border-gray-300 text-[11px]">
+                  <table className="w-full text-xs text-center border-collapse">
+                    <thead className="bg-[#FF8000] text-gray-900 font-bold border-y-2 border-gray-800 text-[11px]">
                       <tr>
-                        <th className="p-2 border-r border-gray-300">DIA ENTRADA</th>
-                        <th className="p-2 border-r border-gray-300">NOMBRE Y APELLIDOS</th>
-                        <th className="p-2 border-r border-gray-300 text-center">FAENA</th>
-                        <th className="p-2 border-r border-gray-300">FINCA</th>
-                        <th className="p-2 border-r border-gray-300 font-mono">MATRICULAS</th>
-                        <th className="p-2 border-r border-gray-300">TELEFONO</th>
-                        <th className="p-2 font-mono">OBSERVACIONES</th>
+                        <th className="p-2 border-r-2 border-gray-800 underline">DIA ENTRADA</th>
+                        <th className="p-2 border-r-2 border-gray-800 underline">DNI</th>
+                        <th className="p-2 border-r-2 border-gray-800 underline">NOMBRE Y APELLIDOS</th>
+                        <th className="p-2 border-r-2 border-gray-800 underline">FAENA</th>
+                        <th className="p-2 border-r-2 border-gray-800 underline">PLAZA/S</th>
+                        <th className="p-2 border-r-2 border-gray-800 underline">MICROCHIP/CROTAL</th>
+                        <th className="p-2 border-r-2 border-gray-800 underline">FINCA</th>
+                        <th className="p-2 underline">OBSERVACIONES</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-gray-200">
-                      {cleanedPersonasForPreview.length === 0 ? (
-                        <tr>
-                          <td colSpan={7} className="p-6 text-center text-gray-400 italic">
-                            No hay personas asignadas en la remesa.
-                          </td>
-                        </tr>
-                      ) : (
-                        cleanedPersonasForPreview.map((p) => {
-                          const faenaStr = p.esTitular ? p.faena.toUpperCase() : '“';
-                          const matriculasStr = p.esTitular ? p.matriculas || '' : '“';
-                          const telefonoStr = p.esTitular ? p.telefono || '' : '“';
-                          const obsStr = p.esTitular
-                            ? (p.animales || [])
-                                .map((a) => `${a.plazaNumero} (${a.identificacionChip})`)
-                                .join(' + ') || (p.faena === 'REPASAR' ? '' : p.observacionesRaw || '')
-                            : '“';
+                    <tbody>
+                      {(() => {
+                        const dayGroups = activeDays.length > 0
+                          ? activeDays.map((d) => ({
+                              key: d.fecha,
+                              diaLabel: d.diaSemana,
+                              personas: cleanedPersonasForPreview.filter((p) => p.fecha === d.fecha),
+                            }))
+                          : [{ key: 'ALL', diaLabel: '', personas: cleanedPersonasForPreview }];
 
-                          return (
-                            <tr key={p.id} className="hover:bg-gray-50/80">
-                              <td className="p-2 font-bold border-r border-gray-200">{p.diaSemana}</td>
-                              <td className="p-2 border-r border-gray-200 font-medium">
-                                {p.nombreApellidos || '—'}
-                              </td>
-                              <td className="p-2 text-center border-r border-gray-200 font-bold">
-                                {faenaStr}
-                              </td>
-                              <td className="p-2 border-r border-gray-200">MARISMA DE HINOJOS</td>
-                              <td className="p-2 border-r border-gray-200 font-mono text-[11px]">
-                                {matriculasStr}
-                              </td>
-                              <td className="p-2 border-r border-gray-200">{telefonoStr}</td>
-                              <td className="p-2 font-mono text-[11px] text-gray-700">{obsStr}</td>
-                            </tr>
-                          );
-                        })
-                      )}
+                        const rows: React.ReactNode[] = [];
+                        dayGroups.forEach((group, gIdx) => {
+                          const totalSlots = Math.max(7, group.personas.length);
+                          for (let i = 0; i < totalSlots; i++) {
+                            const p = group.personas[i];
+                            const isDayDivider = gIdx > 0 && i === 0;
+                            const ownerDni = p?.ownerId
+                              ? owners.find((o) => o.id === p.ownerId)?.dniCif || ''
+                              : '';
+                            const dniStr = p ? (p.dni || ownerDni).toUpperCase() : '';
+                            const nombreStr = p ? (p.nombreApellidos || '').toUpperCase() : '';
+                            const baseFaena = p ? (p.faena || 'REPASAR').toUpperCase() : '';
+                            const animalCount = p?.animales?.length || 0;
+                            const faenaStr = !p
+                              ? ''
+                              : p.esTitular
+                              ? (baseFaena === 'RECOGER' || baseFaena === 'SOLTAR') && animalCount > 0
+                                ? `${baseFaena} ${animalCount}`
+                                : baseFaena
+                              : 'ACOMPAÑANDO';
+                            const plazasStr =
+                              p && p.esTitular && p.animales?.length
+                                ? p.animales.map((a) => (a.plazaNumero || '').toUpperCase()).filter(Boolean).join(' ')
+                                : '';
+                            const chipsStr =
+                              p && p.esTitular && p.animales?.length
+                                ? p.animales.map((a) => a.identificacionChip || '').filter(Boolean).join(' ')
+                                : '';
+                            const rawMat = p ? (p.matriculas || '').trim().toUpperCase() : '';
+                            const matFormatted = rawMat
+                              ? rawMat.startsWith('MATRICULA')
+                                ? rawMat
+                                : `MATRICULAS: ${rawMat}`
+                              : '';
+                            const obsStr =
+                              p && p.esTitular
+                                ? [matFormatted, (p.observacionesRaw || '').trim().toUpperCase()]
+                                    .filter(Boolean)
+                                    .join(' · ')
+                                : '';
+
+                            rows.push(
+                              <tr
+                                key={`${group.key}-${i}`}
+                                className={`hover:bg-gray-50/80 ${isDayDivider ? 'border-t-2 border-gray-500' : 'border-t border-gray-200'}`}
+                              >
+                                <td className="p-2 border-r-2 border-gray-800">{group.diaLabel}</td>
+                                <td className="p-2 border-r-2 border-gray-800 font-mono text-[11px]">{dniStr}</td>
+                                <td className="p-2 border-r-2 border-gray-800 font-medium">{nombreStr}</td>
+                                <td className="p-2 border-r-2 border-gray-800 font-medium">{faenaStr}</td>
+                                <td className="p-2 border-r-2 border-gray-800 font-mono text-[11px]">{plazasStr}</td>
+                                <td className="p-2 border-r-2 border-gray-800 font-mono text-[11px]">{chipsStr}</td>
+                                <td className="p-2 border-r-2 border-gray-800">MARISMA DE HINOJOS</td>
+                                <td className="p-2 text-center font-bold text-[11px] text-gray-800">{obsStr}</td>
+                              </tr>
+                            );
+                          }
+                        });
+                        return rows;
+                      })()}
                     </tbody>
                   </table>
                 </div>
@@ -2576,7 +2745,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
               className="px-3.5 py-2 bg-white hover:bg-gray-100 text-gray-700 border border-gray-300 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
             >
               <Download className="w-3.5 h-3.5 text-gray-600" />
-              <span>Descargar .ODS</span>
+              <span>Descargar .XLSX</span>
             </button>
 
             {!readOnly && (

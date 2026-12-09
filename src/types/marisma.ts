@@ -214,6 +214,7 @@ export interface EntradaPersona {
   fecha: string; // YYYY-MM-DD
   esTitular: boolean;
   titularId?: string | null;
+  dni?: string;
   nombreApellidos: string;
   ownerId?: string | null;
   faena: string; // 'REPASAR' | 'SOLTAR' | 'RECOGER' | custom

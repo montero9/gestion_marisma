@@ -159,10 +159,14 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
   const handleDownloadOds = async (remesa: EntradaRemesa) => {
     setProcessingId(remesa.id);
     try {
-      const filename = `${(remesa.tituloOficial || 'Permisos_Marisma').replace(/[^\w.-]/g, '_')}.ods`;
+      const shortCamp = (remesa.campana || '2026-2027')
+        .trim()
+        .replace(/\b20(\d{2})\b/g, '$1')
+        .replace(/[\\/:*?"<>|]/g, '-');
+      const filename = `SOLICITUD PERMISOS ENTRADA GANADEROS AYTO HINOJOS ${shortCamp}.xlsx`;
       await ApiService.downloadEntradaOds(remesa.id, filename);
     } catch (err: any) {
-      dialogService.showError('Error al descargar el archivo ODS: ' + err.message);
+      dialogService.showError('Error al descargar el archivo XLSX: ' + err.message);
     } finally {
       setProcessingId(null);
     }
@@ -509,12 +513,12 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
                     type="button"
                     onClick={() => handleDownloadOds(remesa)}
                     disabled={isProcessing}
-                    aria-label={`Descargar archivo ODS de remesa ${remesa.tituloOficial}`}
+                    aria-label={`Descargar archivo XLSX de remesa ${remesa.tituloOficial}`}
                     className="p-1.5 bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-200 rounded-lg text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
-                    title="Descargar archivo oficial .ODS"
+                    title="Descargar archivo oficial .XLSX"
                   >
                     <Download className="w-3.5 h-3.5 text-gray-600" aria-hidden="true" />
-                    <span className="hidden lg:inline text-[11px]">ODS</span>
+                    <span className="hidden lg:inline text-[11px]">XLSX</span>
                   </button>
 
                   {isReadOnlyUser ? (
