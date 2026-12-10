@@ -28,7 +28,59 @@ import {
   Info,
   Sparkles,
   AlertCircle,
+  Loader2,
 } from 'lucide-react';
+
+function useBeforeUnloadGuard(isActive: boolean) {
+  useEffect(() => {
+    if (!isActive) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [isActive]);
+}
+
+const ModalBlockingOverlay: React.FC<{
+  visible: boolean;
+  title: string;
+  tone?: 'emerald' | 'rose';
+}> = ({ visible, title, tone = 'emerald' }) => {
+  if (!visible) return null;
+  const isRose = tone === 'rose';
+  return (
+    <div
+      className="absolute inset-0 z-50 bg-white/80 backdrop-blur-xs flex flex-col items-center justify-center p-6 text-center select-none"
+      aria-busy="true"
+      role="status"
+    >
+      <div
+        className={`bg-white border ${
+          isRose ? 'border-rose-200' : 'border-emerald-200'
+        } rounded-2xl shadow-xl px-6 py-5 max-w-sm space-y-3`}
+      >
+        <div
+          className={`w-12 h-12 rounded-full ${
+            isRose ? 'bg-rose-50 border-rose-200' : 'bg-emerald-50 border-emerald-200'
+          } border flex items-center justify-center mx-auto`}
+        >
+          <Loader2
+            className={`w-6 h-6 ${isRose ? 'text-rose-700' : 'text-emerald-700'} animate-spin`}
+            aria-hidden="true"
+          />
+        </div>
+        <p className="text-sm sm:text-base font-extrabold text-gray-900">{title}</p>
+        <p className="text-xs text-gray-600 leading-relaxed">
+          Por favor, espera unos segundos y no recargues ni cierres esta ventana hasta que se complete la operación.
+        </p>
+      </div>
+    </div>
+  );
+};
 
 interface OwnersViewProps {
   owners: Owner[];
@@ -66,6 +118,7 @@ export const OwnersView: React.FC<OwnersViewProps> = ({
   const [ownerToDelete, setOwnerToDelete] = useState<Owner | null>(null);
   const [targetOwnerForAnimals, setTargetOwnerForAnimals] = useState<string>('');
   const [isDeleting, setIsDeleting] = useState(false);
+  const isDeletingRef = useRef(false);
 
   // Ordenación y filtros
   const [selectedAsociacionFilter, setSelectedAsociacionFilter] = useState<string>('TODAS');
@@ -189,6 +242,8 @@ export const OwnersView: React.FC<OwnersViewProps> = ({
   };
 
   const executeDeleteOwner = async (ownerId: string, reassignAnimalesTo?: string) => {
+    if (isDeletingRef.current) return;
+    isDeletingRef.current = true;
     setIsDeleting(true);
     try {
       await onDeleteOwner(ownerId, reassignAnimalesTo);
@@ -206,6 +261,7 @@ export const OwnersView: React.FC<OwnersViewProps> = ({
         message: err.message || 'Error al eliminar el ganadero.',
       });
     } finally {
+      isDeletingRef.current = false;
       setIsDeleting(false);
     }
   };
@@ -745,6 +801,7 @@ export const OwnersView: React.FC<OwnersViewProps> = ({
                 type: 'error',
                 message: err.message || 'Error al guardar el ganadero.',
               });
+              throw err;
             }
           }}
         />
@@ -758,7 +815,10 @@ export const OwnersView: React.FC<OwnersViewProps> = ({
           campaignOwners={campaignOwners}
           activeCampaign={activeCampaign}
           isDeleting={isDeleting}
-          onClose={() => setOwnerToDelete(null)}
+          onClose={() => {
+            if (isDeletingRef.current) return;
+            setOwnerToDelete(null);
+          }}
           onConfirm={(targetOwner) => executeDeleteOwner(ownerToDelete.id, targetOwner)}
         />
       )}
@@ -802,6 +862,8 @@ const DeleteOwnerModal: React.FC<DeleteOwnerModalProps> = ({
     return acquireBodyScrollLock();
   }, []);
 
+  useBeforeUnloadGuard(isDeleting);
+
   // Animales asignados a este propietario en esta campaña
   const assignedAnimals = useMemo(() => {
     const cleanName = owner.nombreCompleto.trim().toLowerCase();
@@ -826,6 +888,7 @@ const DeleteOwnerModal: React.FC<DeleteOwnerModalProps> = ({
   const hasAnimals = assignedAnimals.length > 0;
 
   const handleConfirm = () => {
+    if (isDeleting) return;
     if (hasAnimals) {
       if (!selectedRecipient) {
         setErrorMsg('Debe seleccionar obligatoriamente un ganadero receptor para los animales.');
@@ -839,7 +902,12 @@ const DeleteOwnerModal: React.FC<DeleteOwnerModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs overscroll-contain">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full flex flex-col overflow-hidden border border-gray-200 animate-in fade-in zoom-in-95 duration-150">
+      <div className="relative bg-white rounded-2xl shadow-2xl max-w-lg w-full flex flex-col overflow-hidden border border-gray-200 animate-in fade-in zoom-in-95 duration-150">
+        <ModalBlockingOverlay
+          visible={isDeleting}
+          title={hasAnimals ? 'Reasignando animales y eliminando ganadero...' : 'Eliminando ganadero...'}
+          tone="rose"
+        />
         <div
           className={`px-5 py-4 flex items-center justify-between shrink-0 text-white ${
             hasAnimals ? 'bg-amber-700' : 'bg-rose-700'
@@ -1021,7 +1089,15 @@ const OwnerModal: React.FC<OwnerModalProps> = ({
   const [asociacion, setAsociacion] = useState(owner?.asociacion || '');
   const [notas, setNotas] = useState(owner?.notas || '');
   const [isSaving, setIsSaving] = useState(false);
+  const isSavingRef = useRef(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useBeforeUnloadGuard(isSaving);
+
+  const handleSafeClose = () => {
+    if (isSavingRef.current) return;
+    onClose();
+  };
 
   // Validación oficial de letra y formato de DNI, NIE y CIF español
   const validateDniNieCif = (val: string): { isValid: boolean; message?: string; expectedLetter?: string } => {
@@ -1203,6 +1279,7 @@ const OwnerModal: React.FC<OwnerModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSavingRef.current) return;
     const cDni = dniCif.trim().toUpperCase();
     const cName = nombreCompleto.trim().toUpperCase();
 
@@ -1259,24 +1336,33 @@ const OwnerModal: React.FC<OwnerModalProps> = ({
       notas: notas.trim(),
     };
 
+    isSavingRef.current = true;
     setIsSaving(true);
     setErrorMsg(null);
     try {
       await onSave(saved);
     } catch (err: any) {
       setErrorMsg(err.message || 'Error al guardar los datos');
+    } finally {
+      isSavingRef.current = false;
       setIsSaving(false);
     }
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs overscroll-contain">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden border border-gray-200">
+      <div className="relative bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden border border-gray-200">
+        <ModalBlockingOverlay visible={isSaving} title="Guardando propietario..." />
         <div className="bg-[#0b5333] text-white px-5 py-4 flex items-center justify-between shrink-0">
           <h2 className="text-base font-bold">
             {owner ? `Editar Propietario: ${owner.nombreCompleto}` : 'Nuevo Propietario'}
           </h2>
-          <button onClick={onClose} className="p-1 rounded text-emerald-200 hover:text-white">
+          <button
+            type="button"
+            onClick={handleSafeClose}
+            disabled={isSaving}
+            className="p-1 rounded text-emerald-200 hover:text-white disabled:opacity-50"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -1311,7 +1397,7 @@ const OwnerModal: React.FC<OwnerModalProps> = ({
                 setDniCif(e.target.value.toUpperCase());
                 if (errorMsg) setErrorMsg(null);
               }}
-              placeholder="ej. 29871234A o B12345678"
+              placeholder="EJ. 29871234A O B12345678"
               className={`w-full text-xs sm:text-sm px-3.5 py-2.5 border rounded-lg uppercase font-mono font-bold transition ${
                 duplicateInCurrentCampaign
                   ? 'border-rose-500 bg-rose-50/70 text-rose-950 ring-2 ring-rose-400'
@@ -1409,7 +1495,7 @@ const OwnerModal: React.FC<OwnerModalProps> = ({
                 setNombreCompleto(e.target.value.toUpperCase());
                 if (errorMsg) setErrorMsg(null);
               }}
-              placeholder="Ej. Juan Pérez García"
+              placeholder="EJ. JUAN PÉREZ GARCÍA"
               className={`w-full text-xs sm:text-sm px-3 py-2 border rounded-lg uppercase font-semibold transition placeholder:normal-case ${
                 !isFormUnlocked
                   ? 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed opacity-60'
@@ -1421,19 +1507,38 @@ const OwnerModal: React.FC<OwnerModalProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1">Código REGA</label>
-              <input
-                type="text"
-                value={codigoRega}
+              <label className="block text-xs font-bold text-gray-700 mb-1">
+                Asociación de Pertenencia *
+              </label>
+              <select
+                value={asociacion}
+                required
                 disabled={!isFormUnlocked}
-                onChange={(e) => setCodigoRega(e.target.value.toUpperCase())}
-                placeholder="ES2104..."
-                className={`w-full text-xs sm:text-sm px-3 py-2 border rounded-lg uppercase font-mono transition placeholder:normal-case ${
+                onChange={(e) => {
+                  setAsociacion(e.target.value);
+                  if (errorMsg) setErrorMsg(null);
+                }}
+                className={`w-full text-xs sm:text-sm px-3 py-2 border rounded-lg font-medium focus:ring-2 focus:ring-emerald-500 transition ${
                   !isFormUnlocked
                     ? 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed opacity-60'
                     : 'bg-white border-gray-300 text-gray-900'
                 }`}
-              />
+              >
+                <option value="">-- Seleccione una asociación --</option>
+                {associations.map((a) => (
+                  <option key={a.id} value={a.nombre}>
+                    {a.nombre} (CIF: {a.cif})
+                  </option>
+                ))}
+                {asociacion && !associations.some((a) => a.nombre === asociacion) && (
+                  <option value={asociacion}>{asociacion} (Personalizada)</option>
+                )}
+              </select>
+              {associations.length === 0 && (
+                <p className="text-[11px] text-amber-700 font-medium mt-1">
+                  No hay asociaciones registradas. Créela primero desde el botón ASOCIACIONES.
+                </p>
+              )}
             </div>
 
             <div>
@@ -1477,7 +1582,7 @@ const OwnerModal: React.FC<OwnerModalProps> = ({
                 value={direccion}
                 disabled={!isFormUnlocked}
                 onChange={(e) => setDireccion(e.target.value.toUpperCase())}
-                placeholder="Calle y número"
+                placeholder="CALLE Y NÚMERO"
                 className={`w-full text-xs sm:text-sm px-3 py-2 border rounded-lg uppercase transition placeholder:normal-case ${
                   !isFormUnlocked
                     ? 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed opacity-60'
@@ -1495,7 +1600,7 @@ const OwnerModal: React.FC<OwnerModalProps> = ({
                 value={municipio}
                 disabled={!isFormUnlocked}
                 onChange={(e) => setMunicipio(e.target.value.toUpperCase())}
-                placeholder="Hinojos (Huelva)"
+                placeholder="HINOJOS (HUELVA)"
                 className={`w-full text-xs sm:text-sm px-3 py-2 border rounded-lg uppercase transition placeholder:normal-case ${
                   !isFormUnlocked
                     ? 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed opacity-60'
@@ -1505,38 +1610,19 @@ const OwnerModal: React.FC<OwnerModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1">
-                Asociación de Pertenencia *
-              </label>
-              <select
-                value={asociacion}
-                required
+              <label className="block text-xs font-bold text-gray-700 mb-1">Código REGA</label>
+              <input
+                type="text"
+                value={codigoRega}
                 disabled={!isFormUnlocked}
-                onChange={(e) => {
-                  setAsociacion(e.target.value);
-                  if (errorMsg) setErrorMsg(null);
-                }}
-                className={`w-full text-xs sm:text-sm px-3 py-2 border rounded-lg font-medium focus:ring-2 focus:ring-emerald-500 transition ${
+                onChange={(e) => setCodigoRega(e.target.value.toUpperCase())}
+                placeholder="ES2104..."
+                className={`w-full text-xs sm:text-sm px-3 py-2 border rounded-lg uppercase font-mono transition placeholder:normal-case ${
                   !isFormUnlocked
                     ? 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed opacity-60'
                     : 'bg-white border-gray-300 text-gray-900'
                 }`}
-              >
-                <option value="">-- Seleccione una asociación --</option>
-                {associations.map((a) => (
-                  <option key={a.id} value={a.nombre}>
-                    {a.nombre} (CIF: {a.cif})
-                  </option>
-                ))}
-                {asociacion && !associations.some((a) => a.nombre === asociacion) && (
-                  <option value={asociacion}>{asociacion} (Personalizada)</option>
-                )}
-              </select>
-              {associations.length === 0 && (
-                <p className="text-[11px] text-amber-700 font-medium mt-1">
-                  No hay asociaciones registradas. Créela primero desde el botón ASOCIACIONES.
-                </p>
-              )}
+              />
             </div>
           </div>
 
@@ -1559,7 +1645,7 @@ const OwnerModal: React.FC<OwnerModalProps> = ({
           <div className="pt-3 border-t border-gray-200 flex items-center justify-between">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleSafeClose}
               disabled={isSaving}
               className="px-4 py-2 text-xs font-semibold text-gray-600 hover:text-gray-900 disabled:opacity-50"
             >
@@ -1606,7 +1692,16 @@ const AssociationsModal: React.FC<AssociationsModalProps> = ({
   const [cif, setCif] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submittingAction, setSubmittingAction] = useState<'saving' | 'deleting' | null>(null);
+  const isSubmitting = submittingAction !== null;
+  const isSubmittingRef = useRef(false);
+
+  useBeforeUnloadGuard(isSubmitting);
+
+  const handleSafeClose = () => {
+    if (isSubmittingRef.current) return;
+    onClose();
+  };
 
   // Estado para modal de confirmación inteligente de eliminación
   const [associationToDelete, setAssociationToDelete] = useState<Association | null>(null);
@@ -1614,6 +1709,7 @@ const AssociationsModal: React.FC<AssociationsModalProps> = ({
   const [targetAssociationNombre, setTargetAssociationNombre] = useState<string>('');
 
   const handleStartEdit = (asoc: Association) => {
+    if (isSubmittingRef.current) return;
     setEditingId(asoc.id);
     setNombre(asoc.nombre);
     setCif(asoc.cif);
@@ -1621,6 +1717,7 @@ const AssociationsModal: React.FC<AssociationsModalProps> = ({
   };
 
   const handleResetForm = () => {
+    if (isSubmittingRef.current) return;
     setEditingId(null);
     setNombre('');
     setCif('');
@@ -1629,12 +1726,14 @@ const AssociationsModal: React.FC<AssociationsModalProps> = ({
 
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current) return;
     if (!nombre.trim() || !cif.trim()) {
       setFeedback({ type: 'error', message: 'El nombre y el CIF son campos obligatorios.' });
       return;
     }
 
-    setIsSubmitting(true);
+    isSubmittingRef.current = true;
+    setSubmittingAction('saving');
     setFeedback(null);
 
     const isUpdate = Boolean(editingId);
@@ -1662,12 +1761,14 @@ const AssociationsModal: React.FC<AssociationsModalProps> = ({
         message: err.message || 'Error al guardar la asociación.',
       });
     } finally {
-      setIsSubmitting(false);
+      isSubmittingRef.current = false;
+      setSubmittingAction(null);
     }
   };
 
   // Inicio de proceso de eliminación
   const handleInitiateDelete = (asoc: Association) => {
+    if (isSubmittingRef.current) return;
     setFeedback(null);
     const associatedCount = owners.filter(
       (o) => o.asociacion?.trim().toLowerCase() === asoc.nombre.trim().toLowerCase()
@@ -1698,7 +1799,9 @@ const AssociationsModal: React.FC<AssociationsModalProps> = ({
   };
 
   const executeDelete = async (id: string, reassignTo?: string) => {
-    setIsSubmitting(true);
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    setSubmittingAction('deleting');
     try {
       await onDeleteAssociation(id, reassignTo);
       setAssociationToDelete(null);
@@ -1707,7 +1810,9 @@ const AssociationsModal: React.FC<AssociationsModalProps> = ({
         message: 'Asociación eliminada correctamente.',
       });
       if (editingId === id) {
-        handleResetForm();
+        setEditingId(null);
+        setNombre('');
+        setCif('');
       }
     } catch (err: any) {
       setFeedback({
@@ -1715,19 +1820,25 @@ const AssociationsModal: React.FC<AssociationsModalProps> = ({
         message: err.message || 'Error al eliminar la asociación.',
       });
     } finally {
-      setIsSubmitting(false);
+      isSubmittingRef.current = false;
+      setSubmittingAction(null);
     }
   };
 
   const handleConfirmInteractiveDelete = () => {
-    if (!associationToDelete) return;
+    if (isSubmittingRef.current || !associationToDelete) return;
     const reassignTo = reassignChoice === 'SIN_ASOCIACION' ? '' : targetAssociationNombre;
     executeDelete(associationToDelete.id, reassignTo);
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs overscroll-contain">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full overflow-hidden border border-gray-200 flex flex-col max-h-[90vh]">
+      <div className="relative bg-white rounded-2xl shadow-2xl max-w-xl w-full overflow-hidden border border-gray-200 flex flex-col max-h-[90vh]">
+        <ModalBlockingOverlay
+          visible={isSubmitting && !associationToDelete}
+          title={submittingAction === 'deleting' ? 'Eliminando asociación...' : 'Guardando asociación...'}
+          tone={submittingAction === 'deleting' ? 'rose' : 'emerald'}
+        />
         {/* Modal Header */}
         <div className="bg-[#0b5333] text-white px-5 py-4 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
@@ -1736,7 +1847,12 @@ const AssociationsModal: React.FC<AssociationsModalProps> = ({
               Gestión de Asociaciones de Propietarios
             </h2>
           </div>
-          <button onClick={onClose} className="p-1 rounded text-emerald-200 hover:text-white transition">
+          <button
+            type="button"
+            onClick={handleSafeClose}
+            disabled={isSubmitting}
+            className="p-1 rounded text-emerald-200 hover:text-white transition disabled:opacity-50"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -1803,7 +1919,7 @@ const AssociationsModal: React.FC<AssociationsModalProps> = ({
                   type="text"
                   value={nombre}
                   onChange={(e) => setNombre(e.target.value.toUpperCase())}
-                  placeholder="ej. Asociación de Ganaderos de Hinojos"
+                  placeholder="EJ. ASOCIACIÓN DE GANADEROS DE HINOJOS"
                   className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white uppercase font-medium placeholder:normal-case focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
                   required
                 />
@@ -1817,7 +1933,7 @@ const AssociationsModal: React.FC<AssociationsModalProps> = ({
                   type="text"
                   value={cif}
                   onChange={(e) => setCif(e.target.value.toUpperCase())}
-                  placeholder="ej. G21458921"
+                  placeholder="EJ. G21458921"
                   className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white uppercase font-mono placeholder:normal-case focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
                   required
                 />
@@ -1903,15 +2019,19 @@ const AssociationsModal: React.FC<AssociationsModalProps> = ({
                       {!isReadOnly && (
                         <div className="flex items-center gap-1 shrink-0">
                           <button
+                            type="button"
                             onClick={() => handleStartEdit(asoc)}
-                            className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded transition"
+                            disabled={isSubmitting}
+                            className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded transition disabled:opacity-40"
                             title="Editar asociación"
                           >
                             <Edit2 className="w-4 h-4" />
                           </button>
                           <button
+                            type="button"
                             onClick={() => handleInitiateDelete(asoc)}
-                            className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded transition"
+                            disabled={isSubmitting}
+                            className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded transition disabled:opacity-40"
                             title="Eliminar asociación"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -1930,8 +2050,9 @@ const AssociationsModal: React.FC<AssociationsModalProps> = ({
         <div className="p-4 border-t border-gray-200 flex justify-end bg-gray-50 shrink-0">
           <button
             type="button"
-            onClick={onClose}
-            className="px-4 py-2 bg-white border border-gray-300 hover:bg-gray-100 text-gray-800 text-xs font-bold rounded-lg transition shadow-xs"
+            onClick={handleSafeClose}
+            disabled={isSubmitting}
+            className="px-4 py-2 bg-white border border-gray-300 hover:bg-gray-100 text-gray-800 text-xs font-bold rounded-lg transition shadow-xs disabled:opacity-50"
           >
             Cerrar Ventana
           </button>
@@ -1941,7 +2062,12 @@ const AssociationsModal: React.FC<AssociationsModalProps> = ({
       {/* Sub-modal: Confirmación interactiva de eliminación con socios vinculados */}
       {associationToDelete && (
         <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-rose-200">
+          <div className="relative bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-rose-200">
+            <ModalBlockingOverlay
+              visible={isSubmitting}
+              title="Reasignando socios y eliminando asociación..."
+              tone="rose"
+            />
             <div className="bg-rose-600 text-white px-5 py-4 flex items-center gap-2.5">
               <AlertTriangle className="w-5 h-5 shrink-0" />
               <h3 className="text-sm font-bold">

@@ -265,7 +265,7 @@ export const SwapPlazasModal: React.FC<SwapPlazasModalProps> = ({
               autoComplete="off"
               value={motivo}
               onChange={(e) => setMotivo(e.target.value)}
-              placeholder="ej. Permuta acordada entre ganaderos…"
+              placeholder="EJ. PERMUTA ACORDADA ENTRE GANADEROS…"
               className="w-full text-xs p-2.5 bg-white border border-gray-300 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
             />
           </div>

@@ -461,7 +461,7 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
                   type="text"
                   value={filterPlaza}
                   onChange={(e) => setFilterPlaza(e.target.value)}
-                  placeholder="ej. HI001"
+                  placeholder="EJ. HI001"
                   className="w-full text-xs px-2.5 py-1.5 bg-white border border-gray-300 rounded focus:ring-1 focus:ring-emerald-500"
                 />
               </div>
@@ -472,7 +472,7 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
                   type="text"
                   value={filterPropietario}
                   onChange={(e) => setFilterPropietario(e.target.value)}
-                  placeholder="ej. Candido Naranjo"
+                  placeholder="EJ. CANDIDO NARANJO"
                   className="w-full text-xs px-2.5 py-1.5 bg-white border border-gray-300 rounded focus:ring-1 focus:ring-emerald-500"
                 />
               </div>
@@ -483,7 +483,7 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
                   type="text"
                   value={filterId1}
                   onChange={(e) => setFilterId1(e.target.value)}
-                  placeholder="ej. 724019..."
+                  placeholder="EJ. 724019..."
                   className="w-full text-xs px-2.5 py-1.5 bg-white border border-gray-300 rounded focus:ring-1 focus:ring-emerald-500"
                 />
               </div>
@@ -494,7 +494,7 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
                   type="text"
                   value={filterId2}
                   onChange={(e) => setFilterId2(e.target.value)}
-                  placeholder="ej. 724901..."
+                  placeholder="EJ. 724901..."
                   className="w-full text-xs px-2.5 py-1.5 bg-white border border-gray-300 rounded focus:ring-1 focus:ring-emerald-500"
                 />
               </div>
@@ -506,7 +506,7 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
                     type="text"
                     value={filterNombre}
                     onChange={(e) => setFilterNombre(e.target.value)}
-                    placeholder="ej. Niebla, Borgoña..."
+                    placeholder="EJ. NIEBLA, BORGOÑA..."
                     className="w-full text-xs px-2.5 py-1.5 bg-white border border-gray-300 rounded focus:ring-1 focus:ring-emerald-500"
                   />
                 </div>
@@ -532,7 +532,7 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
                   list="capas-filter-list"
                   value={filterCapa}
                   onChange={(e) => setFilterCapa(e.target.value)}
-                  placeholder="ej. Tordo, Castaño..."
+                  placeholder="EJ. TORDO, CASTAÑA..."
                   className="w-full text-xs px-2.5 py-1.5 bg-white border border-gray-300 rounded focus:ring-1 focus:ring-emerald-500"
                 />
                 <datalist id="capas-filter-list">

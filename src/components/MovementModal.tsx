@@ -257,7 +257,7 @@ export const MovementModal: React.FC<MovementModalProps> = ({
               type="text"
               value={numeroGuia}
               onChange={(e) => setNumeroGuia(e.target.value.toUpperCase())}
-              placeholder="ej. GUIA-2026-2104-0099"
+              placeholder="EJ. GUIA-2026-2104-0099"
               className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white font-mono uppercase placeholder:normal-case"
             />
           </div>
@@ -269,7 +269,7 @@ export const MovementModal: React.FC<MovementModalProps> = ({
               rows={2}
               value={observaciones}
               onChange={(e) => setObservaciones(e.target.value.toUpperCase())}
-              placeholder="Punto de acceso (Raya Real, Laguna...), estado físico al salir/entrar..."
+              placeholder="Punto de acceso (RAYA REAL, LAGUNA...), estado físico al salir/entrar..."
               className="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg uppercase placeholder:normal-case"
             />
           </div>

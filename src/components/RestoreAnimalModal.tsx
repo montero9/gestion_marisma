@@ -313,7 +313,7 @@ export const RestoreAnimalModal: React.FC<RestoreAnimalModalProps> = ({
               type="text"
               value={plazaInput}
               onChange={(e) => setPlazaInput(e.target.value.toUpperCase().replace(/\s+/g, ''))}
-              placeholder="ej. HI001 o HIN001"
+              placeholder="EJ. HI001 O HIN001"
               className={`w-full text-xs sm:text-sm px-3 py-2 border rounded-lg font-mono font-bold uppercase transition ${
                 occupyingAnimal
                   ? 'border-rose-500 bg-rose-50 text-rose-900 focus:ring-rose-500'
@@ -366,7 +366,7 @@ export const RestoreAnimalModal: React.FC<RestoreAnimalModalProps> = ({
                 type="text"
                 value={numeroGuia}
                 onChange={(e) => setNumeroGuia(e.target.value.toUpperCase())}
-                placeholder="ej. GUIA-2026-REING-001"
+                placeholder="EJ. GUIA-2026-REING-001"
                 className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg font-mono bg-white uppercase placeholder:normal-case"
               />
             </div>

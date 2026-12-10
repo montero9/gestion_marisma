@@ -234,7 +234,7 @@ export const AssignPlazaModal: React.FC<AssignPlazaModalProps> = ({
                         type="text"
                         value={numeroGuia}
                         onChange={(e) => setNumeroGuia(e.target.value.toUpperCase())}
-                        placeholder="ej. GUIA-2026-REING-001"
+                        placeholder="EJ. GUIA-2026-REING-001"
                         className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg font-mono bg-white uppercase placeholder:normal-case"
                       />
                     </div>

@@ -809,7 +809,7 @@ app.post('/api/owners', async (req: AuthenticatedRequest, res) => {
     await auditLog(req, 'ALTA', 'GANADERO', saved.id, { nombre: saved.nombreCompleto, dni: saved.dniCif });
     res.status(201).json(saved);
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    res.status(error.statusCode || 500).json({ error: error.message });
   }
 });
 
@@ -821,7 +821,7 @@ app.put('/api/owners/:id', async (req: AuthenticatedRequest, res) => {
     await auditLog(req, 'MODIFICACION', 'GANADERO', saved.id, { nombre: saved.nombreCompleto });
     res.json(saved);
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    res.status(error.statusCode || 500).json({ error: error.message });
   }
 });
 

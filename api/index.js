@@ -114657,11 +114657,24 @@ var dataAdapter = {
     return (data || []).map(mapOwnerRow);
   },
   async saveOwner(owner) {
+    const campanaVal = owner.campana || "2025-2026";
+    const normalizedDni = toUpperClean(owner.dniCif);
+    if (normalizedDni) {
+      const { data: existingRows, error: dupErr } = await supabase.from("owners").select("id, nombre_completo").eq("campana", campanaVal).eq("dni_cif", normalizedDni).neq("id", owner.id).limit(1);
+      if (dupErr) throw dupErr;
+      if (existingRows && existingRows.length > 0) {
+        const err = new Error(
+          `Ya existe un propietario registrado en la campa\xF1a ${campanaVal} con el DNI/CIF ${normalizedDni} (${existingRows[0].nombre_completo}).`
+        );
+        err.statusCode = 409;
+        throw err;
+      }
+    }
     const row = {
       id: owner.id,
-      campana: owner.campana || "2025-2026",
+      campana: campanaVal,
       nombre_completo: toUpperClean(owner.nombreCompleto),
-      dni_cif: toUpperClean(owner.dniCif),
+      dni_cif: normalizedDni,
       telefono: toUpperClean(owner.telefono),
       email: (owner.email || "").trim(),
       direccion: toUpperClean(owner.direccion),
@@ -116133,7 +116146,7 @@ app.post("/api/owners", async (req, res) => {
     await auditLog(req, "ALTA", "GANADERO", saved.id, { nombre: saved.nombreCompleto, dni: saved.dniCif });
     res.status(201).json(saved);
   } catch (error3) {
-    res.status(500).json({ error: error3.message });
+    res.status(error3.statusCode || 500).json({ error: error3.message });
   }
 });
 app.put("/api/owners/:id", async (req, res) => {
@@ -116144,7 +116157,7 @@ app.put("/api/owners/:id", async (req, res) => {
     await auditLog(req, "MODIFICACION", "GANADERO", saved.id, { nombre: saved.nombreCompleto });
     res.json(saved);
   } catch (error3) {
-    res.status(500).json({ error: error3.message });
+    res.status(error3.statusCode || 500).json({ error: error3.message });
   }
 });
 app.delete("/api/owners/:id", async (req, res) => {

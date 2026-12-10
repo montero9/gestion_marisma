@@ -629,7 +629,7 @@ const StallionModal: React.FC<StallionModalProps> = ({
               type="text"
               value={chip}
               onChange={(e) => setChip(e.target.value.toUpperCase())}
-              placeholder={tipo === 'BOVINO' ? 'ej. ES012104000999...' : 'ej. 724019010080788'}
+              placeholder={tipo === 'BOVINO' ? 'EJ. ES012104000999...' : 'EJ. 724019010080788'}
               className={`w-full text-xs sm:text-sm px-3.5 py-2.5 border rounded-lg uppercase font-mono font-bold tracking-wider transition ${
                 duplicateStallionInCurrentCampaign || duplicateAnimalInCurrentCampaign
                   ? 'border-rose-500 bg-rose-50 text-rose-950 focus:ring-rose-500'
@@ -837,7 +837,7 @@ const StallionModal: React.FC<StallionModalProps> = ({
                 disabled={!isStallionFormUnlocked}
                 value={nombre}
                 onChange={(e) => setNombre(e.target.value.toUpperCase())}
-                placeholder={tipo === 'BOVINO' ? 'ej. BRAVÍO HINOJOS' : 'ej. FARAÓN HI'}
+                placeholder={tipo === 'BOVINO' ? 'EJ. BRAVÍO HINOJOS' : 'EJ. FARAÓN HI'}
                 className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg uppercase font-bold text-gray-900 placeholder:normal-case"
                 required
               />
@@ -900,7 +900,7 @@ const StallionModal: React.FC<StallionModalProps> = ({
                   disabled={!isStallionFormUnlocked}
                   value={ueln}
                   onChange={(e) => setUeln(e.target.value.toUpperCase())}
-                  placeholder="ej. 724901000..."
+                  placeholder="EJ. 724901000..."
                   className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg font-mono uppercase placeholder:normal-case"
                 />
               </div>

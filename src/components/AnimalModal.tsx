@@ -36,7 +36,16 @@ import {
   History,
   ArrowDownLeft,
   ArrowUpRight,
+  Search,
+  ChevronDown,
 } from 'lucide-react';
+
+function normalizeSearchText(str: string): string {
+  return (str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
 
 type AnimalModalTab = 'DATOS' | 'RASTRA' | 'DOCUMENTOS' | 'ANOTACIONES' | 'MOVIMIENTOS';
 
@@ -131,6 +140,11 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
       )
   );
   const [propietario, setPropietario] = useState(initialAnimal?.propietario || '');
+  const autofillNonce = useMemo(() => Math.random().toString(36).slice(2, 8), []);
+  const [isOwnerDropdownOpen, setIsOwnerDropdownOpen] = useState(false);
+  const [ownerSearchQuery, setOwnerSearchQuery] = useState('');
+  const ownerPickerRef = useRef<HTMLDivElement>(null);
+  const ownerSearchInputRef = useRef<HTMLInputElement>(null);
   const [finca, setFinca] = useState(initialAnimal?.finca || 'HINOJOS');
   const [identificacion1, setIdentificacion1] = useState(initialAnimal?.identificacion1 || '');
   const [identificacion2, setIdentificacion2] = useState(initialAnimal?.identificacion2 || '');
@@ -138,7 +152,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
   const [sexo, setSexo] = useState<'H' | 'M'>(initialAnimal?.sexo || 'H');
   const [fechaNacimiento, setFechaNacimiento] = useState(initialAnimal?.fechaNacimiento || '');
   const [capa, setCapa] = useState(
-    initialAnimal?.capa || (defaultTipo === 'BOVINO' ? 'OTRO' : 'TORDO')
+    initialAnimal?.capa || (defaultTipo === 'BOVINO' ? 'OTRO' : 'CASTAÑA')
   );
   const [fechaUltimaRevision, setFechaUltimaRevision] = useState(initialAnimal?.fechaUltimaRevision || '');
   const [estadoPresencia, setEstadoPresencia] = useState<PresenceStatus>(
@@ -414,7 +428,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
         setNombreAnimal('');
         setSexo('H');
         setFechaNacimiento('');
-        setCapa(defaultTipo === 'BOVINO' ? 'OTRO' : 'TORDO');
+        setCapa(defaultTipo === 'BOVINO' ? 'OTRO' : 'CASTAÑA');
         setFechaUltimaRevision('');
         setEstadoPresencia('DENTRO');
         setHasRastra(false);
@@ -469,8 +483,27 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
         lastOpenedKeyRef.current = openKey;
         setActiveTab(initialAnimal ? initialTab : 'DATOS');
       }
+      setIsOwnerDropdownOpen(false);
+      setOwnerSearchQuery('');
     }
   }, [isOpen, initialAnimal, existingAnimals, defaultTipo, defaultCampana, initialTab]);
+
+  useEffect(() => {
+    if (!isOwnerDropdownOpen) return;
+    const focusTimer = setTimeout(() => {
+      ownerSearchInputRef.current?.focus();
+    }, 20);
+    const handleClickOutside = (event: MouseEvent) => {
+      if (ownerPickerRef.current && !ownerPickerRef.current.contains(event.target as Node)) {
+        setIsOwnerDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      clearTimeout(focusTimer);
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [isOwnerDropdownOpen]);
 
   // Filtrar propietarios estrictamente por la campaña del animal para evitar duplicados del histórico
   const campaignOwners = useMemo(() => {
@@ -486,6 +519,23 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
       a.nombreCompleto.localeCompare(b.nombreCompleto, 'es', { sensitivity: 'base' })
     );
   }, [owners, campana]);
+
+  const filteredCampaignOwners = useMemo(() => {
+    const terms = normalizeSearchText(ownerSearchQuery).trim().split(/\s+/).filter(Boolean);
+    if (terms.length === 0) return campaignOwners;
+    return campaignOwners.filter((o) => {
+      const haystack = normalizeSearchText(
+        `${o.nombreCompleto} ${o.dniCif || ''} ${o.codigoRega || ''} ${o.asociacion || ''}`
+      );
+      return terms.every((term) => haystack.includes(term));
+    });
+  }, [campaignOwners, ownerSearchQuery]);
+
+  const selectedOwnerRecord = useMemo(() => {
+    const cleanProp = propietario.trim().toUpperCase();
+    if (!cleanProp) return null;
+    return campaignOwners.find((o) => o.nombreCompleto.trim().toUpperCase() === cleanProp) || null;
+  }, [campaignOwners, propietario]);
 
   const cleanId1 = (identificacion1 || '').trim().toUpperCase();
   const isChipValid = cleanId1.length >= 4;
@@ -597,14 +647,14 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
   };
 
   // Handle owner selection autofill
-  const handleSelectOwner = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const val = e.target.value;
-    if (val) {
-      setPropietario(val);
-      if (!rastraPropietario) {
-        setRastraPropietario(val);
-      }
+  const handleSelectOwnerValue = (val: string) => {
+    if (!val) return;
+    setPropietario(val);
+    if (!rastraPropietario || rastraOwnerMode === 'MISMO') {
+      setRastraPropietario(val);
     }
+    setIsOwnerDropdownOpen(false);
+    setOwnerSearchQuery('');
   };
 
   // Add Document handler (subida directa a Cloudflare R2 vía Presigned URL)
@@ -1197,7 +1247,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                       autoComplete="off"
                       value={identificacion1}
                       onChange={(e) => setIdentificacion1(e.target.value.toUpperCase())}
-                      placeholder={tipo === 'BOVINO' ? 'ej. ES011234567890' : 'ej. 724019010080788'}
+                      placeholder={tipo === 'BOVINO' ? 'EJ. ES011234567890' : 'EJ. 724019010080788'}
                       className={`w-full text-sm px-3.5 py-2.5 border rounded-lg font-mono font-bold tracking-wider uppercase transition-colors placeholder:text-gray-400 placeholder:font-normal placeholder:tracking-normal placeholder:normal-case focus-visible:outline-none focus-visible:ring-2 ${
                         duplicateAnimalInCurrentCampaign
                           ? 'border-rose-500 bg-rose-50 text-rose-900 focus-visible:ring-rose-500'
@@ -1224,7 +1274,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                       disabled={!isAnimalFormUnlocked}
                       value={identificacion2}
                       onChange={(e) => setIdentificacion2(e.target.value.toUpperCase())}
-                      placeholder={tipo === 'BOVINO' ? 'ej. 1234567890' : 'ej. 724901000121842'}
+                      placeholder={tipo === 'BOVINO' ? 'EJ. 1234567890' : 'EJ. 724901000121842'}
                       className={`w-full text-sm px-3.5 py-2.5 border rounded-lg font-mono font-semibold uppercase placeholder:normal-case placeholder:text-gray-400 placeholder:font-normal focus-visible:outline-none focus-visible:ring-2 disabled:bg-gray-100 disabled:text-gray-400 disabled:opacity-60 disabled:cursor-not-allowed ${
                         identificacion1.trim() &&
                         identificacion2.trim() &&
@@ -1309,32 +1359,158 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                   !isAnimalFormUnlocked ? 'opacity-40 pointer-events-none select-none' : ''
                 }`}
               >
-                {/* Propietario row - Solo ganaderos dados de alta en la aplicación */}
+                {/* Propietario row - Buscador integrado de ganaderos dados de alta en la aplicación */}
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
                   <label className="block text-xs font-bold text-gray-700 mb-1">
                     Ganadero / Propietario Oficial (Dado de alta en la aplicación) *
                   </label>
-                  <select
-                    disabled={!isAnimalFormUnlocked}
-                    value={propietario}
-                    onChange={handleSelectOwner}
-                    required
-                    className={`w-full text-xs sm:text-sm px-3 py-2.5 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 cursor-pointer ${
-                      !propietario ? 'text-gray-400 font-normal' : 'text-gray-900 font-semibold'
-                    }`}
-                  >
-                    <option value="" className="text-gray-400">-- Seleccione un ganadero dado de alta en la campaña ({campana}) --</option>
-                    {propietario && !campaignOwners.some((o) => o.nombreCompleto.toUpperCase() === propietario.toUpperCase()) && (
-                      <option value={propietario} className="text-gray-900">
-                        {propietario} (Actual)
-                      </option>
+                  <div ref={ownerPickerRef} className="relative">
+                    <button
+                      type="button"
+                      disabled={!isAnimalFormUnlocked}
+                      onClick={() => {
+                        if (!isAnimalFormUnlocked) return;
+                        setIsOwnerDropdownOpen((prev) => !prev);
+                      }}
+                      aria-expanded={isOwnerDropdownOpen}
+                      aria-haspopup="listbox"
+                      className={`w-full text-left text-xs sm:text-sm px-3 py-2.5 border rounded-lg bg-white flex items-center justify-between gap-2 transition focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                        !isAnimalFormUnlocked
+                          ? 'border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed'
+                          : isOwnerDropdownOpen
+                          ? 'border-emerald-500 ring-2 ring-emerald-500/20 cursor-pointer'
+                          : 'border-gray-300 hover:border-emerald-400 cursor-pointer'
+                      }`}
+                    >
+                      <span className="truncate min-w-0">
+                        {selectedOwnerRecord ? (
+                          <span className="text-gray-900 font-semibold">
+                            {selectedOwnerRecord.nombreCompleto}{' '}
+                            <span className="font-mono text-gray-500 font-normal">
+                              ({selectedOwnerRecord.dniCif})
+                            </span>
+                            {selectedOwnerRecord.codigoRega ? (
+                              <span className="text-gray-500 font-normal">
+                                {' '}· REGA: {selectedOwnerRecord.codigoRega}
+                              </span>
+                            ) : null}
+                          </span>
+                        ) : propietario ? (
+                          <span className="text-gray-900 font-semibold">{propietario} (Actual)</span>
+                        ) : (
+                          <span className="text-gray-400 font-normal">
+                            -- Seleccione un ganadero dado de alta en la campaña ({campana}) --
+                          </span>
+                        )}
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-gray-400 shrink-0 transition-transform ${
+                          isOwnerDropdownOpen ? 'rotate-180 text-emerald-600' : ''
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
+
+                    {isOwnerDropdownOpen && isAnimalFormUnlocked && (
+                      <div
+                        role="listbox"
+                        className="absolute z-40 left-0 right-0 mt-1.5 bg-white border border-emerald-200 rounded-xl shadow-2xl overflow-hidden flex flex-col"
+                      >
+                        <div className="p-2.5 bg-emerald-50/70 border-b border-emerald-100">
+                          <div className="relative flex items-center">
+                            <Search
+                              className="w-4 h-4 text-emerald-600 absolute left-3 pointer-events-none"
+                              aria-hidden="true"
+                            />
+                            <input
+                              ref={ownerSearchInputRef}
+                              id={`fld-${autofillNonce}-owner-search`}
+                              name={`fld-${autofillNonce}-owner-search`}
+                              type="text"
+                              autoComplete="one-time-code"
+                              aria-autocomplete="list"
+                              value={ownerSearchQuery}
+                              onChange={(e) => setOwnerSearchQuery(e.target.value.toUpperCase())}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setIsOwnerDropdownOpen(false);
+                                } else if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  if (filteredCampaignOwners.length > 0) {
+                                    handleSelectOwnerValue(filteredCampaignOwners[0].nombreCompleto);
+                                  }
+                                }
+                              }}
+                              placeholder="Buscar por nombre, apellidos, DNI/CIF o REGA..."
+                              className="w-full text-xs sm:text-sm pl-9 pr-8 py-2 border border-emerald-300 rounded-lg bg-white text-gray-900 uppercase placeholder:normal-case placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            />
+                            {ownerSearchQuery && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOwnerSearchQuery('');
+                                  ownerSearchInputRef.current?.focus();
+                                }}
+                                className="absolute right-2 p-1 text-gray-400 hover:text-gray-700 rounded cursor-pointer"
+                                title="Limpiar búsqueda"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                          <div className="mt-1.5 flex items-center justify-between text-[11px] text-emerald-800/80 px-0.5">
+                            <span>
+                              Mostrando {filteredCampaignOwners.length} de {campaignOwners.length} ganaderos
+                            </span>
+                            {filteredCampaignOwners.length > 0 && ownerSearchQuery.trim() && (
+                              <span className="hidden sm:inline font-medium">
+                                Pulsa Intro para elegir el primero
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="max-h-60 overflow-y-auto divide-y divide-gray-100">
+                          {filteredCampaignOwners.length === 0 ? (
+                            <div className="px-4 py-6 text-center text-xs text-gray-500">
+                              No se encontraron ganaderos con &quot;{ownerSearchQuery.trim()}&quot; en la campaña {campana}.
+                            </div>
+                          ) : (
+                            filteredCampaignOwners.map((owner) => {
+                              const isSelected =
+                                propietario.trim().toUpperCase() === owner.nombreCompleto.trim().toUpperCase();
+                              return (
+                                <button
+                                  key={owner.id}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={isSelected}
+                                  onClick={() => handleSelectOwnerValue(owner.nombreCompleto)}
+                                  className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-3 transition cursor-pointer ${
+                                    isSelected ? 'bg-emerald-50' : 'hover:bg-emerald-50/60'
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <div className="text-xs sm:text-sm font-bold text-gray-900 truncate">
+                                      {owner.nombreCompleto}
+                                    </div>
+                                    <div className="text-[11px] text-gray-500 truncate">
+                                      DNI/CIF: <span className="font-mono">{owner.dniCif || 'N/D'}</span>
+                                      {owner.codigoRega ? ` · REGA: ${owner.codigoRega}` : ''}
+                                      {owner.asociacion ? ` · ${owner.asociacion}` : ''}
+                                    </div>
+                                  </div>
+                                  {isSelected && <Check className="w-4 h-4 text-emerald-600 shrink-0" />}
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
                     )}
-                    {campaignOwners.map((owner) => (
-                      <option key={owner.id} value={owner.nombreCompleto} className="text-gray-900">
-                        {owner.nombreCompleto} ({owner.dniCif}){owner.codigoRega ? ` · REGA: ${owner.codigoRega}` : ''}
-                      </option>
-                    ))}
-                  </select>
+                  </div>
                   <p className="mt-1 text-[11px] text-gray-500">
                     Control de censo: solo se permite escoger ganaderos dados de alta en la aplicación. No se permite entrada manual.
                   </p>
@@ -1352,7 +1528,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                         disabled={!isAnimalFormUnlocked}
                         value={nombreAnimal}
                         onChange={(e) => setNombreAnimal(e.target.value.toUpperCase())}
-                        placeholder="ej. NIEBLA"
+                        placeholder="EJ. NIEBLA"
                         className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white font-bold text-gray-900 uppercase placeholder:text-gray-400 placeholder:font-normal placeholder:normal-case focus:ring-2 focus:ring-emerald-500"
                       />
                     </div>
@@ -1442,7 +1618,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                       disabled={!isAnimalFormUnlocked}
                       value={fechaUltimaRevision}
                       onChange={(e) => setFechaUltimaRevision(e.target.value.toUpperCase())}
-                      placeholder="ej. 14/05/2026 o ENTRA 26/04/26"
+                      placeholder="EJ. 14/05/2026 O ENTRA 26/04/26"
                       className="w-full text-sm px-3 py-2 border border-emerald-300 rounded-lg bg-white text-gray-900 font-medium uppercase placeholder:normal-case placeholder:text-gray-400 placeholder:font-normal focus:ring-2 focus:ring-emerald-500"
                     />
                     <span className="text-[11px] text-gray-500 block mt-1">
@@ -1626,7 +1802,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                         required
                         value={rastraChip}
                         onChange={(e) => setRastraChip(e.target.value.toUpperCase())}
-                        placeholder="ej. 724019010094786"
+                        placeholder="EJ. 724019010094786"
                         className={`w-full text-sm px-3 py-2 border rounded-lg font-mono text-gray-900 placeholder:text-gray-400 placeholder:font-normal ${
                           rastraChip.trim() &&
                           rastraUeln.trim() &&
@@ -1646,7 +1822,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                         type="text"
                         value={rastraUeln}
                         onChange={(e) => setRastraUeln(e.target.value.toUpperCase())}
-                        placeholder="ej. 724901000126052"
+                        placeholder="EJ. 724901000126052"
                         className={`w-full text-sm px-3 py-2 border rounded-lg font-mono uppercase placeholder:normal-case text-gray-900 placeholder:text-gray-400 placeholder:font-normal ${
                           rastraChip.trim() &&
                           rastraUeln.trim() &&
@@ -1682,7 +1858,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                         type="text"
                         value={rastraNombre}
                         onChange={(e) => setRastraNombre(e.target.value.toUpperCase())}
-                        placeholder="ej. DUDOSO, JARDINERO JR..."
+                        placeholder="EJ. DUDOSO, JARDINERO JR..."
                         className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg font-bold text-gray-900 uppercase placeholder:text-gray-400 placeholder:font-normal placeholder:normal-case"
                       />
                     </div>
@@ -2007,7 +2183,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                       rows={2}
                       value={newNoteText}
                       onChange={(e) => setNewNoteText(e.target.value.toUpperCase())}
-                      placeholder="Escribe aquí la anotación (ej. Revisado chip en cercado norte, pendiente de vacunar la rastra...)"
+                      placeholder="Escribe aquí la anotación (EJ. REVISADO CHIP EN CERCADO NORTE, PENDIENTE DE VACUNAR LA RASTRA...)"
                       className="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg uppercase placeholder:normal-case focus:ring-2 focus:ring-emerald-500"
                     />
                     <button

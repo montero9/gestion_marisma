@@ -1993,8 +1993,8 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                 disabled={readOnly}
                                 value={activeTitular.dni || ''}
                                 onChange={(e) => handleUpdatePersona(activeTitular.id, { dni: e.target.value.toUpperCase() })}
-                                placeholder="ej. 12345678A"
-                                className="w-full text-xs sm:text-sm px-3 py-2 bg-white border border-gray-300 rounded-xl focus:ring-2 focus:ring-emerald-600 font-mono uppercase disabled:bg-gray-50"
+                                placeholder="EJ. 12345678A"
+                                className="w-full text-xs sm:text-sm px-3 py-2 bg-white border border-gray-300 rounded-xl focus:ring-2 focus:ring-emerald-600 font-mono uppercase placeholder:normal-case disabled:bg-gray-50"
                               />
                             </div>
 
@@ -2013,8 +2013,8 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                 disabled={readOnly}
                                 value={activeTitular.matriculas || ''}
                                 onChange={(e) => handleUpdatePersona(activeTitular.id, { matriculas: e.target.value.toUpperCase() })}
-                                placeholder="ej. 1012HBB, 1010GHG"
-                                className="w-full text-xs sm:text-sm px-3 py-2 bg-white border border-gray-300 rounded-xl focus:ring-2 focus:ring-emerald-600 font-mono uppercase disabled:bg-gray-50"
+                                placeholder="EJ. 1012HBB, 1010GHG"
+                                className="w-full text-xs sm:text-sm px-3 py-2 bg-white border border-gray-300 rounded-xl focus:ring-2 focus:ring-emerald-600 font-mono uppercase placeholder:normal-case disabled:bg-gray-50"
                               />
                             </div>
 
@@ -2033,7 +2033,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                 value={activeTitular.observacionesRaw || ''}
                                 onChange={(e) => handleUpdatePersona(activeTitular.id, { observacionesRaw: e.target.value.toUpperCase() })}
                                 placeholder="Opcional..."
-                                className="w-full text-xs sm:text-sm px-3 py-2 bg-white border border-gray-300 rounded-xl focus:ring-2 focus:ring-emerald-600 uppercase disabled:bg-gray-50"
+                                className="w-full text-xs sm:text-sm px-3 py-2 bg-white border border-gray-300 rounded-xl focus:ring-2 focus:ring-emerald-600 uppercase placeholder:normal-case disabled:bg-gray-50"
                               />
                             </div>
                           </div>
@@ -3025,7 +3025,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                       handleAddAcompananteWithName(titular, nombre, undefined, dni);
                     }
                   }}
-                  placeholder="ej. 12345678A"
+                  placeholder="EJ. 12345678A"
                   className="w-full text-sm px-3.5 py-2 bg-white border-2 border-emerald-500 rounded-xl font-mono font-semibold text-gray-900 uppercase placeholder:normal-case placeholder:font-normal placeholder:text-gray-400 focus:ring-2 focus:ring-emerald-600 focus:outline-none"
                 />
                 <p className="mt-1.5 text-[11px] text-gray-500">
