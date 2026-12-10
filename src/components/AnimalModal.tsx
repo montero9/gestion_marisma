@@ -1196,7 +1196,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                       spellCheck={false}
                       autoComplete="off"
                       value={identificacion1}
-                      onChange={(e) => setIdentificacion1(e.target.value)}
+                      onChange={(e) => setIdentificacion1(e.target.value.toUpperCase())}
                       placeholder={tipo === 'BOVINO' ? 'ej. ES011234567890' : 'ej. 724019010080788'}
                       className={`w-full text-sm px-3.5 py-2.5 border rounded-lg font-mono font-bold tracking-wider uppercase transition-colors placeholder:text-gray-400 placeholder:font-normal placeholder:tracking-normal placeholder:normal-case focus-visible:outline-none focus-visible:ring-2 ${
                         duplicateAnimalInCurrentCampaign
@@ -1223,9 +1223,9 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                       type="text"
                       disabled={!isAnimalFormUnlocked}
                       value={identificacion2}
-                      onChange={(e) => setIdentificacion2(e.target.value)}
+                      onChange={(e) => setIdentificacion2(e.target.value.toUpperCase())}
                       placeholder={tipo === 'BOVINO' ? 'ej. 1234567890' : 'ej. 724901000121842'}
-                      className={`w-full text-sm px-3.5 py-2.5 border rounded-lg font-mono font-semibold placeholder:text-gray-400 placeholder:font-normal focus-visible:outline-none focus-visible:ring-2 disabled:bg-gray-100 disabled:text-gray-400 disabled:opacity-60 disabled:cursor-not-allowed ${
+                      className={`w-full text-sm px-3.5 py-2.5 border rounded-lg font-mono font-semibold uppercase placeholder:normal-case placeholder:text-gray-400 placeholder:font-normal focus-visible:outline-none focus-visible:ring-2 disabled:bg-gray-100 disabled:text-gray-400 disabled:opacity-60 disabled:cursor-not-allowed ${
                         identificacion1.trim() &&
                         identificacion2.trim() &&
                         identificacion1.trim().replace(/\s+/g, '').toUpperCase() ===
@@ -1441,9 +1441,9 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                       type="text"
                       disabled={!isAnimalFormUnlocked}
                       value={fechaUltimaRevision}
-                      onChange={(e) => setFechaUltimaRevision(e.target.value)}
+                      onChange={(e) => setFechaUltimaRevision(e.target.value.toUpperCase())}
                       placeholder="ej. 14/05/2026 o ENTRA 26/04/26"
-                      className="w-full text-sm px-3 py-2 border border-emerald-300 rounded-lg bg-white text-gray-900 font-medium placeholder:text-gray-400 placeholder:font-normal focus:ring-2 focus:ring-emerald-500"
+                      className="w-full text-sm px-3 py-2 border border-emerald-300 rounded-lg bg-white text-gray-900 font-medium uppercase placeholder:normal-case placeholder:text-gray-400 placeholder:font-normal focus:ring-2 focus:ring-emerald-500"
                     />
                     <span className="text-[11px] text-gray-500 block mt-1">
                       Última vez revisado por los guardas o anotación como &quot;ENTRA 26/04/26&quot;.
@@ -1625,7 +1625,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                         type="text"
                         required
                         value={rastraChip}
-                        onChange={(e) => setRastraChip(e.target.value)}
+                        onChange={(e) => setRastraChip(e.target.value.toUpperCase())}
                         placeholder="ej. 724019010094786"
                         className={`w-full text-sm px-3 py-2 border rounded-lg font-mono text-gray-900 placeholder:text-gray-400 placeholder:font-normal ${
                           rastraChip.trim() &&
@@ -1645,9 +1645,9 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                       <input
                         type="text"
                         value={rastraUeln}
-                        onChange={(e) => setRastraUeln(e.target.value)}
+                        onChange={(e) => setRastraUeln(e.target.value.toUpperCase())}
                         placeholder="ej. 724901000126052"
-                        className={`w-full text-sm px-3 py-2 border rounded-lg font-mono text-gray-900 placeholder:text-gray-400 placeholder:font-normal ${
+                        className={`w-full text-sm px-3 py-2 border rounded-lg font-mono uppercase placeholder:normal-case text-gray-900 placeholder:text-gray-400 placeholder:font-normal ${
                           rastraChip.trim() &&
                           rastraUeln.trim() &&
                           rastraChip.trim().replace(/\s+/g, '').toUpperCase() ===
@@ -1782,9 +1782,9 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                       <input
                         type="text"
                         value={rastraFechaEntrada}
-                        onChange={(e) => setRastraFechaEntrada(e.target.value)}
+                        onChange={(e) => setRastraFechaEntrada(e.target.value.toUpperCase())}
                         placeholder="DD/MM/AAAA"
-                        className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg font-mono"
+                        className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg font-mono uppercase placeholder:normal-case"
                       />
                     </div>
 
@@ -1795,9 +1795,9 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                       <input
                         type="text"
                         value={rastraFechaSalida}
-                        onChange={(e) => setRastraFechaSalida(e.target.value)}
+                        onChange={(e) => setRastraFechaSalida(e.target.value.toUpperCase())}
                         placeholder="DD/MM/AAAA (o vacío si sigue dentro)"
-                        className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg font-mono"
+                        className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg font-mono uppercase placeholder:normal-case"
                       />
                     </div>
                   </div>
@@ -1809,9 +1809,9 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                     <textarea
                       rows={2}
                       value={rastraObservaciones}
-                      onChange={(e) => setRastraObservaciones(e.target.value)}
+                      onChange={(e) => setRastraObservaciones(e.target.value.toUpperCase())}
                       placeholder="Anotaciones sobre la cría, estado sanitario, pendiente de marcaje o chip..."
-                      className="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg"
+                      className="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg uppercase placeholder:normal-case"
                     />
                   </div>
                   </fieldset>
@@ -2006,9 +2006,9 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                     <textarea
                       rows={2}
                       value={newNoteText}
-                      onChange={(e) => setNewNoteText(e.target.value)}
+                      onChange={(e) => setNewNoteText(e.target.value.toUpperCase())}
                       placeholder="Escribe aquí la anotación (ej. Revisado chip en cercado norte, pendiente de vacunar la rastra...)"
-                      className="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500"
+                      className="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg uppercase placeholder:normal-case focus:ring-2 focus:ring-emerald-500"
                     />
                     <button
                       type="button"
@@ -2096,9 +2096,9 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                             <textarea
                               rows={2}
                               value={editingNoteText}
-                              onChange={(e) => setEditingNoteText(e.target.value)}
+                              onChange={(e) => setEditingNoteText(e.target.value.toUpperCase())}
                               placeholder="Modifica el texto de la anotación..."
-                              className="w-full text-xs px-3 py-2 border border-amber-300 rounded-lg focus:ring-2 focus:ring-amber-500 bg-white"
+                              className="w-full text-xs px-3 py-2 border border-amber-300 rounded-lg uppercase placeholder:normal-case focus:ring-2 focus:ring-amber-500 bg-white"
                             />
                           </div>
                         );

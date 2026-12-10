@@ -836,9 +836,9 @@ const StallionModal: React.FC<StallionModalProps> = ({
                 type="text"
                 disabled={!isStallionFormUnlocked}
                 value={nombre}
-                onChange={(e) => setNombre(e.target.value)}
+                onChange={(e) => setNombre(e.target.value.toUpperCase())}
                 placeholder={tipo === 'BOVINO' ? 'ej. BRAVÍO HINOJOS' : 'ej. FARAÓN HI'}
-                className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg uppercase font-bold text-gray-900"
+                className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg uppercase font-bold text-gray-900 placeholder:normal-case"
                 required
               />
             </div>
@@ -899,9 +899,9 @@ const StallionModal: React.FC<StallionModalProps> = ({
                   type="text"
                   disabled={!isStallionFormUnlocked}
                   value={ueln}
-                  onChange={(e) => setUeln(e.target.value)}
+                  onChange={(e) => setUeln(e.target.value.toUpperCase())}
                   placeholder="ej. 724901000..."
-                  className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg font-mono"
+                  className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg font-mono uppercase placeholder:normal-case"
                 />
               </div>
             </div>
@@ -928,9 +928,9 @@ const StallionModal: React.FC<StallionModalProps> = ({
                 disabled={!isStallionFormUnlocked}
                 rows={2}
                 value={observaciones}
-                onChange={(e) => setObservaciones(e.target.value)}
+                onChange={(e) => setObservaciones(e.target.value.toUpperCase())}
                 placeholder="Anotaciones de genealogía, comportamiento, etc."
-                className="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg"
+                className="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg uppercase placeholder:normal-case"
               />
             </div>
           </fieldset>

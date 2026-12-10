@@ -365,9 +365,9 @@ export const RestoreAnimalModal: React.FC<RestoreAnimalModalProps> = ({
               <input
                 type="text"
                 value={numeroGuia}
-                onChange={(e) => setNumeroGuia(e.target.value)}
+                onChange={(e) => setNumeroGuia(e.target.value.toUpperCase())}
                 placeholder="ej. GUIA-2026-REING-001"
-                className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg font-mono bg-white"
+                className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg font-mono bg-white uppercase placeholder:normal-case"
               />
             </div>
           </div>
@@ -378,9 +378,9 @@ export const RestoreAnimalModal: React.FC<RestoreAnimalModalProps> = ({
             <textarea
               rows={2}
               value={observaciones}
-              onChange={(e) => setObservaciones(e.target.value)}
+              onChange={(e) => setObservaciones(e.target.value.toUpperCase())}
               placeholder="Detalles del reingreso, estado del animal o pase oficial..."
-              className="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg"
+              className="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg uppercase placeholder:normal-case"
             />
           </div>
 

@@ -37,6 +37,17 @@ import {
   mapEntradaAnimalRow,
 } from './mappers.js';
 
+function toUpperClean(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return value.trim().toUpperCase();
+}
+
+function toUpperNullable(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const cleaned = value.trim().toUpperCase();
+  return cleaned ? cleaned : null;
+}
+
 export const dataAdapter = {
   // 1. USUARIOS
   async getUsers(): Promise<User[]> {
@@ -398,29 +409,49 @@ export const dataAdapter = {
   },
 
   async saveAnimal(animal: Animal): Promise<Animal> {
+    const normalizedRastra = animal.rastra
+      ? {
+          ...animal.rastra,
+          propietarioRastra: toUpperClean(animal.rastra.propietarioRastra),
+          rastrasChip: toUpperClean(animal.rastra.rastrasChip),
+          ueln: toUpperClean(animal.rastra.ueln),
+          nombre: toUpperClean(animal.rastra.nombre),
+          fechaNacimiento: toUpperClean(animal.rastra.fechaNacimiento),
+          capa: toUpperClean(animal.rastra.capa),
+          fechaEntrada: animal.rastra.fechaEntrada ? toUpperClean(animal.rastra.fechaEntrada) : undefined,
+          fechaSalida: animal.rastra.fechaSalida ? toUpperClean(animal.rastra.fechaSalida) : undefined,
+          observaciones: animal.rastra.observaciones ? toUpperClean(animal.rastra.observaciones) : undefined,
+        }
+      : null;
+
+    const normalizedAnotaciones = (animal.anotaciones || []).map((a) => ({
+      ...a,
+      texto: toUpperClean(a.texto),
+    }));
+
     const row = {
       id: animal.id,
       tipo: animal.tipo,
       campana: animal.campana,
-      plaza_numero: animal.plazaNumero,
-      propietario: animal.propietario,
-      finca: animal.finca || 'HINOJOS',
-      identificacion1: animal.identificacion1 || '',
-      identificacion2: animal.identificacion2 || '',
-      nombre_animal: animal.tipo === 'BOVINO' ? '' : animal.nombreAnimal || '',
+      plaza_numero: toUpperClean(animal.plazaNumero),
+      propietario: toUpperClean(animal.propietario),
+      finca: toUpperClean(animal.finca) || 'HINOJOS',
+      identificacion1: toUpperClean(animal.identificacion1),
+      identificacion2: toUpperClean(animal.identificacion2),
+      nombre_animal: animal.tipo === 'BOVINO' ? '' : toUpperClean(animal.nombreAnimal),
       sexo: animal.sexo,
-      fecha_nacimiento: animal.fechaNacimiento || '',
-      capa: animal.capa,
-      fecha_ultima_revision: animal.fechaUltimaRevision || null,
+      fecha_nacimiento: toUpperClean(animal.fechaNacimiento),
+      capa: toUpperClean(animal.capa),
+      fecha_ultima_revision: toUpperNullable(animal.fechaUltimaRevision),
       estado_presencia: animal.estadoPresencia,
-      fecha_entrada_marisma: animal.fechaEntradaMarisma || null,
-      fecha_salida_marisma: animal.fechaSalidaMarisma || null,
+      fecha_entrada_marisma: toUpperNullable(animal.fechaEntradaMarisma),
+      fecha_salida_marisma: toUpperNullable(animal.fechaSalidaMarisma),
       es_semental: animal.esSemental ? 1 : 0,
       es_plaza_vacante: animal.esPlazaVacante ? 1 : 0,
       animal_anterior_id: animal.animalAnteriorId || null,
-      rastra_json: animal.rastra ? JSON.stringify(animal.rastra) : null,
+      rastra_json: normalizedRastra ? JSON.stringify(normalizedRastra) : null,
       documentos_json: JSON.stringify(animal.documentos || []),
-      anotaciones_json: JSON.stringify(animal.anotaciones || []),
+      anotaciones_json: JSON.stringify(normalizedAnotaciones),
       creado_en: animal.creadoEn || new Date().toISOString(),
       actualizado_en: new Date().toISOString(),
     };
@@ -495,15 +526,15 @@ export const dataAdapter = {
     const row = {
       id: owner.id,
       campana: owner.campana || '2025-2026',
-      nombre_completo: owner.nombreCompleto,
-      dni_cif: owner.dniCif,
-      telefono: owner.telefono || '',
-      email: owner.email || '',
-      direccion: owner.direccion || '',
-      municipio: owner.municipio || 'Hinojos',
-      codigo_rega: owner.codigoRega || '',
-      asociacion: owner.asociacion || '',
-      notas: owner.notas || '',
+      nombre_completo: toUpperClean(owner.nombreCompleto),
+      dni_cif: toUpperClean(owner.dniCif),
+      telefono: toUpperClean(owner.telefono),
+      email: (owner.email || '').trim(),
+      direccion: toUpperClean(owner.direccion),
+      municipio: toUpperClean(owner.municipio) || 'HINOJOS',
+      codigo_rega: toUpperClean(owner.codigoRega),
+      asociacion: toUpperClean(owner.asociacion),
+      notas: toUpperClean(owner.notas),
     };
     const { data, error } = await supabase.from('owners').upsert(row).select().single();
     if (error) throw error;
@@ -537,8 +568,8 @@ export const dataAdapter = {
 
     const row = {
       id: asoc.id,
-      nombre: asoc.nombre,
-      cif: asoc.cif,
+      nombre: toUpperClean(asoc.nombre),
+      cif: toUpperClean(asoc.cif),
       creado_en: asoc.creadoEn || new Date().toISOString(),
     };
     const { data, error } = await supabase.from('associations').upsert(row).select().single();
@@ -584,16 +615,16 @@ export const dataAdapter = {
       id: stallion.id,
       tipo: stallion.tipo,
       campana: stallion.campana,
-      nombre: stallion.nombre,
-      identificacion_chip: stallion.identificacionChip || '',
-      ueln: stallion.ueln || '',
-      propietario: stallion.propietario,
-      fecha_nacimiento: stallion.fechaNacimiento || '',
-      capa: stallion.capa,
+      nombre: toUpperClean(stallion.nombre),
+      identificacion_chip: toUpperClean(stallion.identificacionChip),
+      ueln: toUpperClean(stallion.ueln),
+      propietario: toUpperClean(stallion.propietario),
+      fecha_nacimiento: toUpperClean(stallion.fechaNacimiento),
+      capa: toUpperClean(stallion.capa),
       estado_aprobacion: stallion.estadoAprobacion || 'AUTORIZADO',
       numero_yeguas_cubiertas: stallion.numeroYeguasCubiertas || 0,
-      zona_marisma: stallion.zonaMarisma || '',
-      observaciones: stallion.observaciones || '',
+      zona_marisma: toUpperClean(stallion.zonaMarisma),
+      observaciones: toUpperClean(stallion.observaciones),
     };
     const { data, error } = await supabase.from('stallions').upsert(row).select().single();
     if (error) throw error;
@@ -620,17 +651,17 @@ export const dataAdapter = {
       id: movement.id,
       animal_id: movement.animalId,
       campana: movement.campana || '',
-      identificacion1: movement.identificacion1 || '',
+      identificacion1: toUpperClean(movement.identificacion1),
       tipo_animal: movement.tipoAnimal,
-      plaza_numero: movement.plazaNumero,
-      nombre_animal: movement.tipoAnimal === 'BOVINO' ? '' : movement.nombreAnimal || '',
-      propietario: movement.propietario,
+      plaza_numero: toUpperClean(movement.plazaNumero),
+      nombre_animal: movement.tipoAnimal === 'BOVINO' ? '' : toUpperClean(movement.nombreAnimal),
+      propietario: toUpperClean(movement.propietario),
       tipo_movimiento: movement.tipoMovimiento,
-      fecha: movement.fecha,
+      fecha: toUpperClean(movement.fecha),
       motivo: movement.motivo,
-      numero_guia: movement.numeroGuia || '',
-      guarda_responsable: movement.guardaResponsable || '',
-      observaciones: movement.observaciones || '',
+      numero_guia: toUpperClean(movement.numeroGuia),
+      guarda_responsable: toUpperClean(movement.guardaResponsable),
+      observaciones: toUpperClean(movement.observaciones),
       liberar_plaza: movement.liberarPlaza ? 1 : 0,
     };
     const { data, error } = await supabase.from('movements').upsert(row).select().single();
@@ -908,7 +939,7 @@ export const dataAdapter = {
       id: remesa.id,
       campana: remesa.campana || '2025-2026',
       tipo_remesa: remesa.tipoRemesa || 'ORDINARIA',
-      titulo_oficial: remesa.tituloOficial,
+      titulo_oficial: toUpperClean(remesa.tituloOficial),
       fechas_json: JSON.stringify(remesa.fechas || []),
       dias_texto: remesa.diasTexto || '',
       estado: remesa.estado || 'BORRADOR',
@@ -916,7 +947,7 @@ export const dataAdapter = {
       archivo_ods_url: remesa.archivoOdsUrl || null,
       fecha_envio_email: remesa.fechaEnvioEmail || null,
       destinatarios_email: remesa.destinatariosEmail || null,
-      observaciones_generales: remesa.observacionesGenerales || null,
+      observaciones_generales: toUpperNullable(remesa.observacionesGenerales),
       creado_por_usuario_id: remesa.creadoPorUsuarioId || null,
       creado_por_nombre: remesa.creadoPorNombre || null,
       creado_en: remesa.creadoEn || new Date().toISOString(),
@@ -936,18 +967,18 @@ export const dataAdapter = {
       const personasRows = remesa.personas.map((p, idx) => ({
         id: p.id,
         remesa_id: remesa.id,
-        dia_semana: p.diaSemana,
+        dia_semana: toUpperClean(p.diaSemana),
         fecha: p.fecha,
         es_titular: p.esTitular ? 1 : 0,
         titular_id: p.titularId || null,
-        dni: p.dni ? String(p.dni).trim().toUpperCase() : null,
-        nombre_apellidos: p.nombreApellidos,
+        dni: toUpperNullable(p.dni),
+        nombre_apellidos: toUpperClean(p.nombreApellidos),
         owner_id: p.ownerId || null,
-        faena: p.faena,
-        finca: p.finca || 'MARISMA DE HINOJOS',
-        matriculas: p.matriculas || null,
-        telefono: p.telefono || null,
-        observaciones_raw: p.observacionesRaw || null,
+        faena: toUpperClean(p.faena),
+        finca: toUpperClean(p.finca) || 'MARISMA DE HINOJOS',
+        matriculas: toUpperNullable(p.matriculas),
+        telefono: toUpperNullable(p.telefono),
+        observaciones_raw: toUpperNullable(p.observacionesRaw),
         orden_fila: idx,
       }));
 
@@ -965,11 +996,11 @@ export const dataAdapter = {
               persona_entrada_id: p.id,
               animal_id: a.animalId || null,
               es_manual: a.esManual ? 1 : 0,
-              plaza_numero: a.plazaNumero,
-              identificacion_chip: a.identificacionChip,
-              nombre_animal: a.nombreAnimal || null,
-              propietario_nombre: a.propietarioNombre || null,
-              faena: a.faena,
+              plaza_numero: toUpperClean(a.plazaNumero),
+              identificacion_chip: toUpperClean(a.identificacionChip),
+              nombre_animal: toUpperNullable(a.nombreAnimal),
+              propietario_nombre: toUpperNullable(a.propietarioNombre),
+              faena: toUpperClean(a.faena),
               guia_documento_id: a.guiaDocumentoId || null,
               guia_archivo_url: a.guiaArchivoUrl || null,
               guia_archivo_nombre: a.guiaArchivoNombre || null,

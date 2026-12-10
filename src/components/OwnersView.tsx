@@ -1406,11 +1406,11 @@ const OwnerModal: React.FC<OwnerModalProps> = ({
               value={nombreCompleto}
               disabled={!isFormUnlocked}
               onChange={(e) => {
-                setNombreCompleto(e.target.value);
+                setNombreCompleto(e.target.value.toUpperCase());
                 if (errorMsg) setErrorMsg(null);
               }}
-              placeholder="NOMBRE Y APELLIDOS DEL TITULAR"
-              className={`w-full text-xs sm:text-sm px-3 py-2 border rounded-lg uppercase font-semibold transition ${
+              placeholder="Ej. Juan Pérez García"
+              className={`w-full text-xs sm:text-sm px-3 py-2 border rounded-lg uppercase font-semibold transition placeholder:normal-case ${
                 !isFormUnlocked
                   ? 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed opacity-60'
                   : 'bg-white border-gray-300 text-gray-900'
@@ -1426,9 +1426,9 @@ const OwnerModal: React.FC<OwnerModalProps> = ({
                 type="text"
                 value={codigoRega}
                 disabled={!isFormUnlocked}
-                onChange={(e) => setCodigoRega(e.target.value)}
+                onChange={(e) => setCodigoRega(e.target.value.toUpperCase())}
                 placeholder="ES2104..."
-                className={`w-full text-xs sm:text-sm px-3 py-2 border rounded-lg uppercase font-mono transition ${
+                className={`w-full text-xs sm:text-sm px-3 py-2 border rounded-lg uppercase font-mono transition placeholder:normal-case ${
                   !isFormUnlocked
                     ? 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed opacity-60'
                     : 'bg-white border-gray-300 text-gray-900'
@@ -1442,9 +1442,9 @@ const OwnerModal: React.FC<OwnerModalProps> = ({
                 type="text"
                 value={telefono}
                 disabled={!isFormUnlocked}
-                onChange={(e) => setTelefono(e.target.value)}
+                onChange={(e) => setTelefono(e.target.value.toUpperCase())}
                 placeholder="600 00 00 00"
-                className={`w-full text-xs sm:text-sm px-3 py-2 border rounded-lg transition ${
+                className={`w-full text-xs sm:text-sm px-3 py-2 border rounded-lg uppercase transition placeholder:normal-case ${
                   !isFormUnlocked
                     ? 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed opacity-60'
                     : 'bg-white border-gray-300 text-gray-900'
@@ -1476,9 +1476,9 @@ const OwnerModal: React.FC<OwnerModalProps> = ({
                 type="text"
                 value={direccion}
                 disabled={!isFormUnlocked}
-                onChange={(e) => setDireccion(e.target.value)}
+                onChange={(e) => setDireccion(e.target.value.toUpperCase())}
                 placeholder="Calle y número"
-                className={`w-full text-xs sm:text-sm px-3 py-2 border rounded-lg transition ${
+                className={`w-full text-xs sm:text-sm px-3 py-2 border rounded-lg uppercase transition placeholder:normal-case ${
                   !isFormUnlocked
                     ? 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed opacity-60'
                     : 'bg-white border-gray-300 text-gray-900'
@@ -1494,9 +1494,9 @@ const OwnerModal: React.FC<OwnerModalProps> = ({
                 type="text"
                 value={municipio}
                 disabled={!isFormUnlocked}
-                onChange={(e) => setMunicipio(e.target.value)}
+                onChange={(e) => setMunicipio(e.target.value.toUpperCase())}
                 placeholder="Hinojos (Huelva)"
-                className={`w-full text-xs sm:text-sm px-3 py-2 border rounded-lg transition ${
+                className={`w-full text-xs sm:text-sm px-3 py-2 border rounded-lg uppercase transition placeholder:normal-case ${
                   !isFormUnlocked
                     ? 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed opacity-60'
                     : 'bg-white border-gray-300 text-gray-900'
@@ -1546,9 +1546,9 @@ const OwnerModal: React.FC<OwnerModalProps> = ({
               rows={2}
               value={notas}
               disabled={!isFormUnlocked}
-              onChange={(e) => setNotas(e.target.value)}
+              onChange={(e) => setNotas(e.target.value.toUpperCase())}
               placeholder="Historial, marcas o anotaciones relevantes del titular..."
-              className={`w-full text-xs px-3 py-2 border rounded-lg transition ${
+              className={`w-full text-xs px-3 py-2 border rounded-lg uppercase transition placeholder:normal-case ${
                 !isFormUnlocked
                   ? 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed opacity-60'
                   : 'bg-white border-gray-300 text-gray-900'
@@ -1802,9 +1802,9 @@ const AssociationsModal: React.FC<AssociationsModalProps> = ({
                 <input
                   type="text"
                   value={nombre}
-                  onChange={(e) => setNombre(e.target.value)}
+                  onChange={(e) => setNombre(e.target.value.toUpperCase())}
                   placeholder="ej. Asociación de Ganaderos de Hinojos"
-                  className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white font-medium focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                  className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white uppercase font-medium placeholder:normal-case focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
                   required
                 />
               </div>
@@ -1816,9 +1816,9 @@ const AssociationsModal: React.FC<AssociationsModalProps> = ({
                 <input
                   type="text"
                   value={cif}
-                  onChange={(e) => setCif(e.target.value)}
+                  onChange={(e) => setCif(e.target.value.toUpperCase())}
                   placeholder="ej. G21458921"
-                  className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white uppercase font-mono focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                  className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white uppercase font-mono placeholder:normal-case focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
                   required
                 />
               </div>
