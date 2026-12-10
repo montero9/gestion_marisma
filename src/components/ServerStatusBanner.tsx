@@ -1,48 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import { apiClient, ServerConnectionStatus } from '../services/apiClient';
-import { Loader2, AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react';
+import { Loader2, AlertTriangle, RefreshCw } from 'lucide-react';
 
 export const ServerStatusBanner: React.FC = () => {
   const [status, setStatus] = useState<ServerConnectionStatus>(apiClient.getStatus());
   const [statusMessage, setStatusMessage] = useState<string>('');
-  const [showConnectedBriefly, setShowConnectedBriefly] = useState(false);
 
   useEffect(() => {
-    let timer: any = null;
     const unsubscribe = apiClient.subscribe((newStatus, message) => {
       setStatus(newStatus);
       if (message) setStatusMessage(message);
-
-      if (newStatus === 'ONLINE') {
-        setShowConnectedBriefly(true);
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(() => setShowConnectedBriefly(false), 3500);
-      }
     });
 
     return () => {
       unsubscribe();
-      if (timer) clearTimeout(timer);
     };
   }, []);
 
-  if (status === 'ONLINE' && !showConnectedBriefly) {
+  if (status === 'ONLINE') {
     return null;
-  }
-
-  if (status === 'ONLINE' && showConnectedBriefly) {
-    return (
-      <div
-        role="status"
-        aria-live="polite"
-        className="bg-emerald-600 text-white text-xs px-4 py-1.5 flex items-center justify-center gap-2 shadow-sm transition-opacity animate-fadeIn"
-      >
-        <CheckCircle2 className="w-4 h-4 text-emerald-200" aria-hidden="true" />
-        <span className="font-medium">
-          Servidor municipal conectado y sincronizado en tiempo real.
-        </span>
-      </div>
-    );
   }
 
   if (status === 'WAKING_UP') {
