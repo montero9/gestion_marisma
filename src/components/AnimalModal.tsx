@@ -156,7 +156,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
   const [sexo, setSexo] = useState<'H' | 'M'>(initialAnimal?.sexo || 'H');
   const [fechaNacimiento, setFechaNacimiento] = useState(initialAnimal?.fechaNacimiento || '');
   const [capa, setCapa] = useState(
-    initialAnimal?.capa || (defaultTipo === 'BOVINO' ? 'OTRO' : 'CASTAÑA')
+    initialAnimal?.capa || (defaultTipo === 'BOVINO' ? 'OTRO' : 'CASTAÑO')
   );
   const [fechaUltimaRevision, setFechaUltimaRevision] = useState(initialAnimal?.fechaUltimaRevision || '');
   const [estadoPresencia, setEstadoPresencia] = useState<PresenceStatus>(
@@ -432,7 +432,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
         setNombreAnimal('');
         setSexo('H');
         setFechaNacimiento('');
-        setCapa(defaultTipo === 'BOVINO' ? 'OTRO' : 'CASTAÑA');
+        setCapa(defaultTipo === 'BOVINO' ? 'OTRO' : 'CASTAÑO');
         setFechaUltimaRevision('');
         setEstadoPresencia('DENTRO');
         setHasRastra(false);

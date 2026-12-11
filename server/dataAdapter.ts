@@ -48,6 +48,11 @@ function toUpperNullable(value: unknown): string | null {
   return cleaned ? cleaned : null;
 }
 
+function normalizeCapa(value: unknown): string {
+  const upper = toUpperClean(value);
+  return upper === 'CASTAÑA' ? 'CASTAÑO' : upper;
+}
+
 export const dataAdapter = {
   // 1. USUARIOS
   async getUsers(): Promise<User[]> {
@@ -417,7 +422,7 @@ export const dataAdapter = {
           ueln: toUpperClean(animal.rastra.ueln),
           nombre: toUpperClean(animal.rastra.nombre),
           fechaNacimiento: toUpperClean(animal.rastra.fechaNacimiento),
-          capa: toUpperClean(animal.rastra.capa),
+          capa: normalizeCapa(animal.rastra.capa),
           fechaEntrada: animal.rastra.fechaEntrada ? toUpperClean(animal.rastra.fechaEntrada) : undefined,
           fechaSalida: animal.rastra.fechaSalida ? toUpperClean(animal.rastra.fechaSalida) : undefined,
           observaciones: animal.rastra.observaciones ? toUpperClean(animal.rastra.observaciones) : undefined,
@@ -441,7 +446,7 @@ export const dataAdapter = {
       nombre_animal: animal.tipo === 'BOVINO' ? '' : toUpperClean(animal.nombreAnimal),
       sexo: animal.sexo,
       fecha_nacimiento: toUpperClean(animal.fechaNacimiento),
-      capa: toUpperClean(animal.capa),
+      capa: normalizeCapa(animal.capa),
       fecha_ultima_revision: toUpperNullable(animal.fechaUltimaRevision),
       estado_presencia: animal.estadoPresencia,
       fecha_entrada_marisma: toUpperNullable(animal.fechaEntradaMarisma),
@@ -641,7 +646,7 @@ export const dataAdapter = {
       ueln: toUpperClean(stallion.ueln),
       propietario: toUpperClean(stallion.propietario),
       fecha_nacimiento: toUpperClean(stallion.fechaNacimiento),
-      capa: toUpperClean(stallion.capa),
+      capa: normalizeCapa(stallion.capa),
       estado_aprobacion: stallion.estadoAprobacion || 'AUTORIZADO',
       numero_yeguas_cubiertas: stallion.numeroYeguasCubiertas || 0,
       zona_marisma: toUpperClean(stallion.zonaMarisma),

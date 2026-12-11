@@ -532,7 +532,7 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
                   list="capas-filter-list"
                   value={filterCapa}
                   onChange={(e) => setFilterCapa(e.target.value)}
-                  placeholder="EJ. TORDO, CASTAÑA..."
+                  placeholder="EJ. TORDO, CASTAÑO..."
                   className="w-full text-xs px-2.5 py-1.5 bg-white border border-gray-300 rounded focus:ring-1 focus:ring-emerald-500"
                 />
                 <datalist id="capas-filter-list">

@@ -424,7 +424,7 @@ const StallionModal: React.FC<StallionModalProps> = ({
   const [chip, setChip] = useState(stallion?.identificacionChip || '');
   const [ueln, setUeln] = useState(stallion?.ueln || '');
   const [fechaNacimiento, setFechaNacimiento] = useState(stallion?.fechaNacimiento || '');
-  const [capa, setCapa] = useState(stallion?.capa || (tipo === 'BOVINO' ? 'CÁRDENA' : 'CASTAÑA'));
+  const [capa, setCapa] = useState(stallion?.capa || (tipo === 'BOVINO' ? 'CÁRDENA' : 'CASTAÑO'));
   const [estadoAprobacion, setEstadoAprobacion] = useState<'AUTORIZADO' | 'PENDIENTE_VALORACION' | 'NO_AUTORIZADO'>(
     stallion?.estadoAprobacion || 'AUTORIZADO'
   );
