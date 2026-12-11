@@ -91711,7 +91711,7 @@ ${spreadsheetEndTag}`;
 `;
       out += `    <table:table-cell table:style-name="marisma-cell-plaza" office:value-type="string"><text:p>${escapeXml(a5.plazaNumero)}</text:p></table:table-cell>
 `;
-      out += `    <table:table-cell table:style-name="marisma-cell-left" office:value-type="string"><text:p>${escapeXml(a5.propietario)}</text:p></table:table-cell>
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(a5.propietario)}</text:p></table:table-cell>
 `;
       out += `    <table:table-cell table:style-name="marisma-cell-finca" office:value-type="string"><text:p>${escapeXml(a5.finca || "HINOJOS")}</text:p></table:table-cell>
 `;
@@ -91841,7 +91841,7 @@ ${spreadsheetEndTag}`;
       const fechaRv = s2.fechaRevision || "";
       out += `  <table:table-row table:style-name="ro1">
 `;
-      out += `    <table:table-cell table:style-name="marisma-cell-left" office:value-type="string"><text:p>${escapeXml(nombreTitular)}</text:p></table:table-cell>
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(nombreTitular)}</text:p></table:table-cell>
 `;
       out += `    <table:table-cell table:style-name="marisma-cell-left" office:value-type="string"><text:p>${escapeXml(apellidosTitular)}</text:p></table:table-cell>
 `;
@@ -92008,7 +92008,7 @@ ${spreadsheetEndTag}`;
 `;
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(a5.identificacion2)}</text:p></table:table-cell>
 `;
-      out += `    <table:table-cell table:style-name="marisma-cell-left" office:value-type="string"><text:p>${escapeXml(a5.nombreAnimal)}</text:p></table:table-cell>
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(a5.nombreAnimal)}</text:p></table:table-cell>
 `;
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(a5.sexo)}</text:p></table:table-cell>
 `;
@@ -92120,7 +92120,7 @@ ${spreadsheetEndTag}`;
 `;
       out += `    <table:table-cell table:style-name="marisma-cell-plaza" office:value-type="string"><text:p>${escapeXml(m3.plazaNumero)}</text:p></table:table-cell>
 `;
-      out += `    <table:table-cell table:style-name="marisma-cell-left" office:value-type="string"><text:p>${escapeXml(m3.nombreAnimal)}</text:p></table:table-cell>
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(m3.nombreAnimal)}</text:p></table:table-cell>
 `;
       out += `    <table:table-cell table:style-name="marisma-cell-chip" office:value-type="string"><text:p>${escapeXml(microchip)}</text:p></table:table-cell>
 `;

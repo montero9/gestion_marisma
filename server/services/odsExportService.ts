@@ -521,7 +521,7 @@ export class OdsExportService {
       const r = a.rastra as (Rastra & { identificacion1?: string; identificacion2?: string; propietario?: string }) | undefined;
       out += `  <table:table-row table:style-name="ro1">\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-plaza" office:value-type="string"><text:p>${escapeXml(a.plazaNumero)}</text:p></table:table-cell>\n`;
-      out += `    <table:table-cell table:style-name="marisma-cell-left" office:value-type="string"><text:p>${escapeXml(a.propietario)}</text:p></table:table-cell>\n`;
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(a.propietario)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-finca" office:value-type="string"><text:p>${escapeXml(a.finca || 'HINOJOS')}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-chip" office:value-type="string"><text:p>${escapeXml(a.identificacion1)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(a.identificacion2)}</text:p></table:table-cell>\n`;
@@ -616,7 +616,7 @@ export class OdsExportService {
       const fechaRv = (s as any).fechaRevision || '';
 
       out += `  <table:table-row table:style-name="ro1">\n`;
-      out += `    <table:table-cell table:style-name="marisma-cell-left" office:value-type="string"><text:p>${escapeXml(nombreTitular)}</text:p></table:table-cell>\n`;
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(nombreTitular)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-left" office:value-type="string"><text:p>${escapeXml(apellidosTitular)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(cesion)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-finca" office:value-type="string"><text:p>${escapeXml(finca)}</text:p></table:table-cell>\n`;
@@ -774,7 +774,7 @@ export class OdsExportService {
       out += `  <table:table-row table:style-name="ro1">\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-chip" office:value-type="string"><text:p>${escapeXml(a.identificacion1)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(a.identificacion2)}</text:p></table:table-cell>\n`;
-      out += `    <table:table-cell table:style-name="marisma-cell-left" office:value-type="string"><text:p>${escapeXml(a.nombreAnimal)}</text:p></table:table-cell>\n`;
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(a.nombreAnimal)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(a.sexo)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(a.capa)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(formatDate(a.fechaNacimiento))}</text:p></table:table-cell>\n`;
@@ -860,7 +860,7 @@ export class OdsExportService {
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(formatDate(m.fecha))}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="${tipoStyle}" office:value-type="string"><text:p>${escapeXml(m.tipoMovimiento)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-plaza" office:value-type="string"><text:p>${escapeXml(m.plazaNumero)}</text:p></table:table-cell>\n`;
-      out += `    <table:table-cell table:style-name="marisma-cell-left" office:value-type="string"><text:p>${escapeXml(m.nombreAnimal)}</text:p></table:table-cell>\n`;
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(m.nombreAnimal)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-chip" office:value-type="string"><text:p>${escapeXml(microchip)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(ueln)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-left" office:value-type="string"><text:p>${escapeXml(m.propietario)}</text:p></table:table-cell>\n`;

@@ -143,8 +143,12 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
   const autofillNonce = useMemo(() => Math.random().toString(36).slice(2, 8), []);
   const [isOwnerDropdownOpen, setIsOwnerDropdownOpen] = useState(false);
   const [ownerSearchQuery, setOwnerSearchQuery] = useState('');
+  const [highlightedOwnerIdx, setHighlightedOwnerIdx] = useState(0);
   const ownerPickerRef = useRef<HTMLDivElement>(null);
   const ownerSearchInputRef = useRef<HTMLInputElement>(null);
+  const ownerListRef = useRef<HTMLDivElement>(null);
+  const uelnInputRef = useRef<HTMLInputElement>(null);
+  const nombreAnimalInputRef = useRef<HTMLInputElement>(null);
   const [finca, setFinca] = useState(initialAnimal?.finca || 'HINOJOS');
   const [identificacion1, setIdentificacion1] = useState(initialAnimal?.identificacion1 || '');
   const [identificacion2, setIdentificacion2] = useState(initialAnimal?.identificacion2 || '');
@@ -537,6 +541,24 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
     return campaignOwners.find((o) => o.nombreCompleto.trim().toUpperCase() === cleanProp) || null;
   }, [campaignOwners, propietario]);
 
+  useEffect(() => {
+    if (!isOwnerDropdownOpen) return;
+    if (!ownerSearchQuery.trim() && selectedOwnerRecord) {
+      const idx = filteredCampaignOwners.findIndex((o) => o.id === selectedOwnerRecord.id);
+      setHighlightedOwnerIdx(idx >= 0 ? idx : 0);
+    } else {
+      setHighlightedOwnerIdx(0);
+    }
+  }, [isOwnerDropdownOpen, ownerSearchQuery]);
+
+  useEffect(() => {
+    if (!isOwnerDropdownOpen || !ownerListRef.current) return;
+    const activeEl = ownerListRef.current.querySelector<HTMLElement>(
+      `[data-owner-idx="${highlightedOwnerIdx}"]`
+    );
+    activeEl?.scrollIntoView({ block: 'nearest' });
+  }, [highlightedOwnerIdx, isOwnerDropdownOpen, filteredCampaignOwners.length]);
+
   const cleanId1 = (identificacion1 || '').trim().toUpperCase();
   const isChipValid = cleanId1.length >= 4;
 
@@ -655,6 +677,13 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
     }
     setIsOwnerDropdownOpen(false);
     setOwnerSearchQuery('');
+    setTimeout(() => {
+      if (tipo === 'EQUINO') {
+        nombreAnimalInputRef.current?.focus();
+      } else {
+        dateInputRef.current?.focus();
+      }
+    }, 10);
   };
 
   // Add Document handler (subida directa a Cloudflare R2 vía Presigned URL)
@@ -1268,12 +1297,19 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                         : 'Identificación 2 (UELN / Pasaporte)'}
                     </label>
                     <input
+                      ref={uelnInputRef}
                       id="animal-identificacion2"
                       name="identificacion2"
                       type="text"
                       disabled={!isAnimalFormUnlocked}
                       value={identificacion2}
                       onChange={(e) => setIdentificacion2(e.target.value.toUpperCase())}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Tab' && !e.shiftKey && isAnimalFormUnlocked) {
+                          e.preventDefault();
+                          setIsOwnerDropdownOpen(true);
+                        }
+                      }}
                       placeholder={tipo === 'BOVINO' ? 'EJ. 1234567890' : 'EJ. 724901000121842'}
                       className={`w-full text-sm px-3.5 py-2.5 border rounded-lg font-mono font-semibold uppercase placeholder:normal-case placeholder:text-gray-400 placeholder:font-normal focus-visible:outline-none focus-visible:ring-2 disabled:bg-gray-100 disabled:text-gray-400 disabled:opacity-60 disabled:cursor-not-allowed ${
                         identificacion1.trim() &&
@@ -1429,17 +1465,51 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                               type="text"
                               autoComplete="one-time-code"
                               aria-autocomplete="list"
+                              aria-activedescendant={
+                                filteredCampaignOwners[highlightedOwnerIdx]
+                                  ? `fld-${autofillNonce}-owner-opt-${highlightedOwnerIdx}`
+                                  : undefined
+                              }
                               value={ownerSearchQuery}
-                              onChange={(e) => setOwnerSearchQuery(e.target.value.toUpperCase())}
+                              onChange={(e) => {
+                                setOwnerSearchQuery(e.target.value.toUpperCase());
+                                setHighlightedOwnerIdx(0);
+                              }}
                               onKeyDown={(e) => {
                                 if (e.key === 'Escape') {
                                   e.preventDefault();
                                   e.stopPropagation();
                                   setIsOwnerDropdownOpen(false);
-                                } else if (e.key === 'Enter') {
+                                } else if (e.key === 'ArrowDown') {
                                   e.preventDefault();
                                   if (filteredCampaignOwners.length > 0) {
-                                    handleSelectOwnerValue(filteredCampaignOwners[0].nombreCompleto);
+                                    setHighlightedOwnerIdx((prev) =>
+                                      prev + 1 < filteredCampaignOwners.length ? prev + 1 : 0
+                                    );
+                                  }
+                                } else if (e.key === 'ArrowUp') {
+                                  e.preventDefault();
+                                  if (filteredCampaignOwners.length > 0) {
+                                    setHighlightedOwnerIdx((prev) =>
+                                      prev > 0 ? prev - 1 : filteredCampaignOwners.length - 1
+                                    );
+                                  }
+                                } else if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  const targetOwner =
+                                    filteredCampaignOwners[highlightedOwnerIdx] || filteredCampaignOwners[0];
+                                  if (targetOwner) {
+                                    handleSelectOwnerValue(targetOwner.nombreCompleto);
+                                  }
+                                } else if (e.key === 'Tab') {
+                                  e.preventDefault();
+                                  setIsOwnerDropdownOpen(false);
+                                  if (e.shiftKey) {
+                                    uelnInputRef.current?.focus();
+                                  } else if (tipo === 'EQUINO') {
+                                    nombreAnimalInputRef.current?.focus();
+                                  } else {
+                                    dateInputRef.current?.focus();
                                   }
                                 }
                               }}
@@ -1449,8 +1519,10 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                             {ownerSearchQuery && (
                               <button
                                 type="button"
+                                tabIndex={-1}
                                 onClick={() => {
                                   setOwnerSearchQuery('');
+                                  setHighlightedOwnerIdx(0);
                                   ownerSearchInputRef.current?.focus();
                                 }}
                                 className="absolute right-2 p-1 text-gray-400 hover:text-gray-700 rounded cursor-pointer"
@@ -1464,32 +1536,41 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                             <span>
                               Mostrando {filteredCampaignOwners.length} de {campaignOwners.length} ganaderos
                             </span>
-                            {filteredCampaignOwners.length > 0 && ownerSearchQuery.trim() && (
+                            {filteredCampaignOwners.length > 0 && (
                               <span className="hidden sm:inline font-medium">
-                                Pulsa Intro para elegir el primero
+                                ↑ ↓ para navegar · Intro para elegir
                               </span>
                             )}
                           </div>
                         </div>
 
-                        <div className="max-h-60 overflow-y-auto divide-y divide-gray-100">
+                        <div ref={ownerListRef} className="max-h-60 overflow-y-auto divide-y divide-gray-100">
                           {filteredCampaignOwners.length === 0 ? (
                             <div className="px-4 py-6 text-center text-xs text-gray-500">
                               No se encontraron ganaderos con &quot;{ownerSearchQuery.trim()}&quot; en la campaña {campana}.
                             </div>
                           ) : (
-                            filteredCampaignOwners.map((owner) => {
+                            filteredCampaignOwners.map((owner, idx) => {
                               const isSelected =
                                 propietario.trim().toUpperCase() === owner.nombreCompleto.trim().toUpperCase();
+                              const isHighlighted = idx === highlightedOwnerIdx;
                               return (
                                 <button
                                   key={owner.id}
+                                  id={`fld-${autofillNonce}-owner-opt-${idx}`}
+                                  data-owner-idx={idx}
                                   type="button"
+                                  tabIndex={-1}
                                   role="option"
                                   aria-selected={isSelected}
+                                  onMouseEnter={() => setHighlightedOwnerIdx(idx)}
                                   onClick={() => handleSelectOwnerValue(owner.nombreCompleto)}
                                   className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-3 transition cursor-pointer ${
-                                    isSelected ? 'bg-emerald-50' : 'hover:bg-emerald-50/60'
+                                    isHighlighted
+                                      ? 'bg-emerald-100 ring-1 ring-inset ring-emerald-400'
+                                      : isSelected
+                                      ? 'bg-emerald-50'
+                                      : 'hover:bg-emerald-50/60'
                                   }`}
                                 >
                                   <div className="min-w-0">
@@ -1524,6 +1605,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                         Nombre del Animal
                       </label>
                       <input
+                        ref={nombreAnimalInputRef}
                         type="text"
                         disabled={!isAnimalFormUnlocked}
                         value={nombreAnimal}
