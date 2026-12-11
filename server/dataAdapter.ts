@@ -707,12 +707,14 @@ export const dataAdapter = {
   },
 
   // 9. AUDITORÍA
-  async getAuditLogs(limit = 500): Promise<AuditLog[]> {
+  async getAuditLogs(limit = 30): Promise<AuditLog[]> {
+    const safeLimit = Math.min(Math.max(1, limit), 30);
     const { data, error } = await supabase
       .from('audit_logs')
       .select('*')
       .order('fecha', { ascending: false })
-      .limit(limit);
+      .order('id', { ascending: false })
+      .limit(safeLimit);
     if (error) throw error;
     return (data || []).map(mapAuditLogRow);
   },
@@ -727,6 +729,7 @@ export const dataAdapter = {
     detalles?: any;
     ip?: string;
   }) {
+    const MAX_AUDIT_LOGS = 30;
     const id = `aud-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
     const fecha = new Date().toISOString();
     const detallesJson =
@@ -752,6 +755,27 @@ export const dataAdapter = {
     const { error } = await supabase.from('audit_logs').insert(row);
     if (error) {
       console.warn('Error registrando auditoría en Supabase:', error.message);
+      return;
+    }
+
+    // Mantener como máximo los últimos 30 registros de auditoría
+    try {
+      const { data: excessRows } = await supabase
+        .from('audit_logs')
+        .select('id')
+        .order('fecha', { ascending: false })
+        .order('id', { ascending: false })
+        .range(MAX_AUDIT_LOGS, MAX_AUDIT_LOGS + 1999);
+
+      if (excessRows && excessRows.length > 0) {
+        const ids = excessRows.map((r: any) => r.id);
+        for (let i = 0; i < ids.length; i += 200) {
+          const chunk = ids.slice(i, i + 200);
+          await supabase.from('audit_logs').delete().in('id', chunk);
+        }
+      }
+    } catch (pruneErr: any) {
+      console.warn('Aviso limpiando auditorías antiguas:', pruneErr?.message);
     }
   },
 

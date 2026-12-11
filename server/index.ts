@@ -127,7 +127,7 @@ async function isIpBlocked(ip: string): Promise<boolean> {
 
   try {
     const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000).toISOString();
-    const recentLogs = await dataAdapter.getAuditLogs(50);
+    const recentLogs = await dataAdapter.getAuditLogs(30);
     const failedCount = (recentLogs || []).filter(
       (l) => l.accion === 'LOGIN_FALLIDO' && l.ip === ip && l.fecha >= twoMinutesAgo
     ).length;
@@ -1485,7 +1485,8 @@ app.delete('/api/users/:id', requireAdmin, async (req: AuthenticatedRequest, res
 // ==========================================
 app.get('/api/audit-logs', requireAdmin, async (req: AuthenticatedRequest, res) => {
   try {
-    const limit = parseInt((req.query.limit as string) || '500', 10);
+    const requested = parseInt((req.query.limit as string) || '30', 10);
+    const limit = Number.isFinite(requested) ? Math.min(Math.max(1, requested), 30) : 30;
     const logs = await dataAdapter.getAuditLogs(limit);
     res.json({ logs, total: logs.length });
   } catch (error: any) {

@@ -33,7 +33,7 @@ export const AuditLogsView: React.FC = () => {
   const loadLogs = async () => {
     setIsLoading(true);
     try {
-      const res: any = await ApiService.getAuditLogs({ limit: 1000 });
+      const res: any = await ApiService.getAuditLogs({ limit: 30 });
       const rawLogs = Array.isArray(res) ? res : res?.logs || [];
       setLogs(rawLogs);
     } catch (err) {

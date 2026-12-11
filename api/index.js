@@ -114809,12 +114809,14 @@ var dataAdapter = {
     if (error3) throw error3;
   },
   // 9. AUDITORÍA
-  async getAuditLogs(limit = 500) {
-    const { data, error: error3 } = await supabase.from("audit_logs").select("*").order("fecha", { ascending: false }).limit(limit);
+  async getAuditLogs(limit = 30) {
+    const safeLimit = Math.min(Math.max(1, limit), 30);
+    const { data, error: error3 } = await supabase.from("audit_logs").select("*").order("fecha", { ascending: false }).order("id", { ascending: false }).limit(safeLimit);
     if (error3) throw error3;
     return (data || []).map(mapAuditLogRow);
   },
   async recordAudit(entry) {
+    const MAX_AUDIT_LOGS = 30;
     const id = `aud-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
     const fecha = (/* @__PURE__ */ new Date()).toISOString();
     const detallesJson = typeof entry.detalles === "string" ? entry.detalles : entry.detalles ? JSON.stringify(entry.detalles) : null;
@@ -114833,6 +114835,19 @@ var dataAdapter = {
     const { error: error3 } = await supabase.from("audit_logs").insert(row);
     if (error3) {
       console.warn("Error registrando auditor\xEDa en Supabase:", error3.message);
+      return;
+    }
+    try {
+      const { data: excessRows } = await supabase.from("audit_logs").select("id").order("fecha", { ascending: false }).order("id", { ascending: false }).range(MAX_AUDIT_LOGS, MAX_AUDIT_LOGS + 1999);
+      if (excessRows && excessRows.length > 0) {
+        const ids = excessRows.map((r5) => r5.id);
+        for (let i5 = 0; i5 < ids.length; i5 += 200) {
+          const chunk = ids.slice(i5, i5 + 200);
+          await supabase.from("audit_logs").delete().in("id", chunk);
+        }
+      }
+    } catch (pruneErr) {
+      console.warn("Aviso limpiando auditor\xEDas antiguas:", pruneErr?.message);
     }
   },
   // 10. ALMACENAMIENTO DE DOCUMENTOS (CLOUDFLARE R2)
@@ -115601,7 +115616,7 @@ async function isIpBlocked(ip) {
   if (record && record.blockedUntil > Date.now()) return true;
   try {
     const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1e3).toISOString();
-    const recentLogs = await dataAdapter.getAuditLogs(50);
+    const recentLogs = await dataAdapter.getAuditLogs(30);
     const failedCount = (recentLogs || []).filter(
       (l3) => l3.accion === "LOGIN_FALLIDO" && l3.ip === ip && l3.fecha >= twoMinutesAgo
     ).length;
@@ -116720,7 +116735,8 @@ app.delete("/api/users/:id", requireAdmin, async (req, res) => {
 });
 app.get("/api/audit-logs", requireAdmin, async (req, res) => {
   try {
-    const limit = parseInt(req.query.limit || "500", 10);
+    const requested = parseInt(req.query.limit || "30", 10);
+    const limit = Number.isFinite(requested) ? Math.min(Math.max(1, requested), 30) : 30;
     const logs = await dataAdapter.getAuditLogs(limit);
     res.json({ logs, total: logs.length });
   } catch (error3) {
