@@ -15,6 +15,7 @@ export const CAPAS_PELAJES: string[] = [
   'ALAZÁN OSCURO',
   'ALAZÁN RUANO',
   'ALAZÁN TOSTADO',
+  'ALBINO',
   'ALOBUNADO',
   'APPALOOSA',
   'APPALOOSA BARNIZADO',
