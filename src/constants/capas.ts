@@ -5,8 +5,8 @@ export const CAPAS_SEPARATOR = '---------';
 
 export const CAPAS_PELAJES: string[] = [
   'OTRO',
-  'TORDO',
   'CASTAÑO',
+  'TORDO',
   'NEGRO',
   'ALAZÁN',
   '---------',
