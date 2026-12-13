@@ -484,7 +484,7 @@ export const StallionsView: React.FC<StallionsViewProps> = ({
                     (prevStallion.propietario || '').trim().toLowerCase() !==
                       (st.propietario || '').trim().toLowerCase();
                   const ownerBorderClass =
-                    sortField === 'propietario' && idx > 0 && isNewOwner ? 'border-t-2 border-t-slate-400' : '';
+                    idx > 0 && isNewOwner ? 'border-t-2 border-t-slate-400' : '';
 
                   const leftBorderClass =
                     st.estadoAprobacion === 'AUTORIZADO'
@@ -1481,9 +1481,9 @@ const StallionModal: React.FC<StallionModalProps> = ({
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-start">
                   <div>
-                    <label htmlFor="stallion-codigo" className="block text-xs font-bold text-gray-700 mb-1">
+                    <label htmlFor="stallion-codigo" className="block text-xs font-bold text-gray-700 mb-1 sm:whitespace-nowrap">
                       Código Semental *
                     </label>
                     {(() => {
@@ -1529,10 +1529,10 @@ const StallionModal: React.FC<StallionModalProps> = ({
                   </div>
 
                   <div>
-                    <label htmlFor="stallion-identificacion1" className="block text-xs font-bold text-gray-700 mb-1">
+                    <label htmlFor="stallion-identificacion1" className="block text-xs font-bold text-gray-700 mb-1 sm:whitespace-nowrap">
                       {tipo === 'BOVINO'
-                        ? 'Crotal Oficial (Identificación 1) *'
-                        : 'Microchip del Semental (Identificación 1) *'}
+                        ? 'Crotal Oficial (ID 1) *'
+                        : 'Microchip Semental (ID 1) *'}
                     </label>
                     <input
                       id="stallion-identificacion1"
@@ -1559,10 +1559,10 @@ const StallionModal: React.FC<StallionModalProps> = ({
                   </div>
 
                   <div>
-                    <label htmlFor="stallion-identificacion2" className="block text-xs font-bold text-gray-700 mb-1">
+                    <label htmlFor="stallion-identificacion2" className="block text-xs font-bold text-gray-700 mb-1 sm:whitespace-nowrap">
                       {tipo === 'BOVINO'
-                        ? 'Identificación 2 (DIIA / Código)'
-                        : 'Identificación 2 (UELN / Pasaporte)'}
+                        ? 'Código DIIA (ID 2)'
+                        : 'UELN / Pasaporte (ID 2)'}
                     </label>
                     <input
                       ref={uelnInputRef}
