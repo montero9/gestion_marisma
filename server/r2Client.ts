@@ -35,6 +35,7 @@ if (!isR2Configured()) {
 export const r2Client = new S3Client({
   region: 'auto',
   endpoint: R2_ENDPOINT || 'https://invalid.r2.cloudflarestorage.com',
+  maxAttempts: 2,
   credentials: {
     accessKeyId: R2_ACCESS_KEY_ID,
     secretAccessKey: R2_SECRET_ACCESS_KEY,
@@ -73,7 +74,10 @@ async function streamToBuffer(body: any): Promise<Buffer> {
 }
 
 export async function verifyR2Connection(): Promise<void> {
-  await r2Client.send(new HeadBucketCommand({ Bucket: R2_BUCKET_NAME }));
+  await r2Client.send(
+    new HeadBucketCommand({ Bucket: R2_BUCKET_NAME }),
+    { abortSignal: AbortSignal.timeout(4500) }
+  );
 }
 
 export async function uploadToR2(
@@ -99,7 +103,8 @@ export async function headR2Object(
       new HeadObjectCommand({
         Bucket: R2_BUCKET_NAME,
         Key: key,
-      })
+      }),
+      { abortSignal: AbortSignal.timeout(4500) }
     );
     return {
       contentType: res.ContentType,
@@ -193,7 +198,8 @@ export async function listR2Objects(
         Bucket: R2_BUCKET_NAME,
         Prefix: prefix || undefined,
         ContinuationToken: continuationToken,
-      })
+      }),
+      { abortSignal: AbortSignal.timeout(4500) }
     );
     for (const item of res.Contents || []) {
       if (item.Key) {

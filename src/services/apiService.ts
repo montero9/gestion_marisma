@@ -550,29 +550,48 @@ export const ApiService = {
   },
 
   async downloadBackupZip(): Promise<void> {
-    const { downloadUrl, filename } = await apiClient.request<{
-      downloadUrl: string;
+    const res = await apiClient.request<{
+      downloadUrl?: string;
+      directBase64?: string;
       filename: string;
     }>('/api/admin/backup/export-url', {
       method: 'POST',
       timeoutMs: 120000,
     });
 
-    const res = await fetch(downloadUrl);
-    if (!res.ok) {
-      throw new Error(`Error ${res.status}: no se pudo descargar la copia de seguridad desde R2`);
+    const nowStr = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const finalName = res.filename || `Copia_Seguridad_Marisma_Hinojos_${nowStr}.zip`;
+
+    if (res.directBase64) {
+      const binaryStr = window.atob(res.directBase64);
+      const bytes = new Uint8Array(binaryStr.length);
+      for (let i = 0; i < binaryStr.length; i++) {
+        bytes[i] = binaryStr.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: 'application/zip' });
+      const objectUrl = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = finalName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(objectUrl);
+      return;
     }
 
-    const blob = await res.blob();
-    const objectUrl = window.URL.createObjectURL(blob);
+    if (!res.downloadUrl) {
+      throw new Error('El servidor no devolvió el archivo de copia de seguridad.');
+    }
+
+    // Descarga directa vía enlace nativo para evitar bloqueos CORS de fetch() hacia R2
     const a = document.createElement('a');
-    a.href = objectUrl;
-    const nowStr = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    a.download = filename || `Copia_Seguridad_Marisma_Hinojos_${nowStr}.zip`;
+    a.href = res.downloadUrl;
+    a.download = finalName;
+    a.rel = 'noopener noreferrer';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    window.URL.revokeObjectURL(objectUrl);
   },
 
   async restoreBackupZip(file: File): Promise<{

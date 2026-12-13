@@ -113934,6 +113934,7 @@ if (!isR2Configured()) {
 var r2Client = new import_client_s3.S3Client({
   region: "auto",
   endpoint: R2_ENDPOINT || "https://invalid.r2.cloudflarestorage.com",
+  maxAttempts: 2,
   credentials: {
     accessKeyId: R2_ACCESS_KEY_ID,
     secretAccessKey: R2_SECRET_ACCESS_KEY
@@ -113983,7 +113984,8 @@ async function headR2Object(key) {
       new import_client_s3.HeadObjectCommand({
         Bucket: R2_BUCKET_NAME,
         Key: key
-      })
+      }),
+      { abortSignal: AbortSignal.timeout(4500) }
     );
     return {
       contentType: res.ContentType,
@@ -114062,7 +114064,8 @@ async function listR2Objects(prefix) {
         Bucket: R2_BUCKET_NAME,
         Prefix: prefix || void 0,
         ContinuationToken: continuationToken
-      })
+      }),
+      { abortSignal: AbortSignal.timeout(4500) }
     );
     for (const item of res.Contents || []) {
       if (item.Key) {
@@ -116969,20 +116972,28 @@ app.get("/api/admin/backup/stats", requireAdmin, async (_req, res) => {
 });
 app.post("/api/admin/backup/export-url", requireAdmin, async (req, res) => {
   try {
-    await cleanupExpiredBackupObjects();
     const { buffer, docsIncluded } = await buildFullBackupZipBuffer();
     const dateStr = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
     const filename = `marisma_backup_${dateStr}.zip`;
+    await auditLog(req, "DESCARGA_COPIA_SEGURIDAD", "SISTEMA", "BACKUP_ZIP", {
+      docsIncluded,
+      sizeBytes: buffer.length
+    });
+    if (buffer.length <= 3 * 1024 * 1024) {
+      return res.json({
+        directBase64: buffer.toString("base64"),
+        filename,
+        sizeBytes: buffer.length,
+        docsIncluded
+      });
+    }
+    await cleanupExpiredBackupObjects();
     const tempKey = `_backups/${Date.now()}_${filename}`;
     await dataAdapter.uploadDocument(tempKey, buffer, "application/zip");
     const downloadUrl = await dataAdapter.getPresignedDownloadUrl(tempKey, {
       expiresIn: 900,
       downloadFilename: filename,
       contentType: "application/zip"
-    });
-    await auditLog(req, "DESCARGA_COPIA_SEGURIDAD", "SISTEMA", "BACKUP_ZIP", {
-      docsIncluded,
-      sizeBytes: buffer.length
     });
     res.json({
       downloadUrl,

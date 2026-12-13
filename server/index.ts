@@ -1736,22 +1736,32 @@ app.get('/api/admin/backup/stats', requireAdmin, async (_req, res) => {
 
 app.post('/api/admin/backup/export-url', requireAdmin, async (req: AuthenticatedRequest, res) => {
   try {
-    await cleanupExpiredBackupObjects();
     const { buffer, docsIncluded } = await buildFullBackupZipBuffer();
     const dateStr = new Date().toISOString().slice(0, 10);
     const filename = `marisma_backup_${dateStr}.zip`;
-    const tempKey = `_backups/${Date.now()}_${filename}`;
 
+    await auditLog(req, 'DESCARGA_COPIA_SEGURIDAD', 'SISTEMA', 'BACKUP_ZIP', {
+      docsIncluded,
+      sizeBytes: buffer.length,
+    });
+
+    // Para copias <= 3 MB, devolver el ZIP en la misma respuesta JSON evitando bloqueos CORS de R2 en fetch()
+    if (buffer.length <= 3 * 1024 * 1024) {
+      return res.json({
+        directBase64: buffer.toString('base64'),
+        filename,
+        sizeBytes: buffer.length,
+        docsIncluded,
+      });
+    }
+
+    await cleanupExpiredBackupObjects();
+    const tempKey = `_backups/${Date.now()}_${filename}`;
     await dataAdapter.uploadDocument(tempKey, buffer, 'application/zip');
     const downloadUrl = await dataAdapter.getPresignedDownloadUrl(tempKey, {
       expiresIn: 900,
       downloadFilename: filename,
       contentType: 'application/zip',
-    });
-
-    await auditLog(req, 'DESCARGA_COPIA_SEGURIDAD', 'SISTEMA', 'BACKUP_ZIP', {
-      docsIncluded,
-      sizeBytes: buffer.length,
     });
 
     res.json({
