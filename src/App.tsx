@@ -369,6 +369,10 @@ export default function App() {
       setAnimals(b.animals);
       setStallions(b.stallions);
       setMovements(b.movements);
+      if (editingAnimal) {
+        const refreshed = b.animals.find((a) => a.id === editingAnimal.id);
+        if (refreshed) setEditingAnimal(refreshed);
+      }
     } catch (e: any) {
       dialogService.showError(`Error al registrar movimiento en la base de datos municipal: ${e.message}`);
     }
@@ -1073,6 +1077,7 @@ export default function App() {
           currentUser={currentUser!}
           movements={movements}
           initialTab={animalModalInitialTab}
+          onRegisterMovement={handleRegisterMovementClick}
           onUpdateMovement={handleUpdateMovement}
           onDeleteMovement={handleDeleteMovement}
         />
