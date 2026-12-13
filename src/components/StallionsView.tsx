@@ -10,7 +10,6 @@ import {
   X,
   Save,
   ArrowLeft,
-  Calendar,
   AlertCircle,
   AlertTriangle,
   CheckCircle,
@@ -19,6 +18,7 @@ import {
 import { formatDateDDMMYY } from '../utils/dateUtils';
 import { dialogService } from '../services/dialogService';
 import { acquireBodyScrollLock } from '../utils/scrollLock';
+import { OwnerSearchSelect } from './OwnerSearchSelect';
 
 interface StallionsViewProps {
   stallions: Stallion[];
@@ -419,7 +419,7 @@ const StallionModal: React.FC<StallionModalProps> = ({
   const isEditing = Boolean(stallion);
   const [tipo, setTipo] = useState<AnimalType>(stallion?.tipo || defaultType);
   const [nombre, setNombre] = useState(stallion?.nombre || '');
-  const [campana, setCampana] = useState(stallion?.campana || activeCampaign);
+  const campana = stallion?.campana || activeCampaign;
   const [propietario, setPropietario] = useState(stallion?.propietario || '');
   const [chip, setChip] = useState(stallion?.identificacionChip || '');
   const [ueln, setUeln] = useState(stallion?.ueln || '');
@@ -792,10 +792,11 @@ const StallionModal: React.FC<StallionModalProps> = ({
                 <label className="block text-xs font-bold text-gray-700 mb-1">Campaña</label>
                 <input
                   type="text"
-                  disabled={!isStallionFormUnlocked}
+                  readOnly
+                  disabled
                   value={campana}
-                  onChange={(e) => setCampana(e.target.value)}
-                  className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg bg-gray-50"
+                  title="La campaña viene fijada por la campaña activa de la aplicación"
+                  className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg bg-gray-100 text-gray-600 font-semibold cursor-not-allowed"
                 />
               </div>
 
@@ -803,28 +804,25 @@ const StallionModal: React.FC<StallionModalProps> = ({
                 <label className="block text-xs font-bold text-gray-700 mb-1">
                   F.N. (Nacimiento)
                 </label>
-                <div className="relative flex items-center">
-                  <input
-                    type="date"
-                    disabled={!isStallionFormUnlocked}
-                    value={toInputDate(fechaNacimiento)}
-                    onChange={(e) => {
-                      if (e.target.value) {
-                        setFechaNacimiento(fromInputDate(e.target.value));
-                      } else {
-                        setFechaNacimiento('');
-                      }
-                    }}
-                    onClick={(e) => {
-                      try {
-                        (e.currentTarget as any).showPicker?.();
-                      } catch {}
-                    }}
-                    className="w-full text-xs sm:text-sm px-3 py-2 pr-9 border border-gray-300 rounded-lg font-mono focus:ring-2 focus:ring-emerald-500 cursor-pointer"
-                    title="Haz clic para abrir el calendario"
-                  />
-                  <Calendar className="w-4 h-4 text-emerald-700 absolute right-2.5 pointer-events-none" />
-                </div>
+                <input
+                  type="date"
+                  disabled={!isStallionFormUnlocked}
+                  value={toInputDate(fechaNacimiento)}
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      setFechaNacimiento(fromInputDate(e.target.value));
+                    } else {
+                      setFechaNacimiento('');
+                    }
+                  }}
+                  onClick={(e) => {
+                    try {
+                      (e.currentTarget as any).showPicker?.();
+                    } catch {}
+                  }}
+                  className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg font-mono focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                  title="Haz clic para abrir el calendario"
+                />
               </div>
             </div>
 
@@ -845,23 +843,13 @@ const StallionModal: React.FC<StallionModalProps> = ({
 
             <div>
               <label className="block text-xs font-bold text-gray-700 mb-1">Propietario / Ganadero *</label>
-              <select
-                disabled={!isStallionFormUnlocked}
+              <OwnerSearchSelect
+                owners={campaignOwners}
                 value={propietario}
-                onChange={(e) => setPropietario(e.target.value)}
-                className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white font-medium"
-                required
-              >
-                <option value="">-- Seleccionar Ganadero de la Campaña ({campana}) --</option>
-                {propietario && !campaignOwners.some((o) => o.nombreCompleto === propietario) && (
-                  <option value={propietario}>{propietario} (Actual)</option>
-                )}
-                {campaignOwners.map((o) => (
-                  <option key={o.id} value={o.nombreCompleto}>
-                    {o.nombreCompleto} {o.codigoRega ? `(${o.codigoRega})` : ''}
-                  </option>
-                ))}
-              </select>
+                campana={campana}
+                disabled={!isStallionFormUnlocked}
+                onSelect={(val) => setPropietario(val)}
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
