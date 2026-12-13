@@ -563,15 +563,25 @@ export class OdsExportService {
   private static buildStallionsCampaignSheet(campaign: string, allStallions: Stallion[]): string {
     const list = allStallions
       .filter((s) => s.tipo === 'EQUINO' && s.campana === campaign)
-      .sort((a, b) => a.nombre.localeCompare(b.nombre));
+      .sort((a, b) => {
+        const codeA = (a.plazaNumero || '').trim().toUpperCase();
+        const codeB = (b.plazaNumero || '').trim().toUpperCase();
+        if (codeA && codeB) {
+          const cmpCode = codeA.localeCompare(codeB, 'es', { numeric: true, sensitivity: 'base' });
+          if (cmpCode !== 0) return cmpCode;
+        } else if (codeA) {
+          return -1;
+        } else if (codeB) {
+          return 1;
+        }
+        return (a.nombre || '').localeCompare(b.nombre || '', 'es', { sensitivity: 'base' });
+      });
 
     let out = `<table:table table:name="SEMENTALES EQUINOS ${escapeXml(campaign)}" table:style-name="ta2">\n`;
     out += `  <office:forms form:automatic-focus="false" form:apply-design-mode="false"/>\n`;
 
-    // Columnas
-    out += `  <table:table-column table:style-name="co_nom"/>\n`; // Nombre Titular
-    out += `  <table:table-column table:style-name="co_nom"/>\n`; // Apellidos Titular
-    out += `  <table:table-column table:style-name="co_plz"/>\n`; // Cesión
+    // Columnas (9 columnas: sin separación Nombre/Apellidos ni Cesión Anual)
+    out += `  <table:table-column table:style-name="co_nom"/>\n`; // Nombre y Apellidos Titular
     out += `  <table:table-column table:style-name="co_fca"/>\n`; // Finca
     out += `  <table:table-column table:style-name="co_chp"/>\n`; // Microchip
     out += `  <table:table-column table:style-name="co_med"/>\n`; // UELN
@@ -583,15 +593,13 @@ export class OdsExportService {
 
     // Fila 1: Título superior
     out += `  <table:table-row table:style-name="ro6">\n`;
-    out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string" table:number-columns-spanned="11"><text:p>SEMENTALES EQUINOS ${escapeXml(campaign)}</text:p></table:table-cell>\n`;
-    out += `    <table:covered-table-cell table:number-columns-repeated="10"/>\n`;
+    out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string" table:number-columns-spanned="9"><text:p>SEMENTALES EQUINOS ${escapeXml(campaign)}</text:p></table:table-cell>\n`;
+    out += `    <table:covered-table-cell table:number-columns-repeated="8"/>\n`;
     out += `  </table:table-row>\n`;
 
     // Fila 2: Cabeceras
     out += `  <table:table-row table:style-name="ro5">\n`;
-    out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>NOMBRE</text:p></table:table-cell>\n`;
-    out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>APELLIDOS</text:p></table:table-cell>\n`;
-    out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>CESION ANUAL</text:p></table:table-cell>\n`;
+    out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>NOMBRE Y APELLIDOS</text:p></table:table-cell>\n`;
     out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>FINCA</text:p></table:table-cell>\n`;
     out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>IDENTIFICACION 1</text:p></table:table-cell>\n`;
     out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>IDENTIFICACION 2</text:p></table:table-cell>\n`;
@@ -604,21 +612,18 @@ export class OdsExportService {
 
     // Filas de datos
     for (const s of list) {
-      // Intentar dividir titular en nombre y apellidos
-      const parts = (s.propietario || '').trim().split(/\s+/);
-      const nombreTitular = parts.length > 1 ? parts[0] : (s.propietario || '');
-      const apellidosTitular = parts.length > 1 ? parts.slice(1).join(' ') : '';
-      const cesion = (s as any).cesionAnual || '';
+      const nombreCompletoTitular = (s.propietario || '').trim().toUpperCase();
       const finca = (s as any).finca || s.zonaMarisma || 'HINOJOS';
       const chip = s.identificacionChip || (s as any).identificacion1 || '';
       const ueln = s.ueln || (s as any).identificacion2 || '';
       const sexo = (s as any).sexo || 'M';
-      const fechaRv = (s as any).fechaRevision || '';
+      const fechaRv =
+        (s.estadoPresencia === 'FUERA' ? s.fechaSalidaMarisma : s.fechaEntradaMarisma) ||
+        (s as any).fechaRevision ||
+        '';
 
       out += `  <table:table-row table:style-name="ro1">\n`;
-      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(nombreTitular)}</text:p></table:table-cell>\n`;
-      out += `    <table:table-cell table:style-name="marisma-cell-left" office:value-type="string"><text:p>${escapeXml(apellidosTitular)}</text:p></table:table-cell>\n`;
-      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(cesion)}</text:p></table:table-cell>\n`;
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(nombreCompletoTitular)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-finca" office:value-type="string"><text:p>${escapeXml(finca)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-chip" office:value-type="string"><text:p>${escapeXml(chip)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(ueln)}</text:p></table:table-cell>\n`;

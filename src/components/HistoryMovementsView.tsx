@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { Movement, Animal, User } from '../types/marisma';
+import { Movement, Animal, Stallion, User } from '../types/marisma';
 import {
   Search,
   Plus,
@@ -24,21 +24,25 @@ import { exportMovimientosODS } from '../utils/odsCronologicoExport';
 interface HistoryMovementsViewProps {
   movements: Movement[];
   animals: Animal[];
+  stallions?: Stallion[];
   campaigns?: string[];
   currentUser?: User;
   onOpenMovementModal: () => void;
   onRestoreAnimal?: (animal: Animal, movement: Movement) => void;
   onViewAnimal?: (animal: Animal) => void;
+  onViewStallion?: (stallion: Stallion) => void;
 }
 
 export const HistoryMovementsView: React.FC<HistoryMovementsViewProps> = ({
   movements,
   animals,
+  stallions = [],
   campaigns = [],
   currentUser,
   onOpenMovementModal,
   onRestoreAnimal,
   onViewAnimal,
+  onViewStallion,
 }) => {
   const isReadOnly = currentUser?.rol !== 'ADMINISTRADOR';
   // Main view tab: EXPEDIENTES (Grouped by animal & microchip) vs CRONOLOGICO (Chronological log)
@@ -513,8 +517,32 @@ export const HistoryMovementsView: React.FC<HistoryMovementsViewProps> = ({
     }
   };
 
-  // Helper to open animal detail from either view
+  // Helper to open animal or stallion detail from either view
+  const findMatchingStallion = (candidate: { id?: string; chip?: string; plaza?: string }): Stallion | undefined => {
+    const cleanId = (candidate.id || '').trim();
+    const cleanChip = (candidate.chip || '').trim().toUpperCase();
+    const cleanPlaza = (candidate.plaza || '').trim().toUpperCase();
+    return (
+      stallions.find((s) => s.id === cleanId) ||
+      (cleanPlaza && /^SEM/i.test(cleanPlaza)
+        ? stallions.find((s) => (s.plazaNumero || '').trim().toUpperCase() === cleanPlaza)
+        : undefined) ||
+      (cleanChip && /^SEM/i.test(cleanPlaza)
+        ? stallions.find((s) => (s.identificacionChip || '').trim().toUpperCase() === cleanChip)
+        : undefined)
+    );
+  };
+
   const handleOpenAnimalDossier = (targetAnimal: Animal) => {
+    const matchedStallion = findMatchingStallion({
+      id: targetAnimal.id,
+      chip: targetAnimal.identificacion1,
+      plaza: targetAnimal.plazaNumero,
+    });
+    if (matchedStallion && onViewStallion) {
+      onViewStallion(matchedStallion);
+      return;
+    }
     if (onViewAnimal) {
       onViewAnimal(targetAnimal);
     }
@@ -874,6 +902,14 @@ export const HistoryMovementsView: React.FC<HistoryMovementsViewProps> = ({
                     const isEquino = rec.animal.tipo === 'EQUINO';
                     const hasMicrochip = Boolean(rec.animal.identificacion1 && rec.animal.identificacion1.trim());
                     const hasUeln = Boolean(rec.animal.identificacion2 && rec.animal.identificacion2.trim());
+                    const matchedStallionRec = findMatchingStallion({
+                      id: rec.animal.id,
+                      chip: rec.animal.identificacion1,
+                      plaza: rec.effectivePlaza || rec.animal.plazaNumero,
+                    });
+                    const isStallionRec = Boolean(
+                      matchedStallionRec || /^SEM/i.test((rec.effectivePlaza || rec.animal.plazaNumero || '').trim())
+                    );
 
                     return (
                       <tr key={rec.key} className="hover:bg-slate-50 transition">
@@ -888,9 +924,20 @@ export const HistoryMovementsView: React.FC<HistoryMovementsViewProps> = ({
                                 type="button"
                                 onClick={() => handleOpenAnimalDossier(rec.animal)}
                                 className="text-left font-black text-gray-900 hover:text-emerald-700 transition flex items-center gap-1 group cursor-pointer"
-                                title="Ver expediente completo de este animal"
+                                title={isStallionRec ? 'Ver ficha completa de este semental' : 'Ver expediente completo de este animal'}
                               >
-                                <span>{rec.animal.tipo === 'BOVINO' ? (rec.animal.identificacion1 || `Plaza ${rec.animal.plazaNumero}`) : (rec.animal.nombreAnimal || 'Sin nombre')}</span>
+                                <span>
+                                  {isStallionRec
+                                    ? (rec.animal.nombreAnimal || matchedStallionRec?.nombre || 'Semental')
+                                    : rec.animal.tipo === 'BOVINO'
+                                    ? (rec.animal.identificacion1 || `Plaza ${rec.animal.plazaNumero}`)
+                                    : (rec.animal.nombreAnimal || 'Sin nombre')}
+                                </span>
+                                {isStallionRec && (
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
+                                    SEMENTAL
+                                  </span>
+                                )}
                                 <Eye className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 text-emerald-600 transition" />
                               </button>
 
@@ -1090,27 +1137,37 @@ export const HistoryMovementsView: React.FC<HistoryMovementsViewProps> = ({
                   </tr>
                 ) : (
                   paginatedMovements.map((mov) => {
-                    const animal =
-                      animals.find((a) => a.id === mov.animalId) ||
-                      (mov.identificacion1
-                        ? animals.find(
-                            (a) =>
-                              (a.identificacion1 || '').trim().toUpperCase() ===
-                              (mov.identificacion1 || '').trim().toUpperCase()
-                          )
-                        : null) ||
-                      (mov.nombreAnimal
-                        ? animals.find(
-                            (a) =>
-                              a.tipo === mov.tipoAnimal &&
-                              a.nombreAnimal.trim().toLowerCase() === mov.nombreAnimal.trim().toLowerCase()
-                          )
-                        : null);
+                    const matchedStallion = findMatchingStallion({
+                      id: mov.animalId,
+                      chip: mov.identificacion1,
+                      plaza: mov.plazaNumero,
+                    });
+                    const isStallionMov = Boolean(
+                      matchedStallion || /^SEM/i.test((mov.plazaNumero || '').trim())
+                    );
+
+                    const animal = isStallionMov
+                      ? null
+                      : animals.find((a) => a.id === mov.animalId) ||
+                        (mov.identificacion1
+                          ? animals.find(
+                              (a) =>
+                                (a.identificacion1 || '').trim().toUpperCase() ===
+                                (mov.identificacion1 || '').trim().toUpperCase()
+                            )
+                          : null) ||
+                        (mov.nombreAnimal
+                          ? animals.find(
+                              (a) =>
+                                a.tipo === mov.tipoAnimal &&
+                                a.nombreAnimal.trim().toLowerCase() === mov.nombreAnimal.trim().toLowerCase()
+                            )
+                          : null);
 
                     const isCurrentlyOutOfMarisma = animal
                       ? !animal.plazaNumero || animal.estadoPresencia === 'FUERA'
                       : true;
-                    const canRestore = mov.tipoMovimiento === 'SALIDA' && Boolean(mov.liberarPlaza) && isCurrentlyOutOfMarisma;
+                    const canRestore = !isStallionMov && mov.tipoMovimiento === 'SALIDA' && Boolean(mov.liberarPlaza) && isCurrentlyOutOfMarisma;
                     const isEntrada = mov.tipoMovimiento === 'ENTRADA';
                     const hasObservaciones = Boolean(mov.observaciones && mov.observaciones.trim());
 
@@ -1118,7 +1175,7 @@ export const HistoryMovementsView: React.FC<HistoryMovementsViewProps> = ({
                       id: mov.animalId,
                       tipo: mov.tipoAnimal,
                       plazaNumero: mov.plazaNumero || '',
-                      nombreAnimal: mov.nombreAnimal || '',
+                      nombreAnimal: mov.nombreAnimal || matchedStallion?.nombre || '',
                       propietario: mov.propietario,
                       campana: mov.campana || 'Histórico',
                       finca: 'HINOJOS',
@@ -1134,6 +1191,12 @@ export const HistoryMovementsView: React.FC<HistoryMovementsViewProps> = ({
                       actualizadoEn: mov.fecha,
                     };
 
+                    const displayNombreMov = isStallionMov
+                      ? (mov.nombreAnimal || matchedStallion?.nombre || 'Semental')
+                      : mov.tipoAnimal === 'BOVINO'
+                      ? (mov.identificacion1 || animal?.identificacion1 || (mov.plazaNumero ? `Plaza ${mov.plazaNumero}` : 'Bovino'))
+                      : (mov.nombreAnimal || 'Sin nombre');
+
                     return (
                       <tr key={mov.id} className="hover:bg-slate-50 transition">
                         {/* Fecha (formato dd/mm/yy) */}
@@ -1144,7 +1207,7 @@ export const HistoryMovementsView: React.FC<HistoryMovementsViewProps> = ({
                         {/* Campaña */}
                         <td className="py-3 px-3 whitespace-nowrap text-center">
                           <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                            {mov.campana || animal?.campana || 'General'}
+                            {mov.campana || matchedStallion?.campana || animal?.campana || 'General'}
                           </span>
                         </td>
 
@@ -1164,43 +1227,56 @@ export const HistoryMovementsView: React.FC<HistoryMovementsViewProps> = ({
                             )}
                             <span>{mov.tipoMovimiento}</span>
                           </span>
-                          {mov.liberarPlaza && (
+                          {mov.liberarPlaza && !isStallionMov && (
                             <div className="text-[10px] text-rose-700 font-semibold mt-0.5">
                               Plaza liberada
                             </div>
                           )}
                         </td>
 
-                        {/* Plaza */}
+                        {/* Plaza / Código */}
                         <td className="py-3 px-4 whitespace-nowrap font-mono font-bold text-gray-900 text-center">
-                          <span className="bg-slate-100 border border-slate-300 px-2 py-0.5 rounded">
-                            {mov.plazaNumero}
+                          <span
+                            className={`px-2 py-0.5 rounded border ${
+                              isStallionMov
+                                ? 'bg-amber-50 border-amber-300 text-amber-950'
+                                : 'bg-slate-100 border-slate-300 text-gray-900'
+                            }`}
+                          >
+                            {mov.plazaNumero || (isStallionMov ? 'SEMENTAL' : '-')}
                           </span>
                         </td>
 
-                        {/* Animal (Clickable to open dossier) */}
+                        {/* Animal / Semental (Clickable to open dossier) */}
                         <td className="py-3 px-4 w-[180px] max-w-[180px] whitespace-normal break-words leading-snug">
                           <button
                             type="button"
                             onClick={() => handleOpenAnimalDossier(targetAnimal)}
                             className="font-bold text-emerald-950 hover:text-emerald-700 flex items-start gap-1.5 text-left group cursor-pointer"
-                            title="Haga clic para ver el expediente completo de este animal"
+                            title={
+                              isStallionMov
+                                ? 'Haga clic para ver la ficha completa de este semental'
+                                : 'Haga clic para ver el expediente completo de este animal'
+                            }
                           >
                             <span className="shrink-0 mt-0.5">{mov.tipoAnimal === 'EQUINO' ? '🐎' : '🐂'}</span>
                             <div className="flex flex-col">
                               <span className="break-words underline-offset-2 group-hover:underline">
-                                {mov.tipoAnimal === 'BOVINO'
-                                  ? (mov.identificacion1 || animal?.identificacion1 || (mov.plazaNumero ? `Plaza ${mov.plazaNumero}` : 'Bovino'))
-                                  : (mov.nombreAnimal || 'Sin nombre')}
+                                {displayNombreMov}
                               </span>
-                              {mov.tipoAnimal === 'BOVINO' && (
-                                <span className="text-[10px] text-gray-500 font-mono">
-                                  Crotal: {mov.identificacion1 || animal?.identificacion1 || 'S/C'}
+                              {isStallionMov && (
+                                <span className="inline-block w-fit text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-300 mt-0.5">
+                                  SEMENTAL
                                 </span>
                               )}
-                              {mov.tipoAnimal === 'EQUINO' && (mov.identificacion1 || animal?.identificacion1) && (
+                              {mov.tipoAnimal === 'BOVINO' && (
                                 <span className="text-[10px] text-gray-500 font-mono">
-                                  Chip: {mov.identificacion1 || animal?.identificacion1}
+                                  Crotal: {mov.identificacion1 || matchedStallion?.identificacionChip || animal?.identificacion1 || 'S/C'}
+                                </span>
+                              )}
+                              {mov.tipoAnimal === 'EQUINO' && (mov.identificacion1 || matchedStallion?.identificacionChip || animal?.identificacion1) && (
+                                <span className="text-[10px] text-gray-500 font-mono">
+                                  Chip: {mov.identificacion1 || matchedStallion?.identificacionChip || animal?.identificacion1}
                                 </span>
                               )}
                             </div>
@@ -1223,7 +1299,11 @@ export const HistoryMovementsView: React.FC<HistoryMovementsViewProps> = ({
                                   const placeAbove = rect.top > 200;
                                   setHoveredNote({
                                     id: mov.id,
-                                    nombre: mov.tipoAnimal === 'BOVINO' ? (mov.plazaNumero ? `Plaza ${mov.plazaNumero}` : 'Bovino') : mov.nombreAnimal,
+                                    nombre: isStallionMov
+                                      ? displayNombreMov
+                                      : mov.tipoAnimal === 'BOVINO'
+                                      ? (mov.plazaNumero ? `Plaza ${mov.plazaNumero}` : 'Bovino')
+                                      : mov.nombreAnimal,
                                     plaza: mov.plazaNumero,
                                     texto: mov.observaciones || '',
                                     coords: {
@@ -1237,7 +1317,11 @@ export const HistoryMovementsView: React.FC<HistoryMovementsViewProps> = ({
                                 onClick={() => {
                                   setHoveredNote(null);
                                   setActiveModalNote({
-                                    nombre: mov.tipoAnimal === 'BOVINO' ? (mov.plazaNumero ? `Plaza ${mov.plazaNumero}` : 'Bovino') : mov.nombreAnimal,
+                                    nombre: isStallionMov
+                                      ? displayNombreMov
+                                      : mov.tipoAnimal === 'BOVINO'
+                                      ? (mov.plazaNumero ? `Plaza ${mov.plazaNumero}` : 'Bovino')
+                                      : mov.nombreAnimal,
                                     plaza: mov.plazaNumero,
                                     texto: mov.observaciones || '',
                                   });

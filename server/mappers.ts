@@ -55,11 +55,26 @@ export function mapOwnerRow(row: any): Owner {
   };
 }
 
+function parseJsonArray<T = any>(raw: unknown): T[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw as T[];
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
 export function mapStallionRow(row: any): Stallion {
   return {
     id: row.id,
     tipo: row.tipo,
     campana: row.campana,
+    plazaNumero: row.plaza_numero || '',
     nombre: row.nombre,
     identificacionChip: row.identificacion_chip || '',
     ueln: row.ueln || '',
@@ -67,13 +82,19 @@ export function mapStallionRow(row: any): Stallion {
     fechaNacimiento: row.fecha_nacimiento || '',
     capa: row.capa,
     estadoAprobacion: row.estado_aprobacion,
+    estadoPresencia: row.estado_presencia === 'FUERA' ? 'FUERA' : 'DENTRO',
+    fechaEntradaMarisma: row.fecha_entrada_marisma || undefined,
+    fechaSalidaMarisma: row.fecha_salida_marisma || undefined,
     numeroYeguasCubiertas: row.numero_yeguas_cubiertas || 0,
     zonaMarisma: row.zona_marisma || undefined,
     observaciones: row.observaciones || undefined,
+    documentos: parseJsonArray(row.documentos_json),
+    anotaciones: parseJsonArray(row.anotaciones_json),
   };
 }
 
 export function mapMovementRow(row: any): Movement {
+  const isStallion = /^SEM/i.test((row.plaza_numero || '').trim());
   return {
     id: row.id,
     animalId: row.animal_id,
@@ -81,7 +102,7 @@ export function mapMovementRow(row: any): Movement {
     identificacion1: row.identificacion1 || '',
     tipoAnimal: row.tipo_animal,
     plazaNumero: row.plaza_numero,
-    nombreAnimal: row.tipo_animal === 'BOVINO' ? '' : (row.nombre_animal || ''),
+    nombreAnimal: row.tipo_animal === 'BOVINO' && !isStallion ? '' : (row.nombre_animal || ''),
     propietario: row.propietario,
     tipoMovimiento: row.tipo_movimiento,
     fecha: row.fecha,

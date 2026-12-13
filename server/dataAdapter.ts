@@ -466,14 +466,12 @@ export const dataAdapter = {
     return mapAnimalRow(data);
   },
 
-  async deleteAnimal(id: string) {
+  async cleanupEntityDocuments(id: string, documentos?: Array<{ url?: string }>): Promise<void> {
     try {
-      // 1. Obtener los datos del animal para localizar todos sus documentos
-      const animal = await this.getAnimalById(id);
       const filesToDelete = new Set<string>();
 
-      if (animal && Array.isArray(animal.documentos)) {
-        for (const doc of animal.documentos) {
+      if (Array.isArray(documentos)) {
+        for (const doc of documentos) {
           if (doc?.url) {
             const clean = doc.url.replace('/uploads/documents/', '').trim();
             if (clean) filesToDelete.add(clean);
@@ -481,24 +479,19 @@ export const dataAdapter = {
         }
       }
 
-      // 2. Localizar por prefijo `${id}_` cualquier archivo en Cloudflare R2
       try {
         const matchedFiles = await listR2Objects(`${id}_`);
         for (const f of matchedFiles) {
-          if (f.key) {
-            filesToDelete.add(f.key);
-          }
+          if (f.key) filesToDelete.add(f.key);
         }
       } catch (err: any) {
-        console.warn('Error listando archivos asociados al animal:', err.message);
+        console.warn(`Error listando archivos asociados a ${id}:`, err.message);
       }
 
-      // 3. Eliminar los archivos físicos de Cloudflare R2
       if (filesToDelete.size > 0) {
         await this.deleteDocuments(Array.from(filesToDelete));
       }
 
-      // 4. Si existen en almacenamiento local (modo offline/desarrollo), eliminarlos también
       const localDocsDir = path.resolve(process.cwd(), 'uploads', 'documents');
       for (const filename of filesToDelete) {
         const localPath = path.join(localDocsDir, filename);
@@ -509,10 +502,14 @@ export const dataAdapter = {
         }
       }
     } catch (cleanErr: any) {
-      console.warn(`Error limpiando archivos del animal ${id}:`, cleanErr.message);
+      console.warn(`Error limpiando archivos de ${id}:`, cleanErr.message);
     }
+  },
 
-    // 5. Eliminar el registro del animal en la base de datos PostgreSQL
+  async deleteAnimal(id: string) {
+    const animal = await this.getAnimalById(id);
+    await this.cleanupEntityDocuments(id, animal?.documentos);
+
     const { error } = await supabase.from('animals').delete().eq('id', id);
     if (error) throw error;
     return true;
@@ -636,11 +633,23 @@ export const dataAdapter = {
     return (data || []).map(mapStallionRow);
   },
 
+  async getStallionById(id: string): Promise<Stallion | null> {
+    const { data, error } = await supabase.from('stallions').select('*').eq('id', id).maybeSingle();
+    if (error) throw error;
+    return data ? mapStallionRow(data) : null;
+  },
+
   async saveStallion(stallion: Stallion): Promise<Stallion> {
+    const normalizedAnotaciones = (stallion.anotaciones || []).map((a) => ({
+      ...a,
+      texto: toUpperClean(a.texto),
+    }));
+
     const row = {
       id: stallion.id,
       tipo: stallion.tipo,
       campana: stallion.campana,
+      plaza_numero: toUpperClean(stallion.plazaNumero),
       nombre: toUpperClean(stallion.nombre),
       identificacion_chip: toUpperClean(stallion.identificacionChip),
       ueln: toUpperClean(stallion.ueln),
@@ -648,9 +657,14 @@ export const dataAdapter = {
       fecha_nacimiento: toUpperClean(stallion.fechaNacimiento),
       capa: normalizeCapa(stallion.capa),
       estado_aprobacion: stallion.estadoAprobacion || 'AUTORIZADO',
+      estado_presencia: stallion.estadoPresencia === 'FUERA' ? 'FUERA' : 'DENTRO',
+      fecha_entrada_marisma: toUpperNullable(stallion.fechaEntradaMarisma),
+      fecha_salida_marisma: toUpperNullable(stallion.fechaSalidaMarisma),
       numero_yeguas_cubiertas: stallion.numeroYeguasCubiertas || 0,
       zona_marisma: toUpperClean(stallion.zonaMarisma),
       observaciones: toUpperClean(stallion.observaciones),
+      documentos_json: JSON.stringify(stallion.documentos || []),
+      anotaciones_json: JSON.stringify(normalizedAnotaciones),
     };
     const { data, error } = await supabase.from('stallions').upsert(row).select().single();
     if (error) throw error;
@@ -658,6 +672,9 @@ export const dataAdapter = {
   },
 
   async deleteStallion(id: string) {
+    const stallion = await this.getStallionById(id);
+    await this.cleanupEntityDocuments(id, stallion?.documentos);
+
     const { error } = await supabase.from('stallions').delete().eq('id', id);
     if (error) throw error;
     return true;
@@ -673,6 +690,7 @@ export const dataAdapter = {
   },
 
   async saveMovement(movement: Movement): Promise<Movement> {
+    const isStallion = /^SEM/i.test((movement.plazaNumero || '').trim());
     const row = {
       id: movement.id,
       animal_id: movement.animalId,
@@ -680,7 +698,7 @@ export const dataAdapter = {
       identificacion1: toUpperClean(movement.identificacion1),
       tipo_animal: movement.tipoAnimal,
       plaza_numero: toUpperClean(movement.plazaNumero),
-      nombre_animal: movement.tipoAnimal === 'BOVINO' ? '' : toUpperClean(movement.nombreAnimal),
+      nombre_animal: movement.tipoAnimal === 'BOVINO' && !isStallion ? '' : toUpperClean(movement.nombreAnimal),
       propietario: toUpperClean(movement.propietario),
       tipo_movimiento: movement.tipoMovimiento,
       fecha: toUpperClean(movement.fecha),

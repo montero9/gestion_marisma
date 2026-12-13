@@ -126,6 +126,8 @@ export default function App() {
   const [viewingAnimal, setViewingAnimal] = useState<Animal | null>(null);
   const [isMovementModalOpen, setIsMovementModalOpen] = useState(false);
   const [movementTargetAnimal, setMovementTargetAnimal] = useState<Animal | null>(null);
+  const [movementTargetStallion, setMovementTargetStallion] = useState<Stallion | null>(null);
+  const [focusedStallionId, setFocusedStallionId] = useState<string | null>(null);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [assigningVacantPlaza, setAssigningVacantPlaza] = useState<Animal | null>(null);
   const [restoringAnimalData, setRestoringAnimalData] = useState<{
@@ -349,7 +351,14 @@ export default function App() {
 
   // Movement handlers
   const handleRegisterMovementClick = (animal: Animal) => {
+    setMovementTargetStallion(null);
     setMovementTargetAnimal(animal);
+    setIsMovementModalOpen(true);
+  };
+
+  const handleRegisterStallionMovementClick = (stallion: Stallion) => {
+    setMovementTargetAnimal(null);
+    setMovementTargetStallion(stallion);
     setIsMovementModalOpen(true);
   };
 
@@ -358,6 +367,7 @@ export default function App() {
       await ApiService.registerMovement(movement);
       const b = await ApiService.getBootstrap();
       setAnimals(b.animals);
+      setStallions(b.stallions);
       setMovements(b.movements);
     } catch (e: any) {
       dialogService.showError(`Error al registrar movimiento en la base de datos municipal: ${e.message}`);
@@ -369,6 +379,7 @@ export default function App() {
       await ApiService.updateMovement(movement);
       const b = await ApiService.getBootstrap();
       setAnimals(b.animals);
+      setStallions(b.stallions);
       setMovements(b.movements);
       if (editingAnimal) {
         const refreshed = b.animals.find((a) => a.id === editingAnimal.id);
@@ -386,13 +397,14 @@ export default function App() {
       await ApiService.deleteMovement(movementId);
       const b = await ApiService.getBootstrap();
       setAnimals(b.animals);
+      setStallions(b.stallions);
       setMovements(b.movements);
       if (editingAnimal) {
         const refreshed = b.animals.find((a) => a.id === editingAnimal.id);
         if (refreshed) setEditingAnimal(refreshed);
       }
       dialogService.showSuccess(
-        'El último movimiento ha sido eliminado y el estado del animal se ha revertido.',
+        'El último movimiento ha sido eliminado y el estado se ha revertido.',
         'Movimiento Eliminado'
       );
     } catch (e: any) {
@@ -838,6 +850,7 @@ export default function App() {
                 stallions={stallions.filter((s) => s.campana === activeCampaign)}
                 allStallions={stallions}
                 animals={animals}
+                movements={movements}
                 owners={owners}
                 activeCampaign={activeCampaign}
                 currentUser={currentUser}
@@ -845,6 +858,11 @@ export default function App() {
                 backLabel="← Volver al Listado de Equinos"
                 onSaveStallion={handleSaveStallion}
                 onDeleteStallion={handleDeleteStallion}
+                onRegisterMovement={handleRegisterStallionMovementClick}
+                onUpdateMovement={handleUpdateMovement}
+                onDeleteMovement={handleDeleteMovement}
+                focusedStallionId={focusedStallionId}
+                onClearFocusedStallion={() => setFocusedStallionId(null)}
                 onBack={() => {
                   setEquinoSubView('TABLA');
                   updateBrowserUrl({ tab: 'EQUINO', subView: 'TABLA' });
@@ -885,6 +903,7 @@ export default function App() {
                 stallions={stallions.filter((s) => s.campana === activeCampaign)}
                 allStallions={stallions}
                 animals={animals}
+                movements={movements}
                 owners={owners}
                 activeCampaign={activeCampaign}
                 currentUser={currentUser}
@@ -892,6 +911,11 @@ export default function App() {
                 backLabel="← Volver al Listado de Bovinos"
                 onSaveStallion={handleSaveStallion}
                 onDeleteStallion={handleDeleteStallion}
+                onRegisterMovement={handleRegisterStallionMovementClick}
+                onUpdateMovement={handleUpdateMovement}
+                onDeleteMovement={handleDeleteMovement}
+                focusedStallionId={focusedStallionId}
+                onClearFocusedStallion={() => setFocusedStallionId(null)}
                 onBack={() => {
                   setBovinoSubView('TABLA');
                   updateBrowserUrl({ tab: 'BOVINO', subView: 'TABLA' });
@@ -939,12 +963,14 @@ export default function App() {
           <HistoryMovementsView
             movements={movements}
             animals={animals}
+            stallions={stallions}
             campaigns={campaigns}
             currentUser={currentUser}
             onOpenMovementModal={() => {
               const activeList = animals.filter(
                 (a) => a.campana === activeCampaign && !a.esPlazaVacante
               );
+              setMovementTargetStallion(null);
               setMovementTargetAnimal(activeList[0] || null);
               setIsMovementModalOpen(true);
             }}
@@ -958,6 +984,19 @@ export default function App() {
                 setIsAnimalModalOpen(true);
               } else {
                 handleViewAnimalClick(animal);
+              }
+            }}
+            onViewStallion={(stallion) => {
+              setStallionsInitialType(stallion.tipo);
+              setFocusedStallionId(stallion.id);
+              if (stallion.tipo === 'BOVINO') {
+                setCurrentTab('BOVINO');
+                setBovinoSubView('SEMENTALES');
+                updateBrowserUrl({ tab: 'BOVINO', subView: 'SEMENTALES' });
+              } else {
+                setCurrentTab('EQUINO');
+                setEquinoSubView('SEMENTALES');
+                updateBrowserUrl({ tab: 'EQUINO', subView: 'SEMENTALES' });
               }
             }}
           />
@@ -1066,10 +1105,16 @@ export default function App() {
       {isMovementModalOpen && (
         <MovementModal
           isOpen={isMovementModalOpen}
-          onClose={() => setIsMovementModalOpen(false)}
+          onClose={() => {
+            setIsMovementModalOpen(false);
+            setMovementTargetAnimal(null);
+            setMovementTargetStallion(null);
+          }}
           onSaveMovement={handleSaveMovement}
           animals={animals}
+          stallions={stallions}
           selectedAnimal={movementTargetAnimal}
+          selectedStallion={movementTargetStallion}
           activeCampaign={activeCampaign}
           currentUser={currentUser!}
         />

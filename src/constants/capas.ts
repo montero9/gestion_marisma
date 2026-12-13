@@ -150,6 +150,32 @@ export function getNextPlazaNumber(
 }
 
 /**
+ * Calcula el siguiente código identificativo interno de semental (ej. "SEM01" o "SEMB01")
+ * dentro de la campaña especificada. No cuenta como plaza oficial en estadísticas.
+ */
+export function getNextStallionCode(
+  existingStallions: Array<{ plazaNumero?: string; campana?: string }>,
+  targetCampana?: string,
+  prefix: 'SEM' | 'SEMB' = 'SEM'
+): string {
+  let maxNumber = 0;
+  const regex = new RegExp(`^${prefix}(\\d+)$`, 'i');
+  for (const st of existingStallions) {
+    if (!st.plazaNumero) continue;
+    if (targetCampana && st.campana && st.campana !== targetCampana) continue;
+    const match = st.plazaNumero.trim().toUpperCase().match(regex);
+    if (match) {
+      const num = parseInt(match[1], 10);
+      if (!isNaN(num) && num > maxNumber) {
+        maxNumber = num;
+      }
+    }
+  }
+  const nextNumber = maxNumber + 1;
+  return `${prefix}${String(nextNumber).padStart(2, '0')}`;
+}
+
+/**
  * Formatea una fecha DD/MM/AAAA o DD/MM/AA a YYYY-MM-DD para el input type="date"
  */
 export function toInputDate(val: string): string {

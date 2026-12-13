@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Animal, Movement, User } from '../types/marisma';
+import { Animal, Movement, Stallion, User } from '../types/marisma';
 import { X, ArrowLeftRight, Check, Calendar, AlertTriangle } from 'lucide-react';
 import { dialogService } from '../services/dialogService';
 import { acquireBodyScrollLock } from '../utils/scrollLock';
@@ -9,7 +9,9 @@ interface MovementModalProps {
   onClose: () => void;
   onSaveMovement: (movement: Movement) => void;
   animals: Animal[];
+  stallions?: Stallion[];
   selectedAnimal?: Animal | null;
+  selectedStallion?: Stallion | null;
   activeCampaign?: string;
   currentUser: User;
 }
@@ -19,7 +21,9 @@ export const MovementModal: React.FC<MovementModalProps> = ({
   onClose,
   onSaveMovement,
   animals,
+  stallions = [],
   selectedAnimal,
+  selectedStallion,
   activeCampaign,
   currentUser,
 }) => {
@@ -28,7 +32,7 @@ export const MovementModal: React.FC<MovementModalProps> = ({
     return acquireBodyScrollLock();
   }, [isOpen]);
 
-  const targetCampaign = selectedAnimal?.campana || activeCampaign;
+  const targetCampaign = selectedStallion?.campana || selectedAnimal?.campana || activeCampaign;
 
   // Filtrar estrictamente por la campaña de trabajo activa y ordenar por plaza
   const selectableAnimals = useMemo(() => {
@@ -48,9 +52,25 @@ export const MovementModal: React.FC<MovementModalProps> = ({
     });
   }, [animals, targetCampaign]);
 
-  const [animalId, setAnimalId] = useState(selectedAnimal?.id || (selectableAnimals[0]?.id || ''));
+  const selectableStallions = useMemo(() => {
+    return stallions
+      .filter((s) => !targetCampaign || s.campana === targetCampaign)
+      .sort((a, b) =>
+        (a.plazaNumero || a.nombre).localeCompare(b.plazaNumero || b.nombre, undefined, {
+          numeric: true,
+          sensitivity: 'base',
+        })
+      );
+  }, [stallions, targetCampaign]);
+
+  const [animalId, setAnimalId] = useState(
+    selectedStallion?.id || selectedAnimal?.id || selectableAnimals[0]?.id || selectableStallions[0]?.id || ''
+  );
+  const initialPresence = selectedStallion
+    ? selectedStallion.estadoPresencia || 'DENTRO'
+    : selectedAnimal?.estadoPresencia || 'FUERA';
   const [tipoMovimiento, setTipoMovimiento] = useState<'ENTRADA' | 'SALIDA'>(
-    selectedAnimal?.estadoPresencia === 'DENTRO' ? 'SALIDA' : 'ENTRADA'
+    initialPresence === 'DENTRO' ? 'SALIDA' : 'ENTRADA'
   );
   const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10));
   const [motivo, setMotivo] = useState<Movement['motivo']>('ADJUDICACION');
@@ -60,32 +80,56 @@ export const MovementModal: React.FC<MovementModalProps> = ({
 
   if (!isOpen) return null;
 
-  const targetAnimal = selectableAnimals.find((a) => a.id === animalId) || selectedAnimal;
+  const targetStallion =
+    selectableStallions.find((s) => s.id === animalId) ||
+    (selectedStallion && selectedStallion.id === animalId ? selectedStallion : null);
+  const targetAnimal = targetStallion
+    ? null
+    : selectableAnimals.find((a) => a.id === animalId) || selectedAnimal;
+  const isStallionTarget = Boolean(targetStallion);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!targetAnimal) {
-      dialogService.showWarning('Seleccione un animal para registrar el movimiento.', 'Selección Requerida');
+    if (!targetAnimal && !targetStallion) {
+      dialogService.showWarning('Seleccione un animal o semental para registrar el movimiento.', 'Selección Requerida');
       return;
     }
 
-    const movement: Movement = {
-      id: `mov-${Date.now()}`,
-      animalId: targetAnimal.id,
-      campana: targetAnimal.campana || targetCampaign || activeCampaign || '',
-      identificacion1: targetAnimal.identificacion1 || '',
-      tipoAnimal: targetAnimal.tipo,
-      plazaNumero: targetAnimal.plazaNumero,
-      nombreAnimal: targetAnimal.tipo === 'BOVINO' ? '' : targetAnimal.nombreAnimal,
-      propietario: targetAnimal.propietario,
-      tipoMovimiento,
-      fecha,
-      motivo,
-      numeroGuia: numeroGuia.trim() || undefined,
-      guardaResponsable: currentUser.nombreCompleto || 'Guarda de Marisma',
-      observaciones: observaciones.trim() || undefined,
-      liberarPlaza: tipoMovimiento === 'SALIDA' ? liberarPlaza : false,
-    };
+    const movement: Movement = targetStallion
+      ? {
+          id: `mov-${Date.now()}`,
+          animalId: targetStallion.id,
+          campana: targetStallion.campana || targetCampaign || activeCampaign || '',
+          identificacion1: targetStallion.identificacionChip || '',
+          tipoAnimal: targetStallion.tipo,
+          plazaNumero: targetStallion.plazaNumero || '',
+          nombreAnimal: targetStallion.nombre,
+          propietario: targetStallion.propietario,
+          tipoMovimiento,
+          fecha,
+          motivo,
+          numeroGuia: numeroGuia.trim() || undefined,
+          guardaResponsable: currentUser.nombreCompleto || 'Guarda de Marisma',
+          observaciones: observaciones.trim() || undefined,
+          liberarPlaza: false,
+        }
+      : {
+          id: `mov-${Date.now()}`,
+          animalId: targetAnimal!.id,
+          campana: targetAnimal!.campana || targetCampaign || activeCampaign || '',
+          identificacion1: targetAnimal!.identificacion1 || '',
+          tipoAnimal: targetAnimal!.tipo,
+          plazaNumero: targetAnimal!.plazaNumero,
+          nombreAnimal: targetAnimal!.tipo === 'BOVINO' ? '' : targetAnimal!.nombreAnimal,
+          propietario: targetAnimal!.propietario,
+          tipoMovimiento,
+          fecha,
+          motivo,
+          numeroGuia: numeroGuia.trim() || undefined,
+          guardaResponsable: currentUser.nombreCompleto || 'Guarda de Marisma',
+          observaciones: observaciones.trim() || undefined,
+          liberarPlaza: tipoMovimiento === 'SALIDA' ? liberarPlaza : false,
+        };
 
     onSaveMovement(movement);
     onClose();
@@ -154,20 +198,35 @@ export const MovementModal: React.FC<MovementModalProps> = ({
               className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white font-medium"
               required
             >
-              {selectableAnimals.length === 0 ? (
-                <option value="">No hay animales registrados en la campaña {targetCampaign}</option>
+              {selectableAnimals.length === 0 && selectableStallions.length === 0 ? (
+                <option value="">No hay animales ni sementales registrados en la campaña {targetCampaign}</option>
               ) : (
-                selectableAnimals.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.plazaNumero ? `${a.plazaNumero} - ` : ''}{a.tipo === 'BOVINO' ? (a.identificacion1 || 'Bovino') : a.nombreAnimal} ({a.propietario}) [{a.tipo}] {a.estadoPresencia === 'FUERA' ? '(FUERA)' : ''}
-                  </option>
-                ))
+                <>
+                  {selectableAnimals.length > 0 && (
+                    <optgroup label="Censo General">
+                      {selectableAnimals.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.plazaNumero ? `${a.plazaNumero} - ` : ''}{a.tipo === 'BOVINO' ? (a.identificacion1 || 'Bovino') : a.nombreAnimal} ({a.propietario}) [{a.tipo}] {a.estadoPresencia === 'FUERA' ? '(FUERA)' : ''}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {selectableStallions.length > 0 && (
+                    <optgroup label="Sementales (SEM / SEMB)">
+                      {selectableStallions.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.plazaNumero ? `${s.plazaNumero} - ` : '[SEMENTAL] '}{s.nombre} ({s.propietario}) [{s.tipo}] {s.estadoPresencia === 'FUERA' ? '(FUERA)' : ''}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </>
               )}
             </select>
           </div>
 
-          {/* Liberar plaza option when SALIDA */}
-          {tipoMovimiento === 'SALIDA' && targetAnimal && (
+          {/* Liberar plaza option when SALIDA (solo animales ordinarios, nunca sementales) */}
+          {tipoMovimiento === 'SALIDA' && targetAnimal && !isStallionTarget && (
             <div className="bg-amber-50/90 border border-amber-300 rounded-xl p-3.5 space-y-2">
               <div className="flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />

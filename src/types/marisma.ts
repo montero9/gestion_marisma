@@ -108,6 +108,7 @@ export interface Stallion {
   id: string;
   tipo: AnimalType;
   campana: string;
+  plazaNumero?: string; // Código identificativo interno (e.g. "SEM01", "SEMB01") - No cuenta como plaza en estadísticas
   nombre: string;
   identificacionChip: string;
   ueln: string;
@@ -115,9 +116,14 @@ export interface Stallion {
   fechaNacimiento: string;
   capa: string;
   estadoAprobacion: 'AUTORIZADO' | 'PENDIENTE_VALORACION' | 'NO_AUTORIZADO';
+  estadoPresencia?: 'DENTRO' | 'FUERA';
+  fechaEntradaMarisma?: string;
+  fechaSalidaMarisma?: string;
   numeroYeguasCubiertas?: number;
   zonaMarisma?: string;
   observaciones?: string;
+  documentos?: AnimalDocument[];
+  anotaciones?: Annotation[];
 }
 
 export type UserRole = 'ADMINISTRADOR' | 'CONSULTA';

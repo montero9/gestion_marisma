@@ -242,7 +242,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const tasaParicion = hembras > 0 ? Math.round((rastrasTotal / hembras) * 100) : 0;
 
     // 4. Sementales Reproductores Autorizados (NO computan plaza ordinaria)
-    const campaignStallions = stallions.filter((s) => s.campana === statsCampaign);
+    const campaignStallions = stallions.filter((s) => s.campana === statsCampaign && s.estadoPresencia !== 'FUERA');
     const equinoStallions = campaignStallions.filter((s) => s.tipo === 'EQUINO').length;
     const bovinoStallions = campaignStallions.filter((s) => s.tipo === 'BOVINO').length;
 

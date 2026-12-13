@@ -91768,16 +91768,24 @@ ${spreadsheetEndTag}`;
    * Hoja 2: Sementales Reproductores de la Campaña Activa
    */
   static buildStallionsCampaignSheet(campaign, allStallions) {
-    const list2 = allStallions.filter((s2) => s2.tipo === "EQUINO" && s2.campana === campaign).sort((a5, b5) => a5.nombre.localeCompare(b5.nombre));
+    const list2 = allStallions.filter((s2) => s2.tipo === "EQUINO" && s2.campana === campaign).sort((a5, b5) => {
+      const codeA = (a5.plazaNumero || "").trim().toUpperCase();
+      const codeB = (b5.plazaNumero || "").trim().toUpperCase();
+      if (codeA && codeB) {
+        const cmpCode = codeA.localeCompare(codeB, "es", { numeric: true, sensitivity: "base" });
+        if (cmpCode !== 0) return cmpCode;
+      } else if (codeA) {
+        return -1;
+      } else if (codeB) {
+        return 1;
+      }
+      return (a5.nombre || "").localeCompare(b5.nombre || "", "es", { sensitivity: "base" });
+    });
     let out = `<table:table table:name="SEMENTALES EQUINOS ${escapeXml(campaign)}" table:style-name="ta2">
 `;
     out += `  <office:forms form:automatic-focus="false" form:apply-design-mode="false"/>
 `;
     out += `  <table:table-column table:style-name="co_nom"/>
-`;
-    out += `  <table:table-column table:style-name="co_nom"/>
-`;
-    out += `  <table:table-column table:style-name="co_plz"/>
 `;
     out += `  <table:table-column table:style-name="co_fca"/>
 `;
@@ -91797,19 +91805,15 @@ ${spreadsheetEndTag}`;
 `;
     out += `  <table:table-row table:style-name="ro6">
 `;
-    out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string" table:number-columns-spanned="11"><text:p>SEMENTALES EQUINOS ${escapeXml(campaign)}</text:p></table:table-cell>
+    out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string" table:number-columns-spanned="9"><text:p>SEMENTALES EQUINOS ${escapeXml(campaign)}</text:p></table:table-cell>
 `;
-    out += `    <table:covered-table-cell table:number-columns-repeated="10"/>
+    out += `    <table:covered-table-cell table:number-columns-repeated="8"/>
 `;
     out += `  </table:table-row>
 `;
     out += `  <table:table-row table:style-name="ro5">
 `;
-    out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>NOMBRE</text:p></table:table-cell>
-`;
-    out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>APELLIDOS</text:p></table:table-cell>
-`;
-    out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>CESION ANUAL</text:p></table:table-cell>
+    out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>NOMBRE Y APELLIDOS</text:p></table:table-cell>
 `;
     out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>FINCA</text:p></table:table-cell>
 `;
@@ -91830,22 +91834,15 @@ ${spreadsheetEndTag}`;
     out += `  </table:table-row>
 `;
     for (const s2 of list2) {
-      const parts = (s2.propietario || "").trim().split(/\s+/);
-      const nombreTitular = parts.length > 1 ? parts[0] : s2.propietario || "";
-      const apellidosTitular = parts.length > 1 ? parts.slice(1).join(" ") : "";
-      const cesion = s2.cesionAnual || "";
+      const nombreCompletoTitular = (s2.propietario || "").trim().toUpperCase();
       const finca = s2.finca || s2.zonaMarisma || "HINOJOS";
       const chip = s2.identificacionChip || s2.identificacion1 || "";
       const ueln = s2.ueln || s2.identificacion2 || "";
       const sexo = s2.sexo || "M";
-      const fechaRv = s2.fechaRevision || "";
+      const fechaRv = (s2.estadoPresencia === "FUERA" ? s2.fechaSalidaMarisma : s2.fechaEntradaMarisma) || s2.fechaRevision || "";
       out += `  <table:table-row table:style-name="ro1">
 `;
-      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(nombreTitular)}</text:p></table:table-cell>
-`;
-      out += `    <table:table-cell table:style-name="marisma-cell-left" office:value-type="string"><text:p>${escapeXml(apellidosTitular)}</text:p></table:table-cell>
-`;
-      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(cesion)}</text:p></table:table-cell>
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(nombreCompletoTitular)}</text:p></table:table-cell>
 `;
       out += `    <table:table-cell table:style-name="marisma-cell-finca" office:value-type="string"><text:p>${escapeXml(finca)}</text:p></table:table-cell>
 `;
@@ -114148,11 +114145,25 @@ function mapOwnerRow(row) {
     notas: row.notas || void 0
   };
 }
+function parseJsonArray(raw) {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
 function mapStallionRow(row) {
   return {
     id: row.id,
     tipo: row.tipo,
     campana: row.campana,
+    plazaNumero: row.plaza_numero || "",
     nombre: row.nombre,
     identificacionChip: row.identificacion_chip || "",
     ueln: row.ueln || "",
@@ -114160,12 +114171,18 @@ function mapStallionRow(row) {
     fechaNacimiento: row.fecha_nacimiento || "",
     capa: row.capa,
     estadoAprobacion: row.estado_aprobacion,
+    estadoPresencia: row.estado_presencia === "FUERA" ? "FUERA" : "DENTRO",
+    fechaEntradaMarisma: row.fecha_entrada_marisma || void 0,
+    fechaSalidaMarisma: row.fecha_salida_marisma || void 0,
     numeroYeguasCubiertas: row.numero_yeguas_cubiertas || 0,
     zonaMarisma: row.zona_marisma || void 0,
-    observaciones: row.observaciones || void 0
+    observaciones: row.observaciones || void 0,
+    documentos: parseJsonArray(row.documentos_json),
+    anotaciones: parseJsonArray(row.anotaciones_json)
   };
 }
 function mapMovementRow(row) {
+  const isStallion = /^SEM/i.test((row.plaza_numero || "").trim());
   return {
     id: row.id,
     animalId: row.animal_id,
@@ -114173,7 +114190,7 @@ function mapMovementRow(row) {
     identificacion1: row.identificacion1 || "",
     tipoAnimal: row.tipo_animal,
     plazaNumero: row.plaza_numero,
-    nombreAnimal: row.tipo_animal === "BOVINO" ? "" : row.nombre_animal || "",
+    nombreAnimal: row.tipo_animal === "BOVINO" && !isStallion ? "" : row.nombre_animal || "",
     propietario: row.propietario,
     tipoMovimiento: row.tipo_movimiento,
     fecha: row.fecha,
@@ -114610,12 +114627,11 @@ var dataAdapter = {
     if (error3) throw error3;
     return mapAnimalRow(data);
   },
-  async deleteAnimal(id) {
+  async cleanupEntityDocuments(id, documentos) {
     try {
-      const animal = await this.getAnimalById(id);
       const filesToDelete = /* @__PURE__ */ new Set();
-      if (animal && Array.isArray(animal.documentos)) {
-        for (const doc of animal.documentos) {
+      if (Array.isArray(documentos)) {
+        for (const doc of documentos) {
           if (doc?.url) {
             const clean = doc.url.replace("/uploads/documents/", "").trim();
             if (clean) filesToDelete.add(clean);
@@ -114625,12 +114641,10 @@ var dataAdapter = {
       try {
         const matchedFiles = await listR2Objects(`${id}_`);
         for (const f5 of matchedFiles) {
-          if (f5.key) {
-            filesToDelete.add(f5.key);
-          }
+          if (f5.key) filesToDelete.add(f5.key);
         }
       } catch (err) {
-        console.warn("Error listando archivos asociados al animal:", err.message);
+        console.warn(`Error listando archivos asociados a ${id}:`, err.message);
       }
       if (filesToDelete.size > 0) {
         await this.deleteDocuments(Array.from(filesToDelete));
@@ -114646,8 +114660,12 @@ var dataAdapter = {
         }
       }
     } catch (cleanErr) {
-      console.warn(`Error limpiando archivos del animal ${id}:`, cleanErr.message);
+      console.warn(`Error limpiando archivos de ${id}:`, cleanErr.message);
     }
+  },
+  async deleteAnimal(id) {
+    const animal = await this.getAnimalById(id);
+    await this.cleanupEntityDocuments(id, animal?.documentos);
     const { error: error3 } = await supabase.from("animals").delete().eq("id", id);
     if (error3) throw error3;
     return true;
@@ -114744,11 +114762,21 @@ var dataAdapter = {
     if (error3) throw error3;
     return (data || []).map(mapStallionRow);
   },
+  async getStallionById(id) {
+    const { data, error: error3 } = await supabase.from("stallions").select("*").eq("id", id).maybeSingle();
+    if (error3) throw error3;
+    return data ? mapStallionRow(data) : null;
+  },
   async saveStallion(stallion) {
+    const normalizedAnotaciones = (stallion.anotaciones || []).map((a5) => ({
+      ...a5,
+      texto: toUpperClean(a5.texto)
+    }));
     const row = {
       id: stallion.id,
       tipo: stallion.tipo,
       campana: stallion.campana,
+      plaza_numero: toUpperClean(stallion.plazaNumero),
       nombre: toUpperClean(stallion.nombre),
       identificacion_chip: toUpperClean(stallion.identificacionChip),
       ueln: toUpperClean(stallion.ueln),
@@ -114756,15 +114784,22 @@ var dataAdapter = {
       fecha_nacimiento: toUpperClean(stallion.fechaNacimiento),
       capa: normalizeCapa(stallion.capa),
       estado_aprobacion: stallion.estadoAprobacion || "AUTORIZADO",
+      estado_presencia: stallion.estadoPresencia === "FUERA" ? "FUERA" : "DENTRO",
+      fecha_entrada_marisma: toUpperNullable(stallion.fechaEntradaMarisma),
+      fecha_salida_marisma: toUpperNullable(stallion.fechaSalidaMarisma),
       numero_yeguas_cubiertas: stallion.numeroYeguasCubiertas || 0,
       zona_marisma: toUpperClean(stallion.zonaMarisma),
-      observaciones: toUpperClean(stallion.observaciones)
+      observaciones: toUpperClean(stallion.observaciones),
+      documentos_json: JSON.stringify(stallion.documentos || []),
+      anotaciones_json: JSON.stringify(normalizedAnotaciones)
     };
     const { data, error: error3 } = await supabase.from("stallions").upsert(row).select().single();
     if (error3) throw error3;
     return mapStallionRow(data);
   },
   async deleteStallion(id) {
+    const stallion = await this.getStallionById(id);
+    await this.cleanupEntityDocuments(id, stallion?.documentos);
     const { error: error3 } = await supabase.from("stallions").delete().eq("id", id);
     if (error3) throw error3;
     return true;
@@ -114778,6 +114813,7 @@ var dataAdapter = {
     return (data || []).map(mapMovementRow);
   },
   async saveMovement(movement) {
+    const isStallion = /^SEM/i.test((movement.plazaNumero || "").trim());
     const row = {
       id: movement.id,
       animal_id: movement.animalId,
@@ -114785,7 +114821,7 @@ var dataAdapter = {
       identificacion1: toUpperClean(movement.identificacion1),
       tipo_animal: movement.tipoAnimal,
       plaza_numero: toUpperClean(movement.plazaNumero),
-      nombre_animal: movement.tipoAnimal === "BOVINO" ? "" : toUpperClean(movement.nombreAnimal),
+      nombre_animal: movement.tipoAnimal === "BOVINO" && !isStallion ? "" : toUpperClean(movement.nombreAnimal),
       propietario: toUpperClean(movement.propietario),
       tipo_movimiento: movement.tipoMovimiento,
       fecha: toUpperClean(movement.fecha),
@@ -115948,169 +115984,184 @@ app.post("/api/animals/swap", async (req, res) => {
     res.status(500).json({ error: error3.message });
   }
 });
-app.post("/api/animals/:id/documents/presign", async (req, res) => {
-  try {
-    const animalId = sanitizeStorageSegment(req.params.id);
-    const { filename, contentType, size } = req.body || {};
-    if (!animalId) return res.status(400).json({ error: "Identificador de animal inv\xE1lido" });
-    if (!filename || typeof filename !== "string") {
-      return res.status(400).json({ error: "El nombre de archivo es obligatorio" });
+function registerEntityDocAndNoteRoutes(basePath, notFoundMsg, getById, saveEntity) {
+  app.post(`${basePath}/:id/documents/presign`, async (req, res) => {
+    try {
+      const entityId = sanitizeStorageSegment(req.params.id);
+      const { filename, contentType, size } = req.body || {};
+      if (!entityId) return res.status(400).json({ error: "Identificador inv\xE1lido" });
+      if (!filename || typeof filename !== "string") {
+        return res.status(400).json({ error: "El nombre de archivo es obligatorio" });
+      }
+      if (!ALLOWED_DOC_MIME_TYPES.has(contentType)) {
+        return res.status(400).json({ error: "S\xF3lo se permiten PDF, JPG y PNG" });
+      }
+      if (typeof size === "number" && size > MAX_DOC_SIZE_BYTES) {
+        return res.status(400).json({ error: "El archivo excede el l\xEDmite m\xE1ximo permitido de 25 MB" });
+      }
+      const cleanName = sanitizeStorageSegment(path7.basename(filename)) || "documento";
+      const storageFilename = `${entityId}_${Date.now()}_${cleanName}`;
+      const uploadUrl = await dataAdapter.getPresignedUploadUrl(storageFilename, contentType, 300);
+      res.json({
+        uploadUrl,
+        storageFilename,
+        contentType,
+        expiresIn: 300
+      });
+    } catch (error3) {
+      res.status(500).json({ error: error3.message });
     }
-    if (!ALLOWED_DOC_MIME_TYPES.has(contentType)) {
-      return res.status(400).json({ error: "S\xF3lo se permiten PDF, JPG y PNG" });
+  });
+  app.post(`${basePath}/:id/documents/confirm`, async (req, res) => {
+    try {
+      const rawId = req.params.id;
+      const safeId = sanitizeStorageSegment(rawId);
+      const { storageFilename, originalName, contentType, size, tipo, nombre, attachToAnimal } = req.body || {};
+      if (!storageFilename || typeof storageFilename !== "string") {
+        return res.status(400).json({ error: "Falta storageFilename" });
+      }
+      const safeFilename = path7.basename(storageFilename);
+      if (!safeFilename.startsWith(`${safeId}_`)) {
+        return res.status(400).json({ error: "Nombre de archivo no v\xE1lido para este registro" });
+      }
+      if (!ALLOWED_DOC_MIME_TYPES.has(contentType)) {
+        return res.status(400).json({ error: "Tipo de archivo no permitido" });
+      }
+      const actualSize = await verifyUploadedR2Signature(safeFilename, contentType);
+      const finalSize = typeof size === "number" && size > 0 ? size : actualSize;
+      const newDoc = {
+        id: `doc-${Date.now()}`,
+        nombre: typeof nombre === "string" && nombre.trim() || originalName || safeFilename,
+        tipo: tipo || "OTRO",
+        fechaSubida: getTodayDDMMYYYY(),
+        tamano: formatFileSize(finalSize),
+        url: `/uploads/documents/${safeFilename}`
+      };
+      let savedEntity = null;
+      if (attachToAnimal !== false) {
+        const entity = await getById(rawId);
+        if (entity) {
+          entity.documentos = [...entity.documentos || [], newDoc];
+          savedEntity = await saveEntity(entity);
+          await auditLog(req, "ALTA", "DOCUMENTO", newDoc.id, {
+            animalId: rawId,
+            plaza: entity.plazaNumero,
+            documento: newDoc.nombre,
+            tipo: newDoc.tipo
+          });
+        }
+      }
+      res.status(201).json({
+        success: true,
+        document: newDoc,
+        animal: savedEntity,
+        entity: savedEntity
+      });
+    } catch (error3) {
+      res.status(error3.message?.includes("formato") ? 400 : 500).json({ error: error3.message });
     }
-    if (typeof size === "number" && size > MAX_DOC_SIZE_BYTES) {
-      return res.status(400).json({ error: "El archivo excede el l\xEDmite m\xE1ximo permitido de 25 MB" });
+  });
+  app.post(`${basePath}/:id/documents`, uploadMemory.single("file"), async (req, res) => {
+    try {
+      const rawId = req.params.id;
+      const file = req.file;
+      const { tipo, nombre } = req.body;
+      if (!file) return res.status(400).json({ error: "No se ha subido ning\xFAn archivo" });
+      if (!hasValidSignature(file.buffer, file.mimetype)) {
+        return res.status(400).json({ error: "El contenido del archivo no coincide con un PDF, JPG o PNG v\xE1lido" });
+      }
+      const entity = await getById(rawId);
+      if (!entity) return res.status(404).json({ error: notFoundMsg });
+      const cleanName = sanitizeStorageSegment(file.originalname);
+      const storageFilename = `${sanitizeStorageSegment(rawId)}_${Date.now()}_${cleanName}`;
+      await dataAdapter.uploadDocument(storageFilename, file.buffer, file.mimetype);
+      const newDoc = {
+        id: `doc-${Date.now()}`,
+        nombre: nombre || file.originalname,
+        tipo: tipo || "OTRO",
+        fechaSubida: getTodayDDMMYYYY(),
+        tamano: formatFileSize(file.size),
+        url: `/uploads/documents/${storageFilename}`
+      };
+      entity.documentos = [...entity.documentos || [], newDoc];
+      const saved = await saveEntity(entity);
+      await auditLog(req, "ALTA", "DOCUMENTO", newDoc.id, {
+        animalId: rawId,
+        plaza: entity.plazaNumero,
+        documento: newDoc.nombre,
+        tipo: newDoc.tipo
+      });
+      res.status(201).json(saved);
+    } catch (error3) {
+      res.status(500).json({ error: error3.message });
     }
-    const cleanName = sanitizeStorageSegment(path7.basename(filename)) || "documento";
-    const storageFilename = `${animalId}_${Date.now()}_${cleanName}`;
-    const uploadUrl = await dataAdapter.getPresignedUploadUrl(storageFilename, contentType, 300);
-    res.json({
-      uploadUrl,
-      storageFilename,
-      contentType,
-      expiresIn: 300
-    });
-  } catch (error3) {
-    res.status(500).json({ error: error3.message });
-  }
-});
-app.post("/api/animals/:id/documents/confirm", async (req, res) => {
-  try {
-    const rawAnimalId = req.params.id;
-    const safeAnimalId = sanitizeStorageSegment(rawAnimalId);
-    const { storageFilename, originalName, contentType, size, tipo, nombre, attachToAnimal } = req.body || {};
-    if (!storageFilename || typeof storageFilename !== "string") {
-      return res.status(400).json({ error: "Falta storageFilename" });
-    }
-    const safeFilename = path7.basename(storageFilename);
-    if (!safeFilename.startsWith(`${safeAnimalId}_`)) {
-      return res.status(400).json({ error: "Nombre de archivo no v\xE1lido para este animal" });
-    }
-    if (!ALLOWED_DOC_MIME_TYPES.has(contentType)) {
-      return res.status(400).json({ error: "Tipo de archivo no permitido" });
-    }
-    const actualSize = await verifyUploadedR2Signature(safeFilename, contentType);
-    const finalSize = typeof size === "number" && size > 0 ? size : actualSize;
-    const newDoc = {
-      id: `doc-${Date.now()}`,
-      nombre: typeof nombre === "string" && nombre.trim() || originalName || safeFilename,
-      tipo: tipo || "OTRO",
-      fechaSubida: getTodayDDMMYYYY(),
-      tamano: formatFileSize(finalSize),
-      url: `/uploads/documents/${safeFilename}`
-    };
-    let savedAnimal = null;
-    if (attachToAnimal !== false) {
-      const animal = await dataAdapter.getAnimalById(rawAnimalId);
-      if (animal) {
-        animal.documentos = [...animal.documentos || [], newDoc];
-        savedAnimal = await dataAdapter.saveAnimal(animal);
-        await auditLog(req, "ALTA", "DOCUMENTO", newDoc.id, {
-          animalId: rawAnimalId,
-          plaza: animal.plazaNumero,
-          documento: newDoc.nombre,
-          tipo: newDoc.tipo
+  });
+  app.delete(`${basePath}/:id/documents/:docId`, async (req, res) => {
+    try {
+      const { id: rawId, docId } = req.params;
+      const entity = await getById(rawId);
+      if (!entity) return res.status(404).json({ error: notFoundMsg });
+      const doc = (entity.documentos || []).find((d5) => d5.id === docId);
+      if (doc && isEntradaLinkedDocument(doc)) {
+        return res.status(400).json({
+          error: "No se puede eliminar desde la ficha del animal un documento subido desde Permisos de Entrada. Debe retirarlo desde la solicitud correspondiente en el m\xF3dulo de Entradas."
         });
       }
-    }
-    res.status(201).json({
-      success: true,
-      document: newDoc,
-      animal: savedAnimal
-    });
-  } catch (error3) {
-    res.status(error3.message?.includes("formato") ? 400 : 500).json({ error: error3.message });
-  }
-});
-app.post("/api/animals/:id/documents", uploadMemory.single("file"), async (req, res) => {
-  try {
-    const animalId = req.params.id;
-    const file = req.file;
-    const { tipo, nombre } = req.body;
-    if (!file) return res.status(400).json({ error: "No se ha subido ning\xFAn archivo" });
-    if (!hasValidSignature(file.buffer, file.mimetype)) {
-      return res.status(400).json({ error: "El contenido del archivo no coincide con un PDF, JPG o PNG v\xE1lido" });
-    }
-    const animal = await dataAdapter.getAnimalById(animalId);
-    if (!animal) return res.status(404).json({ error: "Animal no encontrado" });
-    const cleanName = sanitizeStorageSegment(file.originalname);
-    const storageFilename = `${sanitizeStorageSegment(animalId)}_${Date.now()}_${cleanName}`;
-    await dataAdapter.uploadDocument(storageFilename, file.buffer, file.mimetype);
-    const newDoc = {
-      id: `doc-${Date.now()}`,
-      nombre: nombre || file.originalname,
-      tipo: tipo || "OTRO",
-      fechaSubida: getTodayDDMMYYYY(),
-      tamano: formatFileSize(file.size),
-      url: `/uploads/documents/${storageFilename}`
-    };
-    animal.documentos = [...animal.documentos || [], newDoc];
-    const saved = await dataAdapter.saveAnimal(animal);
-    await auditLog(req, "ALTA", "DOCUMENTO", newDoc.id, {
-      animalId,
-      plaza: animal.plazaNumero,
-      documento: newDoc.nombre,
-      tipo: newDoc.tipo
-    });
-    res.status(201).json(saved);
-  } catch (error3) {
-    res.status(500).json({ error: error3.message });
-  }
-});
-app.delete("/api/animals/:id/documents/:docId", async (req, res) => {
-  try {
-    const { id: animalId, docId } = req.params;
-    const animal = await dataAdapter.getAnimalById(animalId);
-    if (!animal) return res.status(404).json({ error: "Animal no encontrado" });
-    const doc = (animal.documentos || []).find((d5) => d5.id === docId);
-    if (doc && isEntradaLinkedDocument(doc)) {
-      return res.status(400).json({
-        error: "No se puede eliminar desde la ficha del animal un documento subido desde Permisos de Entrada. Debe retirarlo desde la solicitud correspondiente en el m\xF3dulo de Entradas."
-      });
-    }
-    if (doc?.url) {
-      const filename = path7.basename(doc.url.split("?")[0]);
-      if (filename && !filename.startsWith("guia_")) {
-        await dataAdapter.deleteDocument(filename);
+      if (doc?.url) {
+        const filename = path7.basename(doc.url.split("?")[0]);
+        if (filename && !filename.startsWith("guia_")) {
+          await dataAdapter.deleteDocument(filename);
+        }
       }
+      entity.documentos = (entity.documentos || []).filter((d5) => d5.id !== docId);
+      const saved = await saveEntity(entity);
+      await auditLog(req, "BAJA", "DOCUMENTO", docId, { animalId: rawId, documento: doc?.nombre });
+      res.json(saved);
+    } catch (error3) {
+      res.status(500).json({ error: error3.message });
     }
-    animal.documentos = (animal.documentos || []).filter((d5) => d5.id !== docId);
-    const saved = await dataAdapter.saveAnimal(animal);
-    await auditLog(req, "BAJA", "DOCUMENTO", docId, { animalId, documento: doc?.nombre });
-    res.json(saved);
-  } catch (error3) {
-    res.status(500).json({ error: error3.message });
-  }
-});
+  });
+  app.post(`${basePath}/:id/annotations`, async (req, res) => {
+    try {
+      const rawId = req.params.id;
+      const { autor, categoria, texto } = req.body;
+      if (!texto || !texto.trim()) return res.status(400).json({ error: "El texto es obligatorio" });
+      const entity = await getById(rawId);
+      if (!entity) return res.status(404).json({ error: notFoundMsg });
+      const newAnnotation = {
+        id: `ant-${Date.now()}`,
+        fecha: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
+        autor: autor || req.user?.username || "Administrador",
+        categoria: categoria || "OTROS",
+        texto: texto.trim()
+      };
+      entity.anotaciones = [...entity.anotaciones || [], newAnnotation];
+      const saved = await saveEntity(entity);
+      await auditLog(req, "ALTA", "ANOTACION", newAnnotation.id, { animalId: rawId, categoria });
+      res.status(201).json(saved);
+    } catch (error3) {
+      res.status(500).json({ error: error3.message });
+    }
+  });
+}
+registerEntityDocAndNoteRoutes(
+  "/api/animals",
+  "Animal no encontrado",
+  (id) => dataAdapter.getAnimalById(id),
+  (animal) => dataAdapter.saveAnimal(animal)
+);
+registerEntityDocAndNoteRoutes(
+  "/api/stallions",
+  "Semental no encontrado",
+  (id) => dataAdapter.getStallionById(id),
+  (stallion) => dataAdapter.saveStallion(stallion)
+);
 app.delete("/api/uploads/documents/:filename", requireAdmin, async (req, res) => {
   try {
     const safeFilename = path7.basename(req.params.filename);
     if (!safeFilename) return res.status(400).json({ error: "Nombre de archivo inv\xE1lido" });
     await dataAdapter.deleteDocument(safeFilename);
     res.json({ success: true });
-  } catch (error3) {
-    res.status(500).json({ error: error3.message });
-  }
-});
-app.post("/api/animals/:id/annotations", async (req, res) => {
-  try {
-    const animalId = req.params.id;
-    const { autor, categoria, texto } = req.body;
-    if (!texto || !texto.trim()) return res.status(400).json({ error: "El texto es obligatorio" });
-    const animal = await dataAdapter.getAnimalById(animalId);
-    if (!animal) return res.status(404).json({ error: "Animal no encontrado" });
-    const newAnnotation = {
-      id: `ant-${Date.now()}`,
-      fecha: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
-      autor: autor || req.user?.username || "Administrador",
-      categoria: categoria || "OTROS",
-      texto: texto.trim()
-    };
-    animal.anotaciones = [...animal.anotaciones || [], newAnnotation];
-    const saved = await dataAdapter.saveAnimal(animal);
-    await auditLog(req, "ALTA", "ANOTACION", newAnnotation.id, { animalId, categoria });
-    res.status(201).json(saved);
   } catch (error3) {
     res.status(500).json({ error: error3.message });
   }
@@ -116276,11 +116327,19 @@ app.get("/api/movements", async (req, res) => {
     res.status(500).json({ error: error3.message });
   }
 });
-async function getAnimalMovementsSorted(animal) {
+async function resolveMovementTarget(id) {
+  const animal = await dataAdapter.getAnimalById(id);
+  if (animal) return { kind: "ANIMAL", animal };
+  const stallion = await dataAdapter.getStallionById(id);
+  if (stallion) return { kind: "STALLION", stallion };
+  return null;
+}
+async function getTargetMovementsSorted(target) {
   const allMovements = await dataAdapter.getMovements();
-  const chip = (animal.identificacion1 || "").trim().toUpperCase();
+  const targetId = target.kind === "ANIMAL" ? target.animal.id : target.stallion.id;
+  const chip = (target.kind === "ANIMAL" ? target.animal.identificacion1 : target.stallion.identificacionChip)?.trim().toUpperCase() || "";
   return allMovements.filter((m3) => {
-    if (m3.animalId === animal.id) return true;
+    if (m3.animalId === targetId) return true;
     if (chip && m3.identificacion1 && m3.identificacion1.trim().toUpperCase() === chip) return true;
     return false;
   }).sort((a5, b5) => {
@@ -116290,47 +116349,67 @@ async function getAnimalMovementsSorted(animal) {
     return (b5.id || "").localeCompare(a5.id || "");
   });
 }
-function applyLatestMovementToAnimal(animal, latestMovement) {
+function applyLatestMovementToTarget(target, latestMovement) {
+  if (target.kind === "ANIMAL") {
+    const animal = target.animal;
+    if (!latestMovement) {
+      animal.estadoPresencia = "DENTRO";
+      animal.fechaSalidaMarisma = void 0;
+      animal.esPlazaVacante = false;
+      return;
+    }
+    if (latestMovement.tipoMovimiento === "SALIDA") {
+      animal.estadoPresencia = "FUERA";
+      animal.fechaSalidaMarisma = latestMovement.fecha;
+      animal.esPlazaVacante = Boolean(latestMovement.liberarPlaza);
+    } else {
+      animal.estadoPresencia = "DENTRO";
+      animal.fechaEntradaMarisma = latestMovement.fecha;
+      animal.fechaSalidaMarisma = void 0;
+      animal.esPlazaVacante = false;
+    }
+    return;
+  }
+  const stallion = target.stallion;
   if (!latestMovement) {
-    animal.estadoPresencia = "DENTRO";
-    animal.fechaSalidaMarisma = void 0;
-    animal.esPlazaVacante = false;
+    stallion.estadoPresencia = "DENTRO";
+    stallion.fechaSalidaMarisma = void 0;
     return;
   }
   if (latestMovement.tipoMovimiento === "SALIDA") {
-    animal.estadoPresencia = "FUERA";
-    animal.fechaSalidaMarisma = latestMovement.fecha;
-    animal.esPlazaVacante = Boolean(latestMovement.liberarPlaza);
+    stallion.estadoPresencia = "FUERA";
+    stallion.fechaSalidaMarisma = latestMovement.fecha;
   } else {
-    animal.estadoPresencia = "DENTRO";
-    animal.fechaEntradaMarisma = latestMovement.fecha;
-    animal.fechaSalidaMarisma = void 0;
-    animal.esPlazaVacante = false;
+    stallion.estadoPresencia = "DENTRO";
+    stallion.fechaEntradaMarisma = latestMovement.fecha;
+    stallion.fechaSalidaMarisma = void 0;
   }
 }
 app.post("/api/movements", async (req, res) => {
   try {
     const m3 = req.body;
     m3.id = m3.id || `mov-${Date.now()}`;
-    if (m3.tipoAnimal === "BOVINO") m3.nombreAnimal = "";
-    const animal = await dataAdapter.getAnimalById(m3.animalId);
-    if (!animal) return res.status(404).json({ error: "El animal indicado no existe" });
-    m3.campana = animal.campana;
-    m3.identificacion1 = animal.identificacion1;
-    const savedMovement = await dataAdapter.saveMovement(m3);
-    if (m3.tipoMovimiento === "SALIDA") {
-      animal.estadoPresencia = "FUERA";
-      animal.fechaSalidaMarisma = m3.fecha;
-      if (m3.liberarPlaza) {
-        animal.esPlazaVacante = true;
-      }
-    } else if (m3.tipoMovimiento === "ENTRADA") {
-      animal.estadoPresencia = "DENTRO";
-      animal.fechaEntradaMarisma = m3.fecha;
-      animal.fechaSalidaMarisma = void 0;
-      animal.esPlazaVacante = false;
+    const target = await resolveMovementTarget(m3.animalId);
+    if (!target) return res.status(404).json({ error: "El animal o semental indicado no existe" });
+    if (target.kind === "ANIMAL") {
+      if (m3.tipoAnimal === "BOVINO") m3.nombreAnimal = "";
+      m3.campana = target.animal.campana;
+      m3.identificacion1 = target.animal.identificacion1;
+    } else {
+      m3.campana = target.stallion.campana;
+      m3.identificacion1 = target.stallion.identificacionChip;
+      m3.tipoAnimal = target.stallion.tipo;
+      m3.plazaNumero = target.stallion.plazaNumero || m3.plazaNumero || "";
+      m3.nombreAnimal = target.stallion.nombre;
+      m3.liberarPlaza = false;
     }
-    await dataAdapter.saveAnimal(animal);
+    const savedMovement = await dataAdapter.saveMovement(m3);
+    applyLatestMovementToTarget(target, savedMovement);
+    if (target.kind === "ANIMAL") {
+      await dataAdapter.saveAnimal(target.animal);
+    } else {
+      await dataAdapter.saveStallion(target.stallion);
+    }
     await auditLog(req, "MOVIMIENTO", "MOVIMIENTO", savedMovement.id, {
       tipo: m3.tipoMovimiento,
       animalId: m3.animalId,
@@ -116351,24 +116430,24 @@ app.put("/api/movements/:id", async (req, res) => {
     if (!existingMov) {
       return res.status(404).json({ error: "Movimiento no encontrado" });
     }
-    const animal = await dataAdapter.getAnimalById(existingMov.animalId);
-    if (!animal) {
-      return res.status(404).json({ error: "El animal asociado al movimiento no existe" });
+    const target = await resolveMovementTarget(existingMov.animalId);
+    if (!target) {
+      return res.status(404).json({ error: "El animal o semental asociado al movimiento no existe" });
     }
-    const animalMovements = await getAnimalMovementsSorted(animal);
-    if (animalMovements[0]?.id !== existingMov.id) {
+    const entityMovements = await getTargetMovementsSorted(target);
+    if (entityMovements[0]?.id !== existingMov.id) {
       return res.status(400).json({
-        error: "Solo se puede editar el \xFAltimo movimiento registrado de este animal para mantener la coherencia del historial."
+        error: "Solo se puede editar el \xFAltimo movimiento registrado de este ejemplar para mantener la coherencia del historial."
       });
     }
     const incoming = req.body || {};
     const nextTipo = incoming.tipoMovimiento || existingMov.tipoMovimiento;
-    const nextLiberar = nextTipo === "SALIDA" ? Boolean(incoming.liberarPlaza) : false;
-    if (existingMov.liberarPlaza && (!nextLiberar || nextTipo === "ENTRADA")) {
+    const nextLiberar = target.kind === "ANIMAL" && nextTipo === "SALIDA" ? Boolean(incoming.liberarPlaza) : false;
+    if (target.kind === "ANIMAL" && existingMov.liberarPlaza && (!nextLiberar || nextTipo === "ENTRADA")) {
       const allAnimals = await dataAdapter.getAnimals();
-      const targetCampana = existingMov.campana || animal.campana;
+      const targetCampana2 = existingMov.campana || target.animal.campana;
       const occupiedByOther = allAnimals.some(
-        (a5) => a5.id !== animal.id && !a5.esPlazaVacante && a5.campana === targetCampana && a5.plazaNumero === existingMov.plazaNumero
+        (a5) => a5.id !== target.animal.id && !a5.esPlazaVacante && a5.campana === targetCampana2 && a5.plazaNumero === existingMov.plazaNumero
       );
       if (occupiedByOther) {
         return res.status(400).json({
@@ -116376,19 +116455,25 @@ app.put("/api/movements/:id", async (req, res) => {
         });
       }
     }
+    const targetCampana = target.kind === "ANIMAL" ? target.animal.campana : target.stallion.campana;
+    const targetChip = target.kind === "ANIMAL" ? target.animal.identificacion1 : target.stallion.identificacionChip;
     const updatedMov = {
       ...existingMov,
       ...incoming,
       id: existingMov.id,
       animalId: existingMov.animalId,
-      campana: existingMov.campana || animal.campana,
-      identificacion1: existingMov.identificacion1 || animal.identificacion1,
+      campana: existingMov.campana || targetCampana,
+      identificacion1: existingMov.identificacion1 || targetChip,
       tipoMovimiento: nextTipo,
       liberarPlaza: nextLiberar
     };
     const saved = await dataAdapter.saveMovement(updatedMov);
-    applyLatestMovementToAnimal(animal, saved);
-    await dataAdapter.saveAnimal(animal);
+    applyLatestMovementToTarget(target, saved);
+    if (target.kind === "ANIMAL") {
+      await dataAdapter.saveAnimal(target.animal);
+    } else {
+      await dataAdapter.saveStallion(target.stallion);
+    }
     await auditLog(req, "EDICION_MOVIMIENTO", "MOVIMIENTO", saved.id, {
       tipo: saved.tipoMovimiento,
       plaza: saved.plazaNumero,
@@ -116408,21 +116493,21 @@ app.delete("/api/movements/:id", async (req, res) => {
     if (!existingMov) {
       return res.status(404).json({ error: "Movimiento no encontrado" });
     }
-    const animal = await dataAdapter.getAnimalById(existingMov.animalId);
-    if (!animal) {
-      return res.status(404).json({ error: "El animal asociado al movimiento no existe" });
+    const target = await resolveMovementTarget(existingMov.animalId);
+    if (!target) {
+      return res.status(404).json({ error: "El animal o semental asociado al movimiento no existe" });
     }
-    const animalMovements = await getAnimalMovementsSorted(animal);
-    if (animalMovements[0]?.id !== existingMov.id) {
+    const entityMovements = await getTargetMovementsSorted(target);
+    if (entityMovements[0]?.id !== existingMov.id) {
       return res.status(400).json({
-        error: "Solo se puede eliminar el \xFAltimo movimiento registrado de este animal para mantener la coherencia del historial."
+        error: "Solo se puede eliminar el \xFAltimo movimiento registrado de este ejemplar para mantener la coherencia del historial."
       });
     }
-    if (existingMov.liberarPlaza) {
+    if (target.kind === "ANIMAL" && existingMov.liberarPlaza) {
       const allAnimals = await dataAdapter.getAnimals();
-      const targetCampana = existingMov.campana || animal.campana;
+      const targetCampana = existingMov.campana || target.animal.campana;
       const occupiedByOther = allAnimals.some(
-        (a5) => a5.id !== animal.id && !a5.esPlazaVacante && a5.campana === targetCampana && a5.plazaNumero === existingMov.plazaNumero
+        (a5) => a5.id !== target.animal.id && !a5.esPlazaVacante && a5.campana === targetCampana && a5.plazaNumero === existingMov.plazaNumero
       );
       if (occupiedByOther) {
         return res.status(400).json({
@@ -116431,9 +116516,13 @@ app.delete("/api/movements/:id", async (req, res) => {
       }
     }
     await dataAdapter.deleteMovement(existingMov.id);
-    const remainingMovements = animalMovements.filter((m3) => m3.id !== existingMov.id);
-    applyLatestMovementToAnimal(animal, remainingMovements[0]);
-    await dataAdapter.saveAnimal(animal);
+    const remainingMovements = entityMovements.filter((m3) => m3.id !== existingMov.id);
+    applyLatestMovementToTarget(target, remainingMovements[0]);
+    if (target.kind === "ANIMAL") {
+      await dataAdapter.saveAnimal(target.animal);
+    } else {
+      await dataAdapter.saveStallion(target.stallion);
+    }
     await auditLog(req, "ELIMINACION_MOVIMIENTO", "MOVIMIENTO", existingMov.id, {
       tipo: existingMov.tipoMovimiento,
       plaza: existingMov.plazaNumero,

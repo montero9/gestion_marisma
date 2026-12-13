@@ -169,6 +169,35 @@ export const ApiService = {
     });
   },
 
+  async uploadStallionDocument(
+    stallionId: string,
+    file: File,
+    tipo: string,
+    nombre?: string,
+    attachToStallion = true
+  ): Promise<{ success: boolean; document: AnimalDocument; entity?: Stallion; animal?: Stallion }> {
+    return this.uploadFileDirectToR2(
+      `/api/stallions/${encodeURIComponent(stallionId)}/documents/presign`,
+      `/api/stallions/${encodeURIComponent(stallionId)}/documents/confirm`,
+      file,
+      { tipo, nombre, attachToAnimal: attachToStallion }
+    );
+  },
+
+  async deleteStallionDocument(stallionId: string, docId: string): Promise<Stallion> {
+    return apiClient.request(`/api/stallions/${encodeURIComponent(stallionId)}/documents/${encodeURIComponent(docId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async addStallionAnnotation(stallionId: string, annotation: Annotation): Promise<Stallion> {
+    return apiClient.request(`/api/stallions/${encodeURIComponent(stallionId)}/annotations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(annotation),
+    });
+  },
+
   // 3. Propietarios / Ganaderos
   async getOwners(campana?: string): Promise<Owner[]> {
     const qs = campana ? `?campana=${encodeURIComponent(campana)}` : '';
