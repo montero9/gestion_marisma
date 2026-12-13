@@ -115224,7 +115224,7 @@ var dataAdapter = {
     }
     if (Array.isArray(backupData.stallions)) {
       for (const s2 of backupData.stallions) {
-        if (s2 && s2.id && s2.nombre) {
+        if (s2 && s2.id) {
           await this.saveStallion(s2);
           counts.stallions++;
         }

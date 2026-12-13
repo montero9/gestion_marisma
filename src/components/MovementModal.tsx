@@ -215,7 +215,7 @@ export const MovementModal: React.FC<MovementModalProps> = ({
                     <optgroup label="Sementales (SEM / SEMB)">
                       {selectableStallions.map((s) => (
                         <option key={s.id} value={s.id}>
-                          {s.plazaNumero ? `${s.plazaNumero} - ` : '[SEMENTAL] '}{s.nombre} ({s.propietario}) [{s.tipo}] {s.estadoPresencia === 'FUERA' ? '(FUERA)' : ''}
+                          {s.plazaNumero ? `${s.plazaNumero} - ` : '[SEMENTAL] '}{s.nombre || 'Sin nombre'} ({s.propietario}) [{s.tipo}] {s.estadoPresencia === 'FUERA' ? '(FUERA)' : ''}
                         </option>
                       ))}
                     </optgroup>

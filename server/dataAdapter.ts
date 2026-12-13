@@ -1264,7 +1264,7 @@ export const dataAdapter = {
     // 4. Sementales
     if (Array.isArray(backupData.stallions)) {
       for (const s of backupData.stallions) {
-        if (s && s.id && s.nombre) {
+        if (s && s.id) {
           await this.saveStallion(s);
           counts.stallions++;
         }

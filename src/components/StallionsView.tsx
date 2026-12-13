@@ -544,7 +544,11 @@ export const StallionsView: React.FC<StallionsViewProps> = ({
 
                       {/* Nombre Semental */}
                       <td className="py-2.5 px-2 font-bold text-emerald-950 text-xs leading-snug break-words">
-                        <div>{st.nombre}</div>
+                        <div>
+                          {st.nombre || (
+                            <span className="text-gray-400 font-normal italic">Sin nombre</span>
+                          )}
+                        </div>
                         {st.observaciones && (
                           <div
                             className="text-[11px] font-normal text-gray-500 line-clamp-1 mt-0.5"
@@ -1335,8 +1339,8 @@ const StallionModal: React.FC<StallionModalProps> = ({
       setActiveTab('DATOS');
       return;
     }
-    if (!nombre.trim() || !propietario.trim() || !chip.trim()) {
-      dialogService.showWarning('Identificación, nombre y propietario son obligatorios.', 'Campos Obligatorios');
+    if (!propietario.trim() || !chip.trim()) {
+      dialogService.showWarning('Identificación y propietario son obligatorios.', 'Campos Obligatorios');
       setActiveTab('DATOS');
       return;
     }
@@ -1374,7 +1378,7 @@ const StallionModal: React.FC<StallionModalProps> = ({
             <Award className="w-5 h-5 text-amber-300 shrink-0" />
             <h2 className="text-base sm:text-lg font-bold">
               {stallion
-                ? `Ficha Semental: ${stallion.nombre}`
+                ? `Ficha Semental: ${stallion.nombre || stallion.plazaNumero || 'Sin nombre'}`
                 : `Nuevo Semental Reproductor (${tipo === 'BOVINO' ? 'Toro Bovino' : 'Caballo Equino'})`}
             </h2>
             {stallion && (
@@ -1769,7 +1773,7 @@ const StallionModal: React.FC<StallionModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1">
-                  Nombre del {tipo === 'BOVINO' ? 'Toro' : 'Semental'} *
+                  Nombre del {tipo === 'BOVINO' ? 'Toro' : 'Semental'}
                 </label>
                 <input
                   ref={nombreInputRef}
@@ -1777,9 +1781,8 @@ const StallionModal: React.FC<StallionModalProps> = ({
                   disabled={!isStallionFormUnlocked}
                   value={nombre}
                   onChange={(e) => setNombre(e.target.value.toUpperCase())}
-                  placeholder={tipo === 'BOVINO' ? 'EJ. BRAVÍO HINOJOS' : 'EJ. FARAÓN HI'}
+                  placeholder={tipo === 'BOVINO' ? 'EJ. BRAVÍO HINOJOS (Opcional)' : 'EJ. FARAÓN HI (Opcional)'}
                   className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white font-bold text-gray-900 uppercase placeholder:text-gray-400 placeholder:font-normal placeholder:normal-case focus:ring-2 focus:ring-emerald-500"
-                  required
                 />
               </div>
 
