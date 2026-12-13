@@ -421,8 +421,16 @@ const StallionModal: React.FC<StallionModalProps> = ({
   const [nombre, setNombre] = useState(stallion?.nombre || '');
   const campana = stallion?.campana || activeCampaign;
   const [propietario, setPropietario] = useState(stallion?.propietario || '');
+  const [isOwnerDropdownOpen, setIsOwnerDropdownOpen] = useState(false);
+  const uelnInputRef = useRef<HTMLInputElement>(null);
+  const nombreInputRef = useRef<HTMLInputElement>(null);
+  const dateInputRef = useRef<HTMLInputElement>(null);
   const [chip, setChip] = useState(stallion?.identificacionChip || '');
-  const [ueln, setUeln] = useState(stallion?.ueln || '');
+  const [ueln, setUeln] = useState(() => {
+    const rawUeln = (stallion?.ueln || '').trim().toUpperCase();
+    const rawChip = (stallion?.identificacionChip || '').trim().toUpperCase();
+    return rawUeln && rawUeln !== rawChip ? stallion?.ueln || '' : '';
+  });
   const [fechaNacimiento, setFechaNacimiento] = useState(stallion?.fechaNacimiento || '');
   const [capa, setCapa] = useState(stallion?.capa || (tipo === 'BOVINO' ? 'CÁRDENA' : 'CASTAÑO'));
   const [estadoAprobacion, setEstadoAprobacion] = useState<'AUTORIZADO' | 'PENDIENTE_VALORACION' | 'NO_AUTORIZADO'>(
@@ -507,13 +515,22 @@ const StallionModal: React.FC<StallionModalProps> = ({
     isEditing || (isChipValid && !duplicateStallionInCurrentCampaign && !duplicateAnimalInCurrentCampaign)
   );
 
+  const isChipEqualToUeln = Boolean(
+    chip.trim() &&
+      ueln.trim() &&
+      chip.trim().replace(/\s+/g, '').toUpperCase() ===
+        ueln.trim().replace(/\s+/g, '').toUpperCase()
+  );
+
   // Manejador de carga de datos desde semental histórico
   const handleLoadHistoricalStallion = (st: Stallion) => {
     if (st.nombre) setNombre(st.nombre);
     if (st.tipo) setTipo(st.tipo);
     if (st.capa) setCapa(st.capa);
     if (st.fechaNacimiento) setFechaNacimiento(st.fechaNacimiento);
-    if (st.ueln) setUeln(st.ueln);
+    const histUeln = (st.ueln || '').trim().toUpperCase();
+    const histChip = (st.identificacionChip || '').trim().toUpperCase();
+    if (histUeln && histUeln !== histChip) setUeln(st.ueln || '');
     if (st.observaciones) setObservaciones(st.observaciones);
     if (st.propietario) {
       const matchOwner = campaignOwners.find(
@@ -571,6 +588,15 @@ const StallionModal: React.FC<StallionModalProps> = ({
       );
       return;
     }
+    if (isChipEqualToUeln) {
+      dialogService.showWarning(
+        tipo === 'BOVINO'
+          ? 'El Crotal Oficial (Identificación 1) y el código DIIA (Identificación 2) no pueden ser iguales.'
+          : 'El Microchip (Identificación 1) y el UELN / Pasaporte (Identificación 2) no pueden ser iguales.',
+        'Identificadores Duplicados'
+      );
+      return;
+    }
     if (!nombre.trim() || !propietario.trim() || !chip.trim()) {
       dialogService.showWarning('Identificación, nombre y propietario son obligatorios.', 'Campos Obligatorios');
       return;
@@ -583,72 +609,128 @@ const StallionModal: React.FC<StallionModalProps> = ({
       nombre: nombre.trim().toUpperCase(),
       propietario: propietario.trim().toUpperCase(),
       identificacionChip: chip.trim().toUpperCase(),
-      ueln: ueln.trim() || chip.trim().toUpperCase(),
+      ueln: ueln.trim().toUpperCase(),
       fechaNacimiento: fechaNacimiento.trim(),
       capa: capa.trim().toUpperCase(),
       estadoAprobacion,
-      observaciones: observaciones.trim(),
+      observaciones: observaciones.trim().toUpperCase(),
     };
     onSave(saved);
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs overscroll-contain">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden border border-gray-200">
-        <div className="bg-[#0b5333] text-white px-5 py-4 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[92vh] flex flex-col overflow-hidden border border-gray-200">
+        {/* Header */}
+        <div className="bg-[#0b5333] text-white px-5 sm:px-6 py-4 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2.5">
             <Award className="w-5 h-5 text-amber-300" />
-            <h2 className="text-base font-bold">
+            <h2 className="text-base sm:text-lg font-bold">
               {stallion
                 ? `Editar Semental: ${stallion.nombre}`
                 : `Nuevo Semental Reproductor (${tipo === 'BOVINO' ? 'Toro Bovino' : 'Caballo Equino'})`}
             </h2>
           </div>
-          <button onClick={onClose} className="p-1 rounded text-emerald-200 hover:text-white">
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-emerald-200 hover:text-white hover:bg-emerald-800/50 transition"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-3.5 text-xs sm:text-sm overflow-y-auto overscroll-contain flex-1">
-          {/* CAMPO 1 OBLIGATORIO: MICROCHIP / CROTAL IDENTIFICATIVO */}
-          <div className="p-3.5 bg-slate-50 border-2 border-emerald-500/30 rounded-xl space-y-2.5">
+        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-5 text-xs sm:text-sm overflow-y-auto overscroll-contain flex-1">
+          {/* BLOQUE 1: IDENTIFICACIÓN OFICIAL (Misma estructura que Equino/AnimalModal, sin Nº Plaza) */}
+          <div className="p-4 bg-slate-50 border-2 border-emerald-500/30 rounded-xl space-y-3">
             <div className="flex items-center justify-between">
-              <label className="block text-xs font-bold text-gray-800">
-                {tipo === 'BOVINO'
-                  ? '1. Crotal Oficial del Semental *'
-                  : '1. Microchip Identificativo del Semental *'}
-              </label>
+              <span className="text-xs font-bold uppercase tracking-wider text-emerald-950">
+                1. Identificación Oficial
+              </span>
               {!isEditing && (
-                <span className="text-[10px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
                   Paso 1: Identificador Obligatorio
                 </span>
               )}
             </div>
 
-            <input
-              type="text"
-              value={chip}
-              onChange={(e) => setChip(e.target.value.toUpperCase())}
-              placeholder={tipo === 'BOVINO' ? 'EJ. ES012104000999...' : 'EJ. 724019010080788'}
-              className={`w-full text-xs sm:text-sm px-3.5 py-2.5 border rounded-lg uppercase font-mono font-bold tracking-wider transition ${
-                duplicateStallionInCurrentCampaign || duplicateAnimalInCurrentCampaign
-                  ? 'border-rose-500 bg-rose-50 text-rose-950 focus:ring-rose-500'
-                  : historicalStallionMatch || historicalAnimalMatch
-                  ? 'border-emerald-600 bg-emerald-50/50 text-emerald-950 focus:ring-emerald-600'
-                  : isChipValid
-                  ? 'border-emerald-500 bg-white text-gray-900 focus:ring-emerald-500'
-                  : 'border-gray-300 bg-white text-gray-900'
-              }`}
-              required
-              autoFocus={!isEditing}
-            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="stallion-identificacion1" className="block text-xs font-bold text-gray-700 mb-1">
+                  {tipo === 'BOVINO'
+                    ? 'Crotal Oficial (Identificación 1) *'
+                    : 'Microchip del Semental (Identificación 1) *'}
+                </label>
+                <input
+                  id="stallion-identificacion1"
+                  name="identificacion1"
+                  type="text"
+                  spellCheck={false}
+                  autoComplete="off"
+                  value={chip}
+                  onChange={(e) => setChip(e.target.value.toUpperCase())}
+                  placeholder={tipo === 'BOVINO' ? 'EJ. ES012104000999...' : 'EJ. 724019010080788'}
+                  className={`w-full text-sm px-3.5 py-2.5 border rounded-lg font-mono font-bold tracking-wider uppercase transition-colors placeholder:text-gray-400 placeholder:font-normal placeholder:tracking-normal placeholder:normal-case focus-visible:outline-none focus-visible:ring-2 ${
+                    duplicateStallionInCurrentCampaign || duplicateAnimalInCurrentCampaign
+                      ? 'border-rose-500 bg-rose-50 text-rose-900 focus-visible:ring-rose-500'
+                      : historicalStallionMatch || historicalAnimalMatch
+                      ? 'border-emerald-600 bg-emerald-50/50 text-gray-900 focus-visible:ring-emerald-600'
+                      : isChipValid
+                      ? 'border-emerald-500 bg-white text-gray-900 focus-visible:ring-emerald-500'
+                      : 'border-gray-300 bg-white text-gray-900 focus-visible:ring-emerald-500'
+                  }`}
+                  required
+                  autoFocus={!isEditing}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="stallion-identificacion2" className="block text-xs font-bold text-gray-700 mb-1">
+                  {tipo === 'BOVINO'
+                    ? 'Identificación 2 (DIIA / Código)'
+                    : 'Identificación 2 (UELN / Pasaporte)'}
+                </label>
+                <input
+                  ref={uelnInputRef}
+                  id="stallion-identificacion2"
+                  name="identificacion2"
+                  type="text"
+                  disabled={!isStallionFormUnlocked}
+                  value={ueln}
+                  onChange={(e) => setUeln(e.target.value.toUpperCase())}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Tab' && !e.shiftKey && isStallionFormUnlocked) {
+                      e.preventDefault();
+                      setIsOwnerDropdownOpen(true);
+                    }
+                  }}
+                  placeholder={tipo === 'BOVINO' ? 'EJ. 1234567890' : 'EJ. 724901000121842'}
+                  className={`w-full text-sm px-3.5 py-2.5 border rounded-lg font-mono font-semibold uppercase placeholder:normal-case placeholder:text-gray-400 placeholder:font-normal focus-visible:outline-none focus-visible:ring-2 disabled:bg-gray-100 disabled:text-gray-400 disabled:opacity-60 disabled:cursor-not-allowed ${
+                    isChipEqualToUeln
+                      ? 'border-rose-500 bg-rose-50 text-rose-900 focus-visible:ring-rose-500'
+                      : 'border-gray-300 bg-white text-gray-900 focus-visible:ring-emerald-500'
+                  }`}
+                />
+              </div>
+            </div>
+
+            {isChipEqualToUeln && (
+              <div className="text-xs text-rose-800 bg-rose-50 p-3 rounded-lg border border-rose-300 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                <p className="font-bold">
+                  {tipo === 'BOVINO'
+                    ? 'El Crotal Oficial (Identificación 1) y el código DIIA (Identificación 2) no pueden ser iguales.'
+                    : 'El Microchip (Identificación 1) y el UELN / Pasaporte (Identificación 2) no pueden ser iguales.'}
+                </p>
+              </div>
+            )}
 
             {/* Ayuda si aún no se ha ingresado un chip válido */}
             {!isEditing && !isChipValid && (
               <p className="text-[11px] text-amber-800 bg-amber-50 p-2.5 rounded-lg border border-amber-200 flex items-start gap-1.5">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
                 <span>
-                  Introduzca el {tipo === 'BOVINO' ? 'Crotal' : 'Microchip'} (mínimo 4 caracteres) para comprobar si existe en otras campañas y activar el resto del formulario.
+                  Introduzca el {tipo === 'BOVINO' ? 'Crotal Oficial' : 'Microchip'} (mínimo 4 caracteres) para comprobar si existe en otras campañas y activar el resto del formulario.
                 </span>
               </p>
             )}
@@ -681,7 +763,7 @@ const StallionModal: React.FC<StallionModalProps> = ({
 
             {/* Coincidencia con semental histórico */}
             {!duplicateStallionInCurrentCampaign && !duplicateAnimalInCurrentCampaign && historicalStallionMatch && (
-              <div className="text-xs text-emerald-900 bg-emerald-50/80 p-3 rounded-lg border border-emerald-300 space-y-1.5 animate-in fade-in">
+              <div className="text-xs text-emerald-900 bg-emerald-50/80 p-3 rounded-lg border border-emerald-300 space-y-1.5">
                 <div className="flex items-center justify-between">
                   <span className="font-bold flex items-center gap-1.5 text-emerald-900">
                     <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -696,14 +778,14 @@ const StallionModal: React.FC<StallionModalProps> = ({
                   </button>
                 </div>
                 <p className="text-[11px] text-emerald-800">
-                  Datos recuperados: <strong>{historicalStallionMatch.nombre}</strong> ({historicalStallionMatch.capa}). Propietario anterior: <em>{historicalStallionMatch.propietario}</em>. Puede revisar y guardar.
+                  Datos recuperados: <strong>{historicalStallionMatch.nombre}</strong> ({historicalStallionMatch.capa}). Propietario anterior: <em>{historicalStallionMatch.propietario}</em>. El formulario ha sido activado para que pueda revisar o modificar los datos.
                 </p>
               </div>
             )}
 
             {/* Coincidencia con animal histórico del censo */}
             {!duplicateStallionInCurrentCampaign && !duplicateAnimalInCurrentCampaign && !historicalStallionMatch && historicalAnimalMatch && (
-              <div className="text-xs text-emerald-900 bg-emerald-50/80 p-3 rounded-lg border border-emerald-300 space-y-1.5 animate-in fade-in">
+              <div className="text-xs text-emerald-900 bg-emerald-50/80 p-3 rounded-lg border border-emerald-300 space-y-1.5">
                 <div className="flex items-center justify-between">
                   <span className="font-bold flex items-center gap-1.5 text-emerald-900">
                     <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -718,7 +800,7 @@ const StallionModal: React.FC<StallionModalProps> = ({
                   </button>
                 </div>
                 <p className="text-[11px] text-emerald-800">
-                  Datos cargados: <strong>{historicalAnimalMatch.nombreAnimal}</strong> ({historicalAnimalMatch.capa}). Propietario: <em>{historicalAnimalMatch.propietario}</em>.
+                  Datos cargados: <strong>{historicalAnimalMatch.nombreAnimal}</strong> ({historicalAnimalMatch.capa}). Propietario anterior: <em>{historicalAnimalMatch.propietario}</em>.
                 </p>
               </div>
             )}
@@ -727,34 +809,24 @@ const StallionModal: React.FC<StallionModalProps> = ({
             {!duplicateStallionInCurrentCampaign && !duplicateAnimalInCurrentCampaign && !historicalStallionMatch && !historicalAnimalMatch && isChipValid && !isEditing && (
               <p className="text-[11px] text-emerald-700 flex items-center gap-1.5 font-medium">
                 <CheckCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                {tipo === 'BOVINO' ? 'Crotal' : 'Microchip'} nuevo sin duplicados · Formulario activado.
+                {tipo === 'BOVINO' ? 'Crotal' : 'Microchip'} nuevo sin duplicados · Formulario desbloqueado para nuevo registro.
               </p>
             )}
           </div>
 
-          {/* RESTO DEL FORMULARIO: BLOQUEADO HASTA VALIDAR EL MICROCHIP / CROTAL */}
+          {/* RESTO DE CAMPOS DEL SEMENTAL: BLOQUEADOS HASTA VALIDAR IDENTIFICACIÓN 1 */}
           <fieldset
             disabled={!isStallionFormUnlocked}
-            className={`space-y-3.5 transition-opacity ${
+            className={`space-y-4 transition-opacity ${
               !isStallionFormUnlocked ? 'opacity-40 pointer-events-none select-none' : ''
             }`}
           >
-            {/* Species Selector buttons or locked banner */}
-            <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1.5">
-                Especie de Semental *
-              </label>
-              {lockedTipo ? (
-                <div className="w-full text-xs font-bold py-2.5 px-3 rounded-lg border bg-gray-100 flex items-center justify-between">
-                  <span className="flex items-center gap-2 text-gray-900 text-sm">
-                    <span>{tipo === 'BOVINO' ? '🐂' : '🐎'}</span>
-                    <span>{tipo === 'BOVINO' ? 'Semental Bovino (Toro)' : 'Semental Equino (Caballo)'}</span>
-                  </span>
-                  <span className="text-[10px] text-gray-500 font-semibold bg-white px-2 py-0.5 rounded border border-gray-200">
-                    Exclusivo según filtro activo
-                  </span>
-                </div>
-              ) : (
+            {/* Selector de especie únicamente cuando se accede desde vista 'TODOS' */}
+            {!lockedTipo && (
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1.5">
+                  Especie de Semental *
+                </label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -784,27 +856,65 @@ const StallionModal: React.FC<StallionModalProps> = ({
                     <span>Bovino (Toro)</span>
                   </button>
                 </div>
-              )}
+              </div>
+            )}
+
+            {/* Propietario row - Buscador integrado igual que en AnimalModal */}
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
+              <label className="block text-xs font-bold text-gray-700 mb-1">
+                Ganadero / Propietario Oficial (Dado de alta en la aplicación) *
+              </label>
+              <OwnerSearchSelect
+                owners={campaignOwners}
+                value={propietario}
+                campana={campana}
+                disabled={!isStallionFormUnlocked}
+                isOpen={isOwnerDropdownOpen}
+                onOpenChange={setIsOwnerDropdownOpen}
+                onSelect={(val) => {
+                  setPropietario(val);
+                  setIsOwnerDropdownOpen(false);
+                  setTimeout(() => {
+                    nombreInputRef.current?.focus();
+                  }, 10);
+                }}
+                onTabOut={(shiftKey) => {
+                  if (shiftKey) {
+                    uelnInputRef.current?.focus();
+                  } else {
+                    nombreInputRef.current?.focus();
+                  }
+                }}
+              />
+              <p className="mt-1 text-[11px] text-gray-500">
+                Control de censo: solo se permite escoger ganaderos dados de alta en la aplicación. No se permite entrada manual.
+              </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            {/* Nombre, Fecha Nacimiento, Capa (sin Sexo) */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">Campaña</label>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Nombre del {tipo === 'BOVINO' ? 'Toro' : 'Semental'} *
+                </label>
                 <input
+                  ref={nombreInputRef}
                   type="text"
-                  readOnly
-                  disabled
-                  value={campana}
-                  title="La campaña viene fijada por la campaña activa de la aplicación"
-                  className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg bg-gray-100 text-gray-600 font-semibold cursor-not-allowed"
+                  disabled={!isStallionFormUnlocked}
+                  value={nombre}
+                  onChange={(e) => setNombre(e.target.value.toUpperCase())}
+                  placeholder={tipo === 'BOVINO' ? 'EJ. BRAVÍO HINOJOS' : 'EJ. FARAÓN HI'}
+                  className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white font-bold text-gray-900 uppercase placeholder:text-gray-400 placeholder:font-normal placeholder:normal-case focus:ring-2 focus:ring-emerald-500"
+                  required
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1">
-                  F.N. (Nacimiento)
+                  Fecha Nacimiento (FN)
                 </label>
                 <input
+                  ref={dateInputRef}
                   type="date"
                   disabled={!isStallionFormUnlocked}
                   value={toInputDate(fechaNacimiento)}
@@ -820,49 +930,27 @@ const StallionModal: React.FC<StallionModalProps> = ({
                       (e.currentTarget as any).showPicker?.();
                     } catch {}
                   }}
-                  className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg font-mono focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                  className={`w-full text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white font-mono focus:ring-2 focus:ring-emerald-500 cursor-pointer ${
+                    !fechaNacimiento ? 'text-gray-400 font-normal' : 'text-gray-900 font-medium'
+                  }`}
                   title="Haz clic para abrir el calendario"
                 />
               </div>
-            </div>
 
-            <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1">
-                Nombre del {tipo === 'BOVINO' ? 'Toro' : 'Semental'} *
-              </label>
-              <input
-                type="text"
-                disabled={!isStallionFormUnlocked}
-                value={nombre}
-                onChange={(e) => setNombre(e.target.value.toUpperCase())}
-                placeholder={tipo === 'BOVINO' ? 'EJ. BRAVÍO HINOJOS' : 'EJ. FARAÓN HI'}
-                className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg uppercase font-bold text-gray-900 placeholder:normal-case"
-                required
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1">Propietario / Ganadero *</label>
-              <OwnerSearchSelect
-                owners={campaignOwners}
-                value={propietario}
-                campana={campana}
-                disabled={!isStallionFormUnlocked}
-                onSelect={(val) => setPropietario(val)}
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">Capa / Pelaje *</label>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Capa / Pelaje *
+                </label>
                 <select
                   disabled={!isStallionFormUnlocked}
                   value={capa}
                   onChange={(e) => setCapa(e.target.value)}
-                  className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white font-semibold cursor-pointer"
+                  className={`w-full text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-emerald-500 cursor-pointer ${
+                    !capa ? 'text-gray-400 font-normal' : 'text-gray-900 font-semibold'
+                  }`}
                   required
                 >
-                  <option value="">-- Seleccionar Capa --</option>
+                  <option value="" className="text-gray-400">-- Seleccionar Capa / Pelaje --</option>
                   {capa && !CAPAS_PELAJES.includes(capa) && (
                     <option value={capa}>{capa} (Actual)</option>
                   )}
@@ -878,35 +966,38 @@ const StallionModal: React.FC<StallionModalProps> = ({
                   ))}
                 </select>
               </div>
-
-              <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">
-                  UELN / Pasaporte Equino
-                </label>
-                <input
-                  type="text"
-                  disabled={!isStallionFormUnlocked}
-                  value={ueln}
-                  onChange={(e) => setUeln(e.target.value.toUpperCase())}
-                  placeholder="EJ. 724901000..."
-                  className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg font-mono uppercase placeholder:normal-case"
-                />
-              </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3">
+            {/* Estado Autorización y Campaña fija */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-emerald-50/50 border border-emerald-200 rounded-xl">
               <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">Estado Autorización *</label>
+                <label className="block text-xs font-bold text-emerald-950 mb-1">
+                  Estado Autorización *
+                </label>
                 <select
                   disabled={!isStallionFormUnlocked}
                   value={estadoAprobacion}
                   onChange={(e) => setEstadoAprobacion(e.target.value as any)}
-                  className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg font-semibold"
+                  className="w-full text-sm px-3 py-2 border border-emerald-300 rounded-lg bg-white font-semibold text-gray-900 focus:ring-2 focus:ring-emerald-500"
                 >
                   <option value="AUTORIZADO">🟢 AUTORIZADO</option>
                   <option value="PENDIENTE_VALORACION">🟡 PENDIENTE VALORACIÓN</option>
                   <option value="NO_AUTORIZADO">🔴 NO AUTORIZADO</option>
                 </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-emerald-950 mb-1">
+                  Campaña Activa
+                </label>
+                <input
+                  type="text"
+                  readOnly
+                  disabled
+                  value={campana}
+                  title="La campaña viene fijada por la campaña activa de la aplicación"
+                  className="w-full text-sm px-3 py-2 border border-emerald-200 rounded-lg bg-gray-100 text-gray-600 font-semibold cursor-not-allowed"
+                />
               </div>
             </div>
 
@@ -918,24 +1009,25 @@ const StallionModal: React.FC<StallionModalProps> = ({
                 value={observaciones}
                 onChange={(e) => setObservaciones(e.target.value.toUpperCase())}
                 placeholder="Anotaciones de genealogía, comportamiento, etc."
-                className="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg uppercase placeholder:normal-case"
+                className="w-full text-xs sm:text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white uppercase placeholder:normal-case placeholder:text-gray-400 focus:ring-2 focus:ring-emerald-500"
               />
             </div>
           </fieldset>
 
-          <div className="pt-3 border-t border-gray-200 flex items-center justify-between">
+          {/* Footer */}
+          <div className="pt-4 border-t border-gray-200 flex items-center justify-between">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-xs font-semibold text-gray-600 hover:text-gray-900"
+              className="px-4 py-2 text-xs sm:text-sm font-semibold text-gray-600 hover:text-gray-900"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              disabled={!isStallionFormUnlocked}
-              className={`flex items-center gap-1.5 px-4 py-2 text-white font-bold rounded-lg shadow-xs transition active:scale-95 ${
-                !isStallionFormUnlocked
+              disabled={!isStallionFormUnlocked || isChipEqualToUeln}
+              className={`flex items-center gap-2 px-5 py-2.5 text-white text-xs sm:text-sm font-bold rounded-lg shadow-xs transition active:scale-95 ${
+                !isStallionFormUnlocked || isChipEqualToUeln
                   ? 'bg-gray-300 text-gray-500 cursor-not-allowed opacity-60'
                   : 'bg-[#008744] hover:bg-[#00743a]'
               }`}
