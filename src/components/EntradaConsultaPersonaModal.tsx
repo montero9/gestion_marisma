@@ -602,15 +602,35 @@ export const EntradaConsultaPersonaModal: React.FC<EntradaConsultaPersonaModalPr
                               )}
                             </td>
                             <td className="p-2.5 print:py-2 print:px-1.5 align-middle text-center">
-                              <span
-                                className={`text-[10px] print:text-[9px] font-black uppercase px-2 py-0.5 rounded-full inline-block ${
-                                  r.estado === 'ENVIADO'
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : 'bg-amber-100 text-amber-900'
-                                }`}
-                              >
-                                {r.estado}
-                              </span>
+                              {(() => {
+                                const isManual =
+                                  r.estado === 'ENVIADO' &&
+                                  (r.destinatariosEmail || '')
+                                    .trim()
+                                    .toLowerCase()
+                                    .startsWith('comunicación manual');
+                                const horaStr = r.fechaEnvioEmail
+                                  ? (() => {
+                                      const d = new Date(r.fechaEnvioEmail);
+                                      return isNaN(d.getTime())
+                                        ? ''
+                                        : ` · ${d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`;
+                                    })()
+                                  : '';
+                                return (
+                                  <span
+                                    className={`text-[10px] print:text-[9px] font-black uppercase px-2 py-0.5 rounded-full inline-block ${
+                                      r.estado === 'ENVIADO'
+                                        ? 'bg-emerald-100 text-emerald-800'
+                                        : 'bg-amber-100 text-amber-900'
+                                    }`}
+                                  >
+                                    {r.estado === 'ENVIADO'
+                                      ? `${isManual ? 'MARCADO MANUAL' : 'ENVIADO EMAIL'}${horaStr}`
+                                      : r.estado}
+                                  </span>
+                                );
+                              })()}
                             </td>
                             <td className="p-2.5 text-right print:hidden">
                               {onVerEntrada && (

@@ -997,11 +997,67 @@ export const dataAdapter = {
   },
 
   async saveEntradaRemesa(remesa: EntradaRemesa): Promise<EntradaRemesa> {
-    // Capturar guías existentes antes de reemplazar los animales de esta remesa
+    // Capturar versión previa para detectar cambios reales y guías anteriores
+    const existing = await this.getEntradaRemesaById(remesa.id);
     const { data: previousAnimales } = await supabase
       .from('entradas_animales')
       .select('animal_id, guia_documento_id, guia_archivo_url')
       .eq('remesa_id', remesa.id);
+
+    const normalizeEntradaSnapshot = (r: EntradaRemesa) =>
+      JSON.stringify({
+        campana: r.campana || '2025-2026',
+        tipoRemesa: r.tipoRemesa || 'ORDINARIA',
+        tituloOficial: toUpperClean(r.tituloOficial),
+        fechas: r.fechas || [],
+        diasTexto: r.diasTexto || '',
+        observacionesGenerales: toUpperClean(r.observacionesGenerales),
+        personas: (r.personas || []).map((p) => ({
+          fecha: p.fecha || '',
+          diaSemana: p.diaSemana || '',
+          ordenFila: p.ordenFila ?? 0,
+          esTitular: Boolean(p.esTitular),
+          nombreApellidos: toUpperClean(p.nombreApellidos),
+          dni: toUpperClean(p.dni),
+          faena: toUpperClean(p.faena),
+          matriculas: toUpperClean(p.matriculas),
+          observacionesRaw: toUpperClean(p.observacionesRaw),
+          animales: (p.animales || []).map((a) => ({
+            animalId: a.animalId || '',
+            plazaNumero: toUpperClean(a.plazaNumero),
+            identificacionChip: toUpperClean(a.identificacionChip),
+            nombreAnimal: toUpperClean(a.nombreAnimal),
+            faena: toUpperClean(a.faena),
+            guiaArchivoUrl: a.guiaArchivoUrl || '',
+            guiaArchivoNombre: a.guiaArchivoNombre || '',
+          })),
+        })),
+      });
+
+    const isSameContentAsExisting =
+      existing &&
+      normalizeEntradaSnapshot(existing) === normalizeEntradaSnapshot(remesa);
+
+    const isManualReconfirmation =
+      Boolean(remesa.fechaEnvioEmail) &&
+      remesa.fechaEnvioEmail !== existing?.fechaEnvioEmail;
+
+    const nowIso = new Date().toISOString();
+    let effectiveActualizadoEn = nowIso;
+    let effectiveFechaEnvioEmail = remesa.fechaEnvioEmail || null;
+
+    if (isManualReconfirmation) {
+      effectiveFechaEnvioEmail = nowIso;
+      effectiveActualizadoEn = nowIso;
+    } else if (
+      existing &&
+      existing.estado === 'ENVIADO' &&
+      remesa.estado === 'ENVIADO' &&
+      isSameContentAsExisting
+    ) {
+      // No hubo cambios reales (ej. al descargar XLSX): conservar marca temporal para no falsear "modificada"
+      effectiveActualizadoEn = existing.actualizadoEn || nowIso;
+    }
 
     const remesaRow = {
       id: remesa.id,
@@ -1013,13 +1069,13 @@ export const dataAdapter = {
       estado: remesa.estado || 'BORRADOR',
       archivo_ods_nombre: remesa.archivoOdsNombre || null,
       archivo_ods_url: remesa.archivoOdsUrl || null,
-      fecha_envio_email: remesa.fechaEnvioEmail || null,
+      fecha_envio_email: effectiveFechaEnvioEmail,
       destinatarios_email: remesa.destinatariosEmail || null,
       observaciones_generales: toUpperNullable(remesa.observacionesGenerales),
       creado_por_usuario_id: remesa.creadoPorUsuarioId || null,
       creado_por_nombre: remesa.creadoPorNombre || null,
-      creado_en: remesa.creadoEn || new Date().toISOString(),
-      actualizado_en: new Date().toISOString(),
+      creado_en: remesa.creadoEn || nowIso,
+      actualizado_en: effectiveActualizadoEn,
     };
 
     const { error: remError } = await supabase

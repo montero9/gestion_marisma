@@ -1,0 +1,146 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   SISTEMA DE DISEÑO INSTITUCIONAL VERDE & GESTIÓN
+   Tokens base para Tailwind CSS v4 (@tailwindcss/vite)
+   ========================================================================== */
+@theme {
+  /* Colores de marca e institucionales */
+  --color-brand-dark: #0b5333;
+  --color-brand-dark-hover: #064e3b;
+  --color-brand-action: #008744;
+  --color-brand-action-hover: #00743a;
+
+  /* Superficies */
+  --color-app-canvas: #f0f4f2;
+  --color-surface-card: #ffffff;
+  --color-surface-muted: #f8fafc;
+  --color-table-header: #111827;
+
+  /* Sombras semánticas suaves */
+  --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --shadow-modal: 0 25px 50px -12px rgb(0 0 0 / 0.25);
+}
+
+/* Base global de la aplicación */
+@layer base {
+  html {
+    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+      Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background-color: var(--color-app-canvas);
+    color: #111827; /* gray-900 */
+  }
+}
+
+/* Evitar scroll chaining / encadenamiento de scroll en ventanas modales y overlays */
+.modal-overlay,
+[role="dialog"],
+.fixed.inset-0 {
+  overscroll-behavior: contain;
+}
+
+/* Clases utilitarias opcionales para acelerar la creación de vistas consistentes */
+@layer components {
+  .ui-card {
+    @apply bg-white rounded-xl shadow-sm border border-gray-200;
+  }
+
+  .ui-card-lg {
+    @apply bg-white rounded-2xl shadow-sm border border-gray-200;
+  }
+
+  .ui-page-title {
+    @apply text-2xl sm:text-3xl font-black text-gray-900 tracking-tight;
+  }
+
+  .ui-section-title {
+    @apply text-sm font-black text-gray-900 uppercase tracking-wide;
+  }
+
+  .ui-label {
+    @apply block text-xs font-bold text-gray-700 mb-1;
+  }
+
+  .ui-input {
+    @apply w-full text-sm px-3.5 py-2.5 border border-gray-300 rounded-lg bg-white text-gray-900 placeholder:text-gray-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 transition-colors disabled:bg-gray-100 disabled:text-gray-400 disabled:opacity-60 disabled:cursor-not-allowed;
+  }
+
+  .ui-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#008744] hover:bg-[#00743a] text-white text-xs sm:text-sm font-bold rounded-lg shadow-sm transition active:scale-95 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500;
+  }
+
+  .ui-btn-secondary {
+    @apply inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-white hover:bg-gray-50 text-gray-700 border border-gray-300 text-xs sm:text-sm font-medium rounded-lg shadow-sm transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500;
+  }
+
+  .ui-btn-soft {
+    @apply inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs sm:text-sm font-bold rounded-lg shadow-xs transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500;
+  }
+
+  .ui-table-head-row {
+    @apply bg-[#111827] text-white border-b border-gray-800 text-[11px] font-bold tracking-wider uppercase leading-tight;
+  }
+}
+
+/* Reglas oficiales de impresión para fichas y documentos */
+@media print {
+  header,
+  footer,
+  nav,
+  .print\:hidden {
+    display: none !important;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    font-size: 11pt !important;
+  }
+
+  .fixed.inset-0 {
+    position: static !important;
+    display: block !important;
+    background: transparent !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+  }
+
+  .bg-white.rounded-2xl.shadow-2xl {
+    box-shadow: none !important;
+    border: none !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    border-radius: 0 !important;
+  }
+
+  .overflow-y-auto {
+    overflow: visible !important;
+    max-height: none !important;
+    height: auto !important;
+  }
+
+  @page {
+    size: A4 portrait;
+    margin: 12mm 15mm 12mm 15mm;
+  }
+
+  .border,
+  .rounded-xl,
+  table,
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

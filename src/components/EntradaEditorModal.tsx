@@ -49,6 +49,25 @@ const normalizeText = (s?: string | null): string =>
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/\s+/g, ' ');
 
+const hasChangesAfterSent = (remesa: EntradaRemesa): boolean => {
+  if (remesa.estado !== 'ENVIADO' || !remesa.fechaEnvioEmail || !remesa.actualizadoEn) return false;
+  const sentMs = new Date(remesa.fechaEnvioEmail).getTime();
+  const updatedMs = new Date(remesa.actualizadoEn).getTime();
+  if (isNaN(sentMs) || isNaN(updatedMs)) return false;
+  return updatedMs - sentMs > 5000;
+};
+
+const formatFechaHora = (fechaIso?: string): string => {
+  if (!fechaIso) return '';
+  try {
+    const d = new Date(fechaIso);
+    if (isNaN(d.getTime())) return '';
+    return `${d.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit' })} · ${d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`;
+  } catch {
+    return '';
+  }
+};
+
 interface EntradaEditorModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -60,6 +79,8 @@ interface EntradaEditorModalProps {
   currentUser: User;
   readOnly?: boolean;
   onAnimalsUpdated?: () => void;
+  existingRemesas?: EntradaRemesa[];
+  onSwitchToRemesa?: (targetRemesa: EntradaRemesa) => void;
 }
 
 export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
@@ -73,6 +94,8 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
   currentUser,
   readOnly: readOnlyProp = false,
   onAnimalsUpdated,
+  existingRemesas = [],
+  onSwitchToRemesa,
 }) => {
   const readOnly = readOnlyProp || currentUser.rol !== 'ADMINISTRADOR';
   const modalRef = React.useRef<HTMLDivElement>(null);
@@ -675,6 +698,26 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
     }
   };
 
+  // Detectar si las fechas seleccionadas coinciden con otra remesa ya existente en esta campaña
+  const dateConflictInfo = useMemo(() => {
+    const selectedDates = new Set(
+      (formData.fechas || []).map((f) => String(f || '').trim()).filter(Boolean)
+    );
+    if (selectedDates.size === 0) {
+      return { sentConflict: null as EntradaRemesa | null, draftConflict: null as EntradaRemesa | null };
+    }
+    const matching = existingRemesas.filter(
+      (r) =>
+        r.id !== formData.id &&
+        r.campana === formData.campana &&
+        (r.fechas || []).some((f) => selectedDates.has(String(f || '').trim()))
+    );
+    return {
+      sentConflict: matching.find((r) => r.estado === 'ENVIADO' || r.estado === 'ENVIANDO') || null,
+      draftConflict: matching.find((r) => r.estado === 'BORRADOR') || null,
+    };
+  }, [existingRemesas, formData.id, formData.campana, formData.fechas]);
+
   // Navegación validada entre los 4 pasos del asistente
   const handleGoToStep = (targetStep: 1 | 2 | 3 | 4) => {
     setIsTitularDropdownOpen(false);
@@ -690,6 +733,15 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
         'Por favor, seleccione los días de entrada y compruebe el título oficial antes de continuar.',
         'Días de Entrada Requeridos'
       );
+      return;
+    }
+
+    if (dateConflictInfo.sentConflict && !readOnly) {
+      dialogService.showWarning(
+        `Ya existe una remesa ENVIADA para estas fechas ("${dateConflictInfo.sentConflict.tituloOficial}").\n\nNo se permite duplicar solicitudes para fechas ya enviadas. Abra la remesa enviada y pulse Editar si necesita hacer cambios.`,
+        'Fechas ya Enviadas'
+      );
+      setWizardStep(1);
       return;
     }
 
@@ -1136,6 +1188,16 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
   const validateFormBeforePersist = async (
     missingTitularMsg: string
   ): Promise<EntradaPersona[] | null> => {
+    if (dateConflictInfo.sentConflict) {
+      await dialogService.showWarning(
+        `Ya existe una solicitud ENVIADA para estas fechas ("${dateConflictInfo.sentConflict.tituloOficial}").\n\nNo se permite crear ni guardar una remesa duplicada; edita directamente la remesa ya enviada si deseas hacer cambios.`,
+        'Fechas ya Enviadas'
+      );
+      setWizardStep(1);
+      setActiveTab('DATOS');
+      return null;
+    }
+
     const validPersonas = getCleanedPersonas();
     if (validPersonas.length === 0) {
       await dialogService.showWarning(missingTitularMsg, 'Titular Obligatorio');
@@ -1178,7 +1240,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
     return validPersonas;
   };
 
-  // Guardar Borrador
+  // Guardar Borrador o Cambios de Remesa
   const handleSave = async (silent = false) => {
     if (isSaving) return null;
     if (uploadingAnimalId) {
@@ -1206,10 +1268,22 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
       onSaved(saved);
       onAnimalsUpdated?.();
       if (!silent) {
-        await dialogService.showSuccess(
-          'La solicitud de entrada se ha guardado correctamente como borrador.',
-          'Remesa Guardada'
-        );
+        if (saved.estado === 'ENVIADO' && hasChangesAfterSent(saved)) {
+          await dialogService.showSuccess(
+            'Cambios guardados. La remesa figura ahora como modificada tras el último envío; recuerda pulsar "Reenviar" o confirmar manualmente si deseas comunicar los cambios.',
+            'Cambios Guardados'
+          );
+        } else if (saved.estado === 'ENVIADO') {
+          await dialogService.showSuccess(
+            'La remesa permanece al día sin modificaciones pendientes respecto al último envío.',
+            'Remesa Guardada'
+          );
+        } else {
+          await dialogService.showSuccess(
+            'La solicitud de entrada se ha guardado correctamente como borrador.',
+            'Remesa Guardada'
+          );
+        }
       }
       return saved;
     } catch (err: any) {
@@ -1242,6 +1316,24 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
       'Debe añadir al menos una persona autorizada o titular antes de enviar el correo a Doñana.'
     );
     if (!validPersonas) return;
+
+    if (formData.estado === 'ENVIADO') {
+      const isManual = (formData.destinatariosEmail || '')
+        .trim()
+        .toLowerCase()
+        .startsWith('comunicación manual');
+      const fechaStr = formatFechaHora(formData.fechaEnvioEmail || formData.actualizadoEn);
+      const confirmed = await dialogService.confirm({
+        title: 'Confirmar Reenvío a Doñana',
+        type: 'warning',
+        message:
+          `Esta solicitud ya fue ${isManual ? 'marcada manualmente como enviada' : 'enviada por correo electrónico'}` +
+          `${fechaStr ? ` (${fechaStr})` : ''}.\n\nSe guardarán los cambios actuales y se enviará un nuevo correo oficial a Doñana.\n\n¿Deseas continuar con el reenvío?`,
+        confirmText: 'Sí, Reenviar Correo',
+        cancelText: 'Cancelar',
+      });
+      if (!confirmed) return;
+    }
 
     setSendingModalData({
       isOpen: true,
@@ -1291,23 +1383,27 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
       'No es posible formalizar una solicitud de entrada sin ningún titular.'
     );
     if (!validPersonas) return;
+    const isReconfirm = formData.estado === 'ENVIADO';
     const confirmed = await dialogService.confirm({
-      title: 'Formalizar Entrada Manualmente',
-      message: '¿Desea marcar esta solicitud directamente como ENVIADA?\n\nEsta opción formaliza la solicitud sin enviar correo electrónico (útil si la comunicación se ha realizado telefónica o presencialmente).',
-      confirmText: 'Marcar como Enviado',
+      title: isReconfirm ? 'Confirmar Cambios Manualmente' : 'Formalizar Entrada Manualmente',
+      message: isReconfirm
+        ? '¿Deseas confirmar manualmente que los cambios realizados en esta solicitud ya han sido comunicados sin enviar correo electrónico?\n\nEsto eliminará el aviso de modificaciones pendientes.'
+        : '¿Desea marcar esta solicitud directamente como ENVIADA?\n\nEsta opción formaliza la solicitud sin enviar correo electrónico (útil si la comunicación se ha realizado telefónica o presencialmente).',
+      confirmText: isReconfirm ? 'Confirmar Cambios' : 'Marcar como Enviado',
     });
     if (!confirmed) {
       return;
     }
     setIsSaving(true);
     try {
+      const nowIso = new Date().toISOString();
       const updated: EntradaRemesa = {
         ...formData,
         personas: validPersonas,
         estado: 'ENVIADO',
-        fechaEnvioEmail: new Date().toISOString(),
+        fechaEnvioEmail: nowIso,
         destinatariosEmail: 'Comunicación manual / presencial',
-        actualizadoEn: new Date().toISOString(),
+        actualizadoEn: nowIso,
       };
       const saved = await ApiService.saveEntrada(updated);
       unsavedGuiasRef.current.clear();
@@ -1458,18 +1554,50 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                     ? 'Editar Permisos de Entrada'
                     : 'Nueva Solicitud de Entrada a Marisma'}
                 </h2>
-                <span
-                  className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full flex items-center gap-1 ${
-                    formData.estado === 'ENVIANDO'
-                      ? 'bg-blue-400 text-blue-950 animate-pulse'
-                      : formData.estado === 'ENVIADO'
-                      ? 'bg-emerald-400 text-emerald-950'
-                      : 'bg-amber-400 text-amber-950'
-                  }`}
-                >
-                  {formData.estado === 'ENVIANDO' && <Loader2 className="w-3 h-3 animate-spin" />}
-                  {formData.estado}
-                </span>
+                {(() => {
+                  const isManualSent =
+                    formData.estado === 'ENVIADO' &&
+                    (formData.destinatariosEmail || '')
+                      .trim()
+                      .toLowerCase()
+                      .startsWith('comunicación manual');
+                  const fechaHoraEnvio = formatFechaHora(formData.fechaEnvioEmail || formData.actualizadoEn);
+                  const modified = hasChangesAfterSent(formData);
+                  return (
+                    <>
+                      <span
+                        className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full flex items-center gap-1 ${
+                          formData.estado === 'ENVIANDO'
+                            ? 'bg-blue-400 text-blue-950 animate-pulse'
+                            : formData.estado === 'ENVIADO'
+                            ? 'bg-emerald-400 text-emerald-950'
+                            : 'bg-amber-400 text-amber-950'
+                        }`}
+                        title={
+                          formData.estado === 'ENVIADO'
+                            ? isManualSent
+                              ? 'Marcado como enviado manualmente (comunicación telefónica o presencial)'
+                              : `Enviado por correo electrónico a: ${formData.destinatariosEmail || 'Destinatarios configurados'}`
+                            : undefined
+                        }
+                      >
+                        {formData.estado === 'ENVIANDO' && <Loader2 className="w-3 h-3 animate-spin" />}
+                        {formData.estado === 'ENVIADO'
+                          ? `${isManualSent ? 'MARCADO MANUAL' : 'ENVIADO EMAIL'}${fechaHoraEnvio ? ` · ${fechaHoraEnvio}` : ''}`
+                          : formData.estado}
+                      </span>
+                      {modified && (
+                        <span
+                          className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-400 text-amber-950 flex items-center gap-1"
+                          title={`Modificada tras el último envío el ${formatFechaHora(formData.actualizadoEn)}`}
+                        >
+                          <AlertCircle className="w-3 h-3 shrink-0" />
+                          <span>MODIFICADA TRAS ENVÍO</span>
+                        </span>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
               <p className="text-xs text-emerald-200 truncate max-w-md">
                 {formData.diasTexto || formData.tituloOficial}
@@ -1728,12 +1856,64 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                     </div>
                   </div>
 
+                  {/* Aviso / Bloqueo si ya existe una remesa para estas fechas */}
+                  {!readOnly && dateConflictInfo.sentConflict && (
+                    <div className="p-4 bg-rose-50 border-2 border-rose-300 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-start gap-2.5">
+                        <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+                        <div className="space-y-0.5">
+                          <p className="text-xs sm:text-sm font-black text-rose-950">
+                            Ya existe una solicitud ENVIADA para estas fechas
+                          </p>
+                          <p className="text-xs text-rose-800">
+                            Remesa existente: <strong>{dateConflictInfo.sentConflict.tituloOficial}</strong>. Para añadir o cambiar datos de esos días, edita la remesa ya enviada en lugar de crear una duplicada.
+                          </p>
+                        </div>
+                      </div>
+                      {onSwitchToRemesa && (
+                        <button
+                          type="button"
+                          onClick={() => onSwitchToRemesa(dateConflictInfo.sentConflict!)}
+                          className="px-3.5 py-2 bg-rose-700 hover:bg-rose-800 text-white rounded-lg text-xs font-bold transition shrink-0 cursor-pointer shadow-xs"
+                        >
+                          Abrir remesa enviada para editar
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {!readOnly && !dateConflictInfo.sentConflict && dateConflictInfo.draftConflict && (
+                    <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-start gap-2.5">
+                        <AlertCircle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+                        <div>
+                          <p className="text-xs font-bold text-amber-950">
+                            Ya existe un borrador para estas fechas ({dateConflictInfo.draftConflict.tituloOficial})
+                          </p>
+                          <p className="text-[11px] text-amber-800">
+                            Puedes abrir ese borrador existente para continuar trabajando en la misma solicitud.
+                          </p>
+                        </div>
+                      </div>
+                      {onSwitchToRemesa && (
+                        <button
+                          type="button"
+                          onClick={() => onSwitchToRemesa(dateConflictInfo.draftConflict!)}
+                          className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition shrink-0 cursor-pointer"
+                        >
+                          Abrir borrador existente
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   {/* Botón Siguiente del Paso 1 */}
                   <div className="flex justify-end pt-1">
                     <button
                       type="button"
+                      disabled={!readOnly && Boolean(dateConflictInfo.sentConflict)}
                       onClick={() => handleGoToStep(2)}
-                      className="px-5 py-2.5 bg-[#008744] hover:bg-[#00743a] text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm transition flex items-center gap-2 cursor-pointer"
+                      className="px-5 py-2.5 bg-[#008744] hover:bg-[#00743a] disabled:bg-gray-300 disabled:text-gray-500 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm transition flex items-center gap-2 cursor-pointer"
                     >
                       <span>Siguiente: Titular y Vehículo</span>
                       <ChevronRight className="w-4 h-4" aria-hidden="true" />
@@ -2883,24 +3063,39 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
               <button
                 type="button"
                 onClick={() => handleSave(false)}
-                disabled={isSaving || isSending || Boolean(uploadingAnimalId) || formData.estado === 'ENVIANDO'}
-                className="px-4 py-2 bg-emerald-800 hover:bg-emerald-900 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
+                disabled={
+                  isSaving ||
+                  isSending ||
+                  Boolean(uploadingAnimalId) ||
+                  formData.estado === 'ENVIANDO' ||
+                  Boolean(dateConflictInfo.sentConflict)
+                }
+                className="px-4 py-2 bg-emerald-800 hover:bg-emerald-900 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-                <span>Guardar Borrador</span>
+                <span>{formData.estado === 'ENVIADO' ? 'Guardar Cambios' : 'Guardar Borrador'}</span>
               </button>
             )}
 
-            {!readOnly && formData.estado === 'BORRADOR' && (
+            {!readOnly && (formData.estado === 'BORRADOR' || hasChangesAfterSent(formData)) && (
               <button
                 type="button"
                 onClick={handleMarkManualSent}
-                disabled={isSaving || isSending || Boolean(uploadingAnimalId)}
-                className="px-3.5 py-2 bg-amber-50 hover:bg-emerald-50 text-emerald-800 border border-emerald-300 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
-                title="Marcar solicitud formalmente como ENVIADA (sin enviar correo)"
+                disabled={
+                  isSaving ||
+                  isSending ||
+                  Boolean(uploadingAnimalId) ||
+                  Boolean(dateConflictInfo.sentConflict)
+                }
+                className="px-3.5 py-2 bg-amber-50 hover:bg-emerald-50 text-emerald-800 border border-emerald-300 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                title={
+                  hasChangesAfterSent(formData)
+                    ? 'Confirmar cambios manualmente sin enviar correo (comunicación telefónica o presencial)'
+                    : 'Marcar solicitud formalmente como ENVIADA (sin enviar correo)'
+                }
               >
                 <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Marcar como Enviado</span>
+                <span>{hasChangesAfterSent(formData) ? 'Confirmar Cambios Manual' : 'Marcar como Enviado'}</span>
               </button>
             )}
 
@@ -2908,8 +3103,18 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
               <button
                 type="button"
                 onClick={handleSendEmail}
-                disabled={isSaving || sendingModalData.isOpen || Boolean(uploadingAnimalId) || formData.estado === 'ENVIANDO'}
-                className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md disabled:opacity-50"
+                disabled={
+                  isSaving ||
+                  sendingModalData.isOpen ||
+                  Boolean(uploadingAnimalId) ||
+                  formData.estado === 'ENVIANDO' ||
+                  Boolean(dateConflictInfo.sentConflict)
+                }
+                className={`px-5 py-2 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md disabled:opacity-50 disabled:cursor-not-allowed ${
+                  hasChangesAfterSent(formData)
+                    ? 'bg-amber-600 hover:bg-amber-700'
+                    : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
               >
                 {sendingModalData.isOpen || formData.estado === 'ENVIANDO' ? (
                   <>
@@ -2919,7 +3124,13 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                 ) : (
                   <>
                     <Send className="w-4 h-4" />
-                    <span>Enviar por Correo a Doñana</span>
+                    <span>
+                      {formData.estado === 'ENVIADO'
+                        ? hasChangesAfterSent(formData)
+                          ? 'Reenviar Cambios por Correo'
+                          : 'Reenviar por Correo a Doñana'
+                        : 'Enviar por Correo a Doñana'}
+                    </span>
                   </>
                 )}
               </button>

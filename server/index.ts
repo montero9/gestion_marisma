@@ -1985,6 +1985,26 @@ app.post('/api/entradas', async (req: AuthenticatedRequest, res) => {
     if (!remesaData.id) {
       remesaData.id = `REM-${Date.now()}`;
     }
+
+    // Bloquear creación de nueva remesa si alguna de sus fechas ya pertenece a otra remesa ENVIADA o ENVIANDO
+    const requestedDates = new Set(
+      (remesaData.fechas || []).map((f) => String(f || '').trim()).filter(Boolean)
+    );
+    if (requestedDates.size > 0) {
+      const existingInCampaign = await dataAdapter.getEntradasRemesas(remesaData.campana);
+      const sentConflict = existingInCampaign.find(
+        (r) =>
+          r.id !== remesaData.id &&
+          (r.estado === 'ENVIADO' || r.estado === 'ENVIANDO') &&
+          (r.fechas || []).some((f) => requestedDates.has(String(f || '').trim()))
+      );
+      if (sentConflict) {
+        return res.status(409).json({
+          error: `Ya existe una solicitud enviada para esas fechas ("${sentConflict.tituloOficial}"). Edite esa remesa existente en lugar de crear una duplicada.`,
+        });
+      }
+    }
+
     if (req.user) {
       remesaData.creadoPorUsuarioId = req.user.id;
       const dbUser = await dataAdapter.getUserById(req.user.id);

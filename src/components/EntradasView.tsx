@@ -28,17 +28,46 @@ import {
   ChevronRight,
 } from 'lucide-react';
 
-// Formateador para badge de remesa enviada: "ENVIADO MARTES 17/11/26"
-const formatEnviadoBadge = (fechaIso?: string): string => {
-  if (!fechaIso) return 'ENVIADO';
+// Detecta si una remesa fue marcada manualmente como enviada en lugar de enviarse por email
+const isSentManually = (remesa: EntradaRemesa): boolean =>
+  remesa.estado === 'ENVIADO' &&
+  (remesa.destinatariosEmail || '').trim().toLowerCase().startsWith('comunicación manual');
+
+// Detecta si una remesa en estado ENVIADO ha sido modificada tras el último envío/marcado
+const hasChangesAfterSent = (remesa: EntradaRemesa): boolean => {
+  if (remesa.estado !== 'ENVIADO' || !remesa.fechaEnvioEmail || !remesa.actualizadoEn) return false;
+  const sentMs = new Date(remesa.fechaEnvioEmail).getTime();
+  const updatedMs = new Date(remesa.actualizadoEn).getTime();
+  if (isNaN(sentMs) || isNaN(updatedMs)) return false;
+  return updatedMs - sentMs > 5000;
+};
+
+const formatFechaHoraCorta = (fechaIso?: string): string => {
+  if (!fechaIso) return '';
   try {
     const d = new Date(fechaIso);
-    if (isNaN(d.getTime())) return 'ENVIADO';
+    if (isNaN(d.getTime())) return '';
+    const dateStr = d.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit' });
+    const timeStr = d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+    return `${dateStr} a las ${timeStr}`;
+  } catch {
+    return '';
+  }
+};
+
+// Formateador para badge de remesa enviada: "ENVIADO POR EMAIL · MARTES 15/12/26 · 20:01"
+const formatEnviadoBadge = (fechaIso?: string, manual = false): string => {
+  const prefix = manual ? 'MARCADO MANUAL' : 'ENVIADO POR EMAIL';
+  if (!fechaIso) return prefix;
+  try {
+    const d = new Date(fechaIso);
+    if (isNaN(d.getTime())) return prefix;
     const weekday = d.toLocaleDateString('es-ES', { weekday: 'long' }).toUpperCase();
     const dateStr = d.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit' });
-    return `ENVIADO ${weekday} ${dateStr}`;
+    const timeStr = d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+    return `${prefix} · ${weekday} ${dateStr} · ${timeStr}`;
   } catch {
-    return 'ENVIADO';
+    return prefix;
   }
 };
 
@@ -173,6 +202,26 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
   };
 
   const handleDirectSendEmail = async (remesa: EntradaRemesa) => {
+    if (remesa.estado === 'ENVIADO') {
+      const manual = isSentManually(remesa);
+      const fechaStr = formatFechaHoraCorta(remesa.fechaEnvioEmail || remesa.actualizadoEn);
+      const modified = hasChangesAfterSent(remesa);
+      const confirmed = await dialogService.confirm({
+        title: 'Confirmar Reenvío a Doñana',
+        type: 'warning',
+        message:
+          `Esta solicitud ya fue ${manual ? 'marcada manualmente como enviada' : 'enviada por correo electrónico'}` +
+          `${fechaStr ? ` el ${fechaStr}` : ''}.\n\n` +
+          (modified
+            ? '⚠️ La remesa ha sufrido modificaciones posteriores al último envío; se enviará la versión actualizada.'
+            : 'No se han registrado cambios nuevos desde el último envío.') +
+          '\n\n¿Deseas volver a enviar el correo oficial a Doñana?',
+        confirmText: 'Sí, Reenviar Correo',
+        cancelText: 'Cancelar',
+      });
+      if (!confirmed) return;
+    }
+
     setProcessingId(remesa.id);
     setSendingModalData({
       isOpen: true,
@@ -203,26 +252,34 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
   };
 
   const handleMarkAsSent = async (remesa: EntradaRemesa) => {
+    const isReconfirm = hasChangesAfterSent(remesa);
     const confirmed = await dialogService.confirm({
-      title: 'Marcar como Enviada',
-      message: `¿Desea marcar la remesa "${remesa.tituloOficial}" como ENVIADA manualmente?\n\nEsta acción cambiará su estado oficial a ENVIADO sin enviar correo (para comunicaciones telefónicas o presenciales).`,
-      confirmText: 'Marcar como Enviada',
+      title: isReconfirm ? 'Confirmar Cambios Manualmente' : 'Marcar como Enviada',
+      message: isReconfirm
+        ? `¿Deseas confirmar manualmente que los cambios realizados en "${remesa.tituloOficial}" ya han sido comunicados sin enviar correo electrónico?\n\nEsto eliminará el aviso de modificaciones pendientes.`
+        : `¿Desea marcar la remesa "${remesa.tituloOficial}" como ENVIADA manualmente?\n\nEsta acción cambiará su estado oficial a ENVIADO sin enviar correo (para comunicaciones telefónicas o presenciales).`,
+      confirmText: isReconfirm ? 'Confirmar Cambios' : 'Marcar como Enviada',
     });
     if (!confirmed) {
       return;
     }
     setProcessingId(remesa.id);
     try {
+      const nowIso = new Date().toISOString();
       const updated: EntradaRemesa = {
         ...remesa,
         estado: 'ENVIADO',
-        fechaEnvioEmail: new Date().toISOString(),
+        fechaEnvioEmail: nowIso,
         destinatariosEmail: 'Comunicación manual / presencial',
-        actualizadoEn: new Date().toISOString(),
+        actualizadoEn: nowIso,
       };
-      await ApiService.saveEntrada(updated);
-      handleSavedRemesa(updated);
-      dialogService.showSuccess('La remesa se ha marcado como ENVIADA con éxito.');
+      const saved = await ApiService.saveEntrada(updated);
+      handleSavedRemesa(saved);
+      dialogService.showSuccess(
+        isReconfirm
+          ? 'Modificaciones confirmadas manualmente.'
+          : 'La remesa se ha marcado como ENVIADA con éxito.'
+      );
     } catch (err: any) {
       dialogService.showError('Error al marcar la remesa como enviada: ' + err.message);
     } finally {
@@ -445,7 +502,7 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
                   </div>
 
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="text-sm font-bold text-gray-900 group-hover:text-emerald-900 transition truncate">
                         {remesa.tituloOficial}
                       </h3>
@@ -455,9 +512,42 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
                           ENVIANDO…
                         </span>
                       ) : remesa.estado === 'ENVIADO' ? (
-                        <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full shrink-0 bg-emerald-100 text-emerald-800 border border-emerald-300">
-                          {formatEnviadoBadge(remesa.fechaEnvioEmail || remesa.actualizadoEn || remesa.creadoEn)}
-                        </span>
+                        <>
+                          {(() => {
+                            const manual = isSentManually(remesa);
+                            return (
+                              <span
+                                className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full shrink-0 border flex items-center gap-1 bg-emerald-100 text-emerald-800 border-emerald-300"
+                                title={
+                                  manual
+                                    ? 'Marcado como enviado manualmente (comunicación telefónica o presencial, sin correo)'
+                                    : `Enviado por correo electrónico a: ${remesa.destinatariosEmail || 'Destinatarios configurados'}`
+                                }
+                              >
+                                {manual ? (
+                                  <CheckCircle className="w-3 h-3 text-emerald-700 shrink-0" aria-hidden="true" />
+                                ) : (
+                                  <Mail className="w-3 h-3 text-emerald-700 shrink-0" aria-hidden="true" />
+                                )}
+                                <span>
+                                  {formatEnviadoBadge(
+                                    remesa.fechaEnvioEmail || remesa.actualizadoEn || remesa.creadoEn,
+                                    manual
+                                  )}
+                                </span>
+                              </span>
+                            );
+                          })()}
+                          {hasChangesAfterSent(remesa) && (
+                            <span
+                              className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full shrink-0 bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1"
+                              title={`Editada el ${formatFechaHoraCorta(remesa.actualizadoEn)} después del último envío. Pulsa Reenviar o Confirmar Manual cuando proceda.`}
+                            >
+                              <AlertCircle className="w-3 h-3 text-amber-700 shrink-0" aria-hidden="true" />
+                              <span>MODIFICADA TRAS ENVÍO</span>
+                            </span>
+                          )}
+                        </>
                       ) : (
                         <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full shrink-0 bg-amber-100 text-amber-900 border border-amber-300">
                           BORRADOR
@@ -466,6 +556,9 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
                     </div>
                     <p className="text-xs text-gray-500 truncate mt-0.5">
                       {remesa.diasTexto} · Campaña {remesa.campana}
+                      {remesa.estado === 'ENVIADO' && remesa.destinatariosEmail && !isSentManually(remesa)
+                        ? ` · Correo: ${remesa.destinatariosEmail}`
+                        : ''}
                     </p>
                   </div>
                 </button>
@@ -548,28 +641,50 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
                           type="button"
                           onClick={() => handleDirectSendEmail(remesa)}
                           disabled={isProcessing}
-                          className="px-2.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-2xs disabled:opacity-50"
-                          title={remesa.estado === 'ENVIADO' ? 'Reenviar a Doñana' : 'Enviar a Doñana'}
+                          className={`px-2.5 py-1.5 text-white rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-2xs disabled:opacity-50 ${
+                            hasChangesAfterSent(remesa)
+                              ? 'bg-amber-600 hover:bg-amber-700'
+                              : 'bg-emerald-700 hover:bg-emerald-800'
+                          }`}
+                          title={
+                            remesa.estado === 'ENVIADO'
+                              ? hasChangesAfterSent(remesa)
+                                ? 'Reenviar versión modificada por correo a Doñana'
+                                : 'Reenviar a Doñana (solicitará confirmación)'
+                              : 'Enviar a Doñana'
+                          }
                         >
                           {isProcessing ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
                           ) : (
                             <Send className="w-3.5 h-3.5" />
                           )}
-                          <span className="text-[11px]">{remesa.estado === 'ENVIADO' ? 'Reenviar' : 'Enviar'}</span>
+                          <span className="text-[11px]">
+                            {remesa.estado === 'ENVIADO'
+                              ? hasChangesAfterSent(remesa)
+                                ? 'Reenviar cambios'
+                                : 'Reenviar'
+                              : 'Enviar'}
+                          </span>
                         </button>
                       )}
 
-                      {remesa.estado === 'BORRADOR' && (
+                      {(remesa.estado === 'BORRADOR' || hasChangesAfterSent(remesa)) && (
                         <button
                           type="button"
                           onClick={() => handleMarkAsSent(remesa)}
                           disabled={isProcessing}
                           className="px-2.5 py-1.5 bg-amber-50 hover:bg-emerald-50 text-emerald-800 border border-emerald-300 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                          title="Marcar como enviado manualmente (comunicación telefónica o presencial)"
+                          title={
+                            hasChangesAfterSent(remesa)
+                              ? 'Confirmar cambios manualmente sin enviar correo (comunicación telefónica o presencial)'
+                              : 'Marcar como enviado manualmente (comunicación telefónica o presencial)'
+                          }
                         >
                           <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
-                          <span className="text-[11px] hidden sm:inline">Marcar Enviado</span>
+                          <span className="text-[11px] hidden sm:inline">
+                            {hasChangesAfterSent(remesa) ? 'Confirmar Manual' : 'Marcar Enviado'}
+                          </span>
                         </button>
                       )}
 
@@ -728,6 +843,11 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
         currentUser={currentUser}
         readOnly={isReadOnlyEditor || isReadOnlyUser}
         onAnimalsUpdated={onAnimalsUpdated}
+        existingRemesas={remesas}
+        onSwitchToRemesa={(target) => {
+          setIsReadOnlyEditor(false);
+          setEditingRemesa(target);
+        }}
       />
 
       {/* Modal Consulta de Accesos por Ganadero (para superiores) */}

@@ -115020,7 +115020,47 @@ var dataAdapter = {
     return true;
   },
   async saveEntradaRemesa(remesa) {
+    const existing = await this.getEntradaRemesaById(remesa.id);
     const { data: previousAnimales } = await supabase.from("entradas_animales").select("animal_id, guia_documento_id, guia_archivo_url").eq("remesa_id", remesa.id);
+    const normalizeEntradaSnapshot = (r5) => JSON.stringify({
+      campana: r5.campana || "2025-2026",
+      tipoRemesa: r5.tipoRemesa || "ORDINARIA",
+      tituloOficial: toUpperClean(r5.tituloOficial),
+      fechas: r5.fechas || [],
+      diasTexto: r5.diasTexto || "",
+      observacionesGenerales: toUpperClean(r5.observacionesGenerales),
+      personas: (r5.personas || []).map((p3) => ({
+        fecha: p3.fecha || "",
+        diaSemana: p3.diaSemana || "",
+        ordenFila: p3.ordenFila ?? 0,
+        esTitular: Boolean(p3.esTitular),
+        nombreApellidos: toUpperClean(p3.nombreApellidos),
+        dni: toUpperClean(p3.dni),
+        faena: toUpperClean(p3.faena),
+        matriculas: toUpperClean(p3.matriculas),
+        observacionesRaw: toUpperClean(p3.observacionesRaw),
+        animales: (p3.animales || []).map((a5) => ({
+          animalId: a5.animalId || "",
+          plazaNumero: toUpperClean(a5.plazaNumero),
+          identificacionChip: toUpperClean(a5.identificacionChip),
+          nombreAnimal: toUpperClean(a5.nombreAnimal),
+          faena: toUpperClean(a5.faena),
+          guiaArchivoUrl: a5.guiaArchivoUrl || "",
+          guiaArchivoNombre: a5.guiaArchivoNombre || ""
+        }))
+      }))
+    });
+    const isSameContentAsExisting = existing && normalizeEntradaSnapshot(existing) === normalizeEntradaSnapshot(remesa);
+    const isManualReconfirmation = Boolean(remesa.fechaEnvioEmail) && remesa.fechaEnvioEmail !== existing?.fechaEnvioEmail;
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    let effectiveActualizadoEn = nowIso;
+    let effectiveFechaEnvioEmail = remesa.fechaEnvioEmail || null;
+    if (isManualReconfirmation) {
+      effectiveFechaEnvioEmail = nowIso;
+      effectiveActualizadoEn = nowIso;
+    } else if (existing && existing.estado === "ENVIADO" && remesa.estado === "ENVIADO" && isSameContentAsExisting) {
+      effectiveActualizadoEn = existing.actualizadoEn || nowIso;
+    }
     const remesaRow = {
       id: remesa.id,
       campana: remesa.campana || "2025-2026",
@@ -115031,13 +115071,13 @@ var dataAdapter = {
       estado: remesa.estado || "BORRADOR",
       archivo_ods_nombre: remesa.archivoOdsNombre || null,
       archivo_ods_url: remesa.archivoOdsUrl || null,
-      fecha_envio_email: remesa.fechaEnvioEmail || null,
+      fecha_envio_email: effectiveFechaEnvioEmail,
       destinatarios_email: remesa.destinatariosEmail || null,
       observaciones_generales: toUpperNullable(remesa.observacionesGenerales),
       creado_por_usuario_id: remesa.creadoPorUsuarioId || null,
       creado_por_nombre: remesa.creadoPorNombre || null,
-      creado_en: remesa.creadoEn || (/* @__PURE__ */ new Date()).toISOString(),
-      actualizado_en: (/* @__PURE__ */ new Date()).toISOString()
+      creado_en: remesa.creadoEn || nowIso,
+      actualizado_en: effectiveActualizadoEn
     };
     const { error: remError } = await supabase.from("entradas_remesas").upsert(remesaRow, { onConflict: "id" });
     if (remError) throw remError;
@@ -117178,6 +117218,20 @@ app.post("/api/entradas", async (req, res) => {
     }
     if (!remesaData.id) {
       remesaData.id = `REM-${Date.now()}`;
+    }
+    const requestedDates = new Set(
+      (remesaData.fechas || []).map((f5) => String(f5 || "").trim()).filter(Boolean)
+    );
+    if (requestedDates.size > 0) {
+      const existingInCampaign = await dataAdapter.getEntradasRemesas(remesaData.campana);
+      const sentConflict = existingInCampaign.find(
+        (r5) => r5.id !== remesaData.id && (r5.estado === "ENVIADO" || r5.estado === "ENVIANDO") && (r5.fechas || []).some((f5) => requestedDates.has(String(f5 || "").trim()))
+      );
+      if (sentConflict) {
+        return res.status(409).json({
+          error: `Ya existe una solicitud enviada para esas fechas ("${sentConflict.tituloOficial}"). Edite esa remesa existente en lugar de crear una duplicada.`
+        });
+      }
     }
     if (req.user) {
       remesaData.creadoPorUsuarioId = req.user.id;
