@@ -20,6 +20,7 @@ import {
   ExternalLink,
   Paperclip,
   Eye,
+  RotateCcw,
 } from 'lucide-react';
 import { formatDateDDMMYY, formatDateDDMMYYYY } from '../utils/dateUtils';
 import { acquireBodyScrollLock } from '../utils/scrollLock';
@@ -30,6 +31,7 @@ interface AnimalDetailModalProps {
   allAnimals?: Animal[];
   onClose: () => void;
   onEdit: (animal: Animal) => void;
+  onReoccupyPlaza?: (animal: Animal) => void;
   movements: Movement[];
   currentUser?: User | null;
   onOpenEntrada?: (remesaId: string) => void;
@@ -43,6 +45,7 @@ export const AnimalDetailModal: React.FC<AnimalDetailModalProps> = ({
   allAnimals = [],
   onClose,
   onEdit,
+  onReoccupyPlaza,
   movements,
   currentUser,
   onOpenEntrada,
@@ -253,16 +256,32 @@ export const AnimalDetailModal: React.FC<AnimalDetailModalProps> = ({
             </button>
 
             {!isReadOnly && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onEdit(animal);
-                }}
-                className="px-3 py-1.5 bg-[#008744] hover:bg-[#00743a] text-white text-xs font-semibold rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
-              >
-                Editar
-              </button>
+              <>
+                {onReoccupyPlaza && (animal.estadoPresencia === 'FUERA' || animal.esPlazaVacante) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onReoccupyPlaza(animal);
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                    title="Reocupar esta plaza (mismo animal u otro)"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Reocupar Plaza</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onEdit(animal);
+                  }}
+                  className="px-3 py-1.5 bg-[#008744] hover:bg-[#00743a] text-white text-xs font-semibold rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+                >
+                  Editar
+                </button>
+              </>
             )}
 
             <button

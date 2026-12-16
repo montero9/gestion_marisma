@@ -114311,6 +114311,10 @@ function normalizeCapa(value) {
   const upper = toUpperClean(value);
   return upper === "CASTA\xD1A" ? "CASTA\xD1O" : upper;
 }
+function extractStorageFilename(url) {
+  if (!url || typeof url !== "string") return "";
+  return path5.basename(url.split("?")[0].trim());
+}
 var dataAdapter = {
   // 1. USUARIOS
   async getUsers() {
@@ -114584,6 +114588,13 @@ var dataAdapter = {
     return data ? mapAnimalRow(data) : null;
   },
   async saveAnimal(animal) {
+    const existing = await this.getAnimalById(animal.id);
+    const previousDocFiles = new Set(
+      (existing?.documentos || []).map((d5) => extractStorageFilename(d5?.url)).filter(Boolean)
+    );
+    const nextDocFiles = new Set(
+      (animal.documentos || []).map((d5) => extractStorageFilename(d5?.url)).filter(Boolean)
+    );
     const normalizedRastra = animal.rastra ? {
       ...animal.rastra,
       propietarioRastra: toUpperClean(animal.rastra.propietarioRastra),
@@ -114628,29 +114639,80 @@ var dataAdapter = {
     };
     const { data, error: error3 } = await supabase.from("animals").upsert(row).select().single();
     if (error3) throw error3;
+    for (const prevFile of previousDocFiles) {
+      if (!nextDocFiles.has(prevFile) && !prevFile.startsWith("guia_")) {
+        await this.deleteDocumentIfUnreferenced(prevFile, { excludeAnimalId: animal.id });
+      }
+    }
     return mapAnimalRow(data);
   },
-  async cleanupEntityDocuments(id, documentos) {
+  async isDocumentFileReferenced(filename, options = {}) {
+    const cleanFilename = extractStorageFilename(filename);
+    if (!cleanFilename) return false;
+    const [animalRes, stallionRes, entradaRes] = await Promise.all([
+      supabase.from("animals").select("id").ilike("documentos_json", `%${cleanFilename}%`),
+      supabase.from("stallions").select("id").ilike("documentos_json", `%${cleanFilename}%`),
+      supabase.from("entradas_animales").select("remesa_id").ilike("guia_archivo_url", `%${cleanFilename}%`)
+    ]);
+    if ((animalRes.data || []).some((r5) => r5?.id && r5.id !== options.excludeAnimalId)) {
+      return true;
+    }
+    if ((stallionRes.data || []).some((r5) => r5?.id && r5.id !== options.excludeStallionId)) {
+      return true;
+    }
+    if ((entradaRes.data || []).some((r5) => r5?.remesa_id && r5.remesa_id !== options.excludeRemesaId)) {
+      return true;
+    }
+    return false;
+  },
+  async deleteDocumentIfUnreferenced(filenameOrUrl, options = {}) {
+    const safeFilename = extractStorageFilename(filenameOrUrl);
+    if (!safeFilename) return false;
+    const stillReferenced = await this.isDocumentFileReferenced(safeFilename, options);
+    if (stillReferenced) {
+      return false;
+    }
     try {
-      const filesToDelete = /* @__PURE__ */ new Set();
+      await deleteFromR2(safeFilename);
+    } catch (err) {
+      console.warn(`[deleteDocumentIfUnreferenced] Aviso borrando R2 ${safeFilename}:`, err.message);
+    }
+    try {
+      const localPath = path5.resolve(process.cwd(), "uploads", "documents", safeFilename);
+      if (fs6.existsSync(localPath)) {
+        fs6.unlinkSync(localPath);
+      }
+    } catch {
+    }
+    return true;
+  },
+  async cleanupEntityDocuments(id, documentos, entityType = "ANIMAL") {
+    try {
+      const candidateFiles = /* @__PURE__ */ new Set();
       if (Array.isArray(documentos)) {
         for (const doc of documentos) {
-          if (doc?.url) {
-            const clean = doc.url.replace("/uploads/documents/", "").trim();
-            if (clean) filesToDelete.add(clean);
-          }
+          const clean = extractStorageFilename(doc?.url);
+          if (clean) candidateFiles.add(clean);
         }
       }
       try {
         const matchedFiles = await listR2Objects(`${id}_`);
         for (const f5 of matchedFiles) {
-          if (f5.key) filesToDelete.add(f5.key);
+          if (f5.key) candidateFiles.add(f5.key);
         }
       } catch (err) {
         console.warn(`Error listando archivos asociados a ${id}:`, err.message);
       }
-      if (filesToDelete.size > 0) {
-        await this.deleteDocuments(Array.from(filesToDelete));
+      const filesToDelete = [];
+      const refOpts = entityType === "STALLION" ? { excludeStallionId: id } : { excludeAnimalId: id };
+      for (const file of candidateFiles) {
+        const usedElsewhere = await this.isDocumentFileReferenced(file, refOpts);
+        if (!usedElsewhere) {
+          filesToDelete.push(file);
+        }
+      }
+      if (filesToDelete.length > 0) {
+        await this.deleteDocuments(filesToDelete);
       }
       const localDocsDir = path5.resolve(process.cwd(), "uploads", "documents");
       for (const filename of filesToDelete) {
@@ -114668,7 +114730,7 @@ var dataAdapter = {
   },
   async deleteAnimal(id) {
     const animal = await this.getAnimalById(id);
-    await this.cleanupEntityDocuments(id, animal?.documentos);
+    await this.cleanupEntityDocuments(id, animal?.documentos, "ANIMAL");
     const { error: error3 } = await supabase.from("animals").delete().eq("id", id);
     if (error3) throw error3;
     return true;
@@ -114771,6 +114833,13 @@ var dataAdapter = {
     return data ? mapStallionRow(data) : null;
   },
   async saveStallion(stallion) {
+    const existing = await this.getStallionById(stallion.id);
+    const previousDocFiles = new Set(
+      (existing?.documentos || []).map((d5) => extractStorageFilename(d5?.url)).filter(Boolean)
+    );
+    const nextDocFiles = new Set(
+      (stallion.documentos || []).map((d5) => extractStorageFilename(d5?.url)).filter(Boolean)
+    );
     const normalizedAnotaciones = (stallion.anotaciones || []).map((a5) => ({
       ...a5,
       texto: toUpperClean(a5.texto)
@@ -114798,11 +114867,16 @@ var dataAdapter = {
     };
     const { data, error: error3 } = await supabase.from("stallions").upsert(row).select().single();
     if (error3) throw error3;
+    for (const prevFile of previousDocFiles) {
+      if (!nextDocFiles.has(prevFile) && !prevFile.startsWith("guia_")) {
+        await this.deleteDocumentIfUnreferenced(prevFile, { excludeStallionId: stallion.id });
+      }
+    }
     return mapStallionRow(data);
   },
   async deleteStallion(id) {
     const stallion = await this.getStallionById(id);
-    await this.cleanupEntityDocuments(id, stallion?.documentos);
+    await this.cleanupEntityDocuments(id, stallion?.documentos, "STALLION");
     const { error: error3 } = await supabase.from("stallions").delete().eq("id", id);
     if (error3) throw error3;
     return true;
@@ -115856,8 +115930,34 @@ function isEntradaLinkedDocument(doc) {
   }
   return false;
 }
-async function saveAnimalWithLifecycle(req, a5) {
+async function saveAnimalWithLifecycle(req, a5, replacePlazaId) {
   if (a5.tipo === "BOVINO") a5.nombreAnimal = "";
+  const cleanPlaza = (a5.plazaNumero || "").trim().toUpperCase();
+  if (cleanPlaza && !a5.esPlazaVacante && a5.estadoPresencia !== "PLAZA_VACANTE") {
+    const campaignAnimals = await dataAdapter.getAnimals(a5.campana);
+    const conflictingAnimals = campaignAnimals.filter(
+      (other) => other.id !== a5.id && (other.plazaNumero || "").trim().toUpperCase() === cleanPlaza
+    );
+    const blockingConflict = conflictingAnimals.find((other) => {
+      const isVacant = Boolean(other.esPlazaVacante || other.estadoPresencia === "PLAZA_VACANTE");
+      const isExplicitTemporalReplace = Boolean(
+        replacePlazaId && other.id === replacePlazaId && other.estadoPresencia === "FUERA"
+      );
+      return !isVacant && !isExplicitTemporalReplace;
+    });
+    if (blockingConflict) {
+      const label = blockingConflict.nombreAnimal || blockingConflict.identificacion1 || blockingConflict.id;
+      return {
+        status: 409,
+        body: {
+          error: `La plaza ${cleanPlaza} ya est\xE1 ocupada por "${label}" (${blockingConflict.tipo}) en la campa\xF1a ${a5.campana}.`
+        }
+      };
+    }
+    for (const replaceable of conflictingAnimals) {
+      await dataAdapter.deleteAnimal(replaceable.id);
+    }
+  }
   const existing = a5.id ? await dataAdapter.getAnimalById(a5.id) : null;
   if (existing && Array.isArray(existing.documentos)) {
     const nextIds = new Set((a5.documentos || []).map((d5) => d5.id).filter(Boolean));
@@ -115937,7 +116037,8 @@ async function saveAnimalWithLifecycle(req, a5) {
 }
 app.post("/api/animals", async (req, res) => {
   try {
-    const result = await saveAnimalWithLifecycle(req, req.body);
+    const { replacePlazaId, ...animalPayload } = req.body || {};
+    const result = await saveAnimalWithLifecycle(req, animalPayload, replacePlazaId);
     res.status(result.status).json(result.body);
   } catch (error3) {
     console.error("Error en POST /api/animals:", error3);
@@ -115946,9 +116047,10 @@ app.post("/api/animals", async (req, res) => {
 });
 app.put("/api/animals/:id", async (req, res) => {
   try {
-    const a5 = req.body;
+    const { replacePlazaId, ...animalPayload } = req.body || {};
+    const a5 = animalPayload;
     a5.id = req.params.id;
-    const result = await saveAnimalWithLifecycle(req, a5);
+    const result = await saveAnimalWithLifecycle(req, a5, replacePlazaId);
     res.status(result.status).json(result.body);
   } catch (error3) {
     res.status(500).json({ error: error3.message });
@@ -116150,14 +116252,15 @@ function registerEntityDocAndNoteRoutes(basePath, notFoundMsg, getById, saveEnti
           error: "No se puede eliminar desde la ficha del animal un documento subido desde Permisos de Entrada. Debe retirarlo desde la solicitud correspondiente en el m\xF3dulo de Entradas."
         });
       }
+      entity.documentos = (entity.documentos || []).filter((d5) => d5.id !== docId);
+      const saved = await saveEntity(entity);
       if (doc?.url) {
         const filename = path7.basename(doc.url.split("?")[0]);
         if (filename && !filename.startsWith("guia_")) {
-          await dataAdapter.deleteDocument(filename);
+          const refOpt = basePath === "/api/stallions" ? { excludeStallionId: rawId } : { excludeAnimalId: rawId };
+          await dataAdapter.deleteDocumentIfUnreferenced(filename, refOpt);
         }
       }
-      entity.documentos = (entity.documentos || []).filter((d5) => d5.id !== docId);
-      const saved = await saveEntity(entity);
       await auditLog(req, "BAJA", "DOCUMENTO", docId, { animalId: rawId, documento: doc?.nombre });
       res.json(saved);
     } catch (error3) {
@@ -116203,10 +116306,149 @@ app.delete("/api/uploads/documents/:filename", requireAdmin, async (req, res) =>
   try {
     const safeFilename = path7.basename(req.params.filename);
     if (!safeFilename) return res.status(400).json({ error: "Nombre de archivo inv\xE1lido" });
-    await dataAdapter.deleteDocument(safeFilename);
+    await dataAdapter.deleteDocumentIfUnreferenced(safeFilename);
     res.json({ success: true });
   } catch (error3) {
     res.status(500).json({ error: error3.message });
+  }
+});
+app.post("/api/documents/shared/presign", requireAdmin, async (req, res) => {
+  try {
+    const { filename, contentType, size } = req.body || {};
+    if (!filename || typeof filename !== "string") {
+      return res.status(400).json({ error: "El nombre de archivo es obligatorio" });
+    }
+    if (!ALLOWED_DOC_MIME_TYPES.has(contentType)) {
+      return res.status(400).json({ error: "S\xF3lo se permiten PDF, JPG y PNG" });
+    }
+    if (typeof size === "number" && size > MAX_DOC_SIZE_BYTES) {
+      return res.status(400).json({ error: "El archivo excede el l\xEDmite m\xE1ximo permitido de 25 MB" });
+    }
+    const cleanName = sanitizeStorageSegment(path7.basename(filename)) || "documento";
+    const storageFilename = `shared_${Date.now()}_${cleanName}`;
+    const uploadUrl = await dataAdapter.getPresignedUploadUrl(storageFilename, contentType, 300);
+    res.json({
+      uploadUrl,
+      storageFilename,
+      contentType,
+      expiresIn: 300
+    });
+  } catch (error3) {
+    res.status(500).json({ error: error3.message });
+  }
+});
+app.post("/api/documents/shared/attach", requireAdmin, async (req, res) => {
+  try {
+    const {
+      storageFilename,
+      originalName,
+      contentType,
+      size,
+      tipo,
+      nombre,
+      existingDoc,
+      targetAnimalIds = [],
+      targetStallionIds = []
+    } = req.body || {};
+    const cleanAnimalIds = Array.from(
+      new Set((Array.isArray(targetAnimalIds) ? targetAnimalIds : []).map((id) => String(id || "").trim()).filter(Boolean))
+    );
+    const cleanStallionIds = Array.from(
+      new Set((Array.isArray(targetStallionIds) ? targetStallionIds : []).map((id) => String(id || "").trim()).filter(Boolean))
+    );
+    if (cleanAnimalIds.length === 0 && cleanStallionIds.length === 0) {
+      return res.status(400).json({ error: "Debe seleccionar al menos un animal o semental de destino." });
+    }
+    let baseDoc;
+    if (existingDoc && typeof existingDoc === "object" && typeof existingDoc.url === "string") {
+      const cleanUrl = existingDoc.url.split("?")[0].trim();
+      if (!cleanUrl.startsWith("/uploads/documents/")) {
+        return res.status(400).json({ error: "La URL del documento existente no es v\xE1lida." });
+      }
+      baseDoc = {
+        nombre: String(existingDoc.nombre || "Documento compartido").trim(),
+        tipo: existingDoc.tipo || "OTRO",
+        fechaSubida: String(existingDoc.fechaSubida || getTodayDDMMYYYY()),
+        tamano: String(existingDoc.tamano || "-"),
+        url: cleanUrl
+      };
+    } else {
+      if (!storageFilename || typeof storageFilename !== "string") {
+        return res.status(400).json({ error: "Falta storageFilename o existingDoc" });
+      }
+      const safeFilename = path7.basename(storageFilename);
+      if (!safeFilename.startsWith("shared_")) {
+        return res.status(400).json({ error: "Nombre de archivo compartido no v\xE1lido" });
+      }
+      if (!ALLOWED_DOC_MIME_TYPES.has(contentType)) {
+        return res.status(400).json({ error: "Tipo de archivo no permitido" });
+      }
+      const actualSize = await verifyUploadedR2Signature(safeFilename, contentType);
+      const finalSize = typeof size === "number" && size > 0 ? size : actualSize;
+      baseDoc = {
+        nombre: typeof nombre === "string" && nombre.trim() || originalName || safeFilename,
+        tipo: tipo || "OTRO",
+        fechaSubida: getTodayDDMMYYYY(),
+        tamano: formatFileSize(finalSize),
+        url: `/uploads/documents/${safeFilename}`
+      };
+    }
+    const normalizeUrl = (u) => (u || "").split("?")[0].trim();
+    const targetUrl = normalizeUrl(baseDoc.url);
+    const updatedAnimals = [];
+    const updatedStallions = [];
+    let attachedCount = 0;
+    let skippedCount = 0;
+    const baseTs = Date.now();
+    for (let i5 = 0; i5 < cleanAnimalIds.length; i5++) {
+      const animal = await dataAdapter.getAnimalById(cleanAnimalIds[i5]);
+      if (!animal) continue;
+      if ((animal.documentos || []).some((d5) => normalizeUrl(d5.url) === targetUrl)) {
+        skippedCount++;
+        continue;
+      }
+      const newDoc = {
+        ...baseDoc,
+        id: `doc-${baseTs}-a${i5}`
+      };
+      animal.documentos = [newDoc, ...animal.documentos || []];
+      const saved = await dataAdapter.saveAnimal(animal);
+      updatedAnimals.push(saved);
+      attachedCount++;
+    }
+    for (let i5 = 0; i5 < cleanStallionIds.length; i5++) {
+      const stallion = await dataAdapter.getStallionById(cleanStallionIds[i5]);
+      if (!stallion) continue;
+      if ((stallion.documentos || []).some((d5) => normalizeUrl(d5.url) === targetUrl)) {
+        skippedCount++;
+        continue;
+      }
+      const newDoc = {
+        ...baseDoc,
+        id: `doc-${baseTs}-s${i5}`
+      };
+      stallion.documentos = [newDoc, ...stallion.documentos || []];
+      const saved = await dataAdapter.saveStallion(stallion);
+      updatedStallions.push(saved);
+      attachedCount++;
+    }
+    await auditLog(req, "ALTA", "DOCUMENTO_COMPARTIDO", targetUrl, {
+      documento: baseDoc.nombre,
+      tipo: baseDoc.tipo,
+      animalesVinculados: updatedAnimals.map((a5) => a5.plazaNumero || a5.id),
+      sementalesVinculados: updatedStallions.map((s2) => s2.plazaNumero || s2.id),
+      omitidosPorDuplicado: skippedCount
+    });
+    res.status(201).json({
+      success: true,
+      attachedCount,
+      skippedCount,
+      document: { ...baseDoc, id: `doc-${baseTs}` },
+      updatedAnimals,
+      updatedStallions
+    });
+  } catch (error3) {
+    res.status(error3.message?.includes("formato") ? 400 : 500).json({ error: error3.message });
   }
 });
 var handleDocumentDownload = async (req, res) => {

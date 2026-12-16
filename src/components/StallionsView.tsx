@@ -36,6 +36,7 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Lock,
+  Link2,
 } from 'lucide-react';
 import { formatDateDDMMYY } from '../utils/dateUtils';
 import { dialogService } from '../services/dialogService';
@@ -60,6 +61,7 @@ interface StallionsViewProps {
   onRegisterMovement?: (stallion: Stallion) => void;
   onUpdateMovement?: (movement: Movement) => Promise<void> | void;
   onDeleteMovement?: (movementId: string) => Promise<void> | void;
+  onLinkDocumentToOthers?: (doc: AnimalDocument, ownerName: string, stallionId: string) => void;
   focusedStallionId?: string | null;
   onClearFocusedStallion?: () => void;
   onBack?: () => void;
@@ -80,6 +82,7 @@ export const StallionsView: React.FC<StallionsViewProps> = ({
   onRegisterMovement,
   onUpdateMovement,
   onDeleteMovement,
+  onLinkDocumentToOthers,
   focusedStallionId,
   onClearFocusedStallion,
   onBack,
@@ -764,6 +767,7 @@ export const StallionsView: React.FC<StallionsViewProps> = ({
           onRegisterMovement={onRegisterMovement}
           onUpdateMovement={onUpdateMovement}
           onDeleteMovement={onDeleteMovement}
+          onLinkDocumentToOthers={onLinkDocumentToOthers}
         />
       )}
     </div>
@@ -786,6 +790,7 @@ interface StallionModalProps {
   onRegisterMovement?: (stallion: Stallion) => void;
   onUpdateMovement?: (movement: Movement) => Promise<void> | void;
   onDeleteMovement?: (movementId: string) => Promise<void> | void;
+  onLinkDocumentToOthers?: (doc: AnimalDocument, ownerName: string, stallionId: string) => void;
 }
 
 const StallionModal: React.FC<StallionModalProps> = ({
@@ -804,6 +809,7 @@ const StallionModal: React.FC<StallionModalProps> = ({
   onRegisterMovement,
   onUpdateMovement,
   onDeleteMovement,
+  onLinkDocumentToOthers,
 }) => {
   React.useEffect(() => {
     return acquireBodyScrollLock();
@@ -2003,6 +2009,19 @@ const StallionModal: React.FC<StallionModalProps> = ({
                           >
                             <Download className="w-4 h-4" />
                           </button>
+                          {!isReadOnly && doc.url && onLinkDocumentToOthers && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (doc.url) unsavedDocUrlsRef.current.delete(doc.url);
+                                onLinkDocumentToOthers(doc, propietario, draftStallionId);
+                              }}
+                              className="p-1.5 text-indigo-600 hover:text-indigo-800 hover:bg-indigo-50 rounded-lg transition cursor-pointer"
+                              title="Vincular este mismo archivo a otros animales sin duplicar espacio"
+                            >
+                              <Link2 className="w-4 h-4" />
+                            </button>
+                          )}
                           {!isReadOnly && (
                             <button
                               type="button"

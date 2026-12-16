@@ -37,16 +37,27 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   ArrowLeftRight,
+  Link2,
+  RotateCcw,
 } from 'lucide-react';
 import { OwnerSearchSelect } from './OwnerSearchSelect';
 
 type AnimalModalTab = 'DATOS' | 'RASTRA' | 'DOCUMENTOS' | 'ANOTACIONES' | 'MOVIMIENTOS';
 
+export interface PlazaPrefillData {
+  plazaNumero: string;
+  propietario: string;
+  tipo: AnimalType;
+  campana: string;
+  replaceAnimalId?: string;
+}
+
 interface AnimalModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (animal: Animal) => void;
+  onSave: (animal: Animal, replacePlazaId?: string) => void;
   initialAnimal?: Animal | null;
+  plazaPrefill?: PlazaPrefillData | null;
   existingAnimals?: Animal[];
   defaultTipo: AnimalType;
   defaultCampana: string;
@@ -55,8 +66,10 @@ interface AnimalModalProps {
   movements?: Movement[];
   initialTab?: AnimalModalTab;
   onRegisterMovement?: (animal: Animal) => void;
+  onReoccupyPlaza?: (animal: Animal) => void;
   onUpdateMovement?: (movement: Movement) => Promise<void>;
   onDeleteMovement?: (movementId: string) => Promise<void>;
+  onLinkDocumentToOthers?: (doc: AnimalDocument, ownerName: string, animalId: string) => void;
 }
 
 export const AnimalModal: React.FC<AnimalModalProps> = ({
@@ -64,6 +77,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
   onClose,
   onSave,
   initialAnimal,
+  plazaPrefill = null,
   existingAnimals = [],
   defaultTipo,
   defaultCampana,
@@ -72,8 +86,10 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
   movements = [],
   initialTab = 'DATOS',
   onRegisterMovement,
+  onReoccupyPlaza,
   onUpdateMovement,
   onDeleteMovement,
+  onLinkDocumentToOthers,
 }) => {
   useEffect(() => {
     if (!isOpen) return;
@@ -124,17 +140,27 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
   }, [movements, initialAnimal]);
 
   // Animal Form State
-  const [tipo, setTipo] = useState<AnimalType>(initialAnimal?.tipo || defaultTipo);
-  const [campana, setCampana] = useState(initialAnimal?.campana || defaultCampana);
+  const [replacingPlazaId, setReplacingPlazaId] = useState<string | null>(
+    plazaPrefill?.replaceAnimalId || null
+  );
+  const [tipo, setTipo] = useState<AnimalType>(
+    initialAnimal?.tipo || plazaPrefill?.tipo || defaultTipo
+  );
+  const [campana, setCampana] = useState(
+    initialAnimal?.campana || plazaPrefill?.campana || defaultCampana
+  );
   const [plazaNumero, setPlazaNumero] = useState(
     initialAnimal?.plazaNumero ||
+      plazaPrefill?.plazaNumero ||
       getNextPlazaNumber(
         existingAnimals,
-        initialAnimal?.campana || defaultCampana,
-        (initialAnimal?.tipo || defaultTipo) === 'BOVINO' ? 'HIN' : 'HI'
+        initialAnimal?.campana || plazaPrefill?.campana || defaultCampana,
+        (initialAnimal?.tipo || plazaPrefill?.tipo || defaultTipo) === 'BOVINO' ? 'HIN' : 'HI'
       )
   );
-  const [propietario, setPropietario] = useState(initialAnimal?.propietario || '');
+  const [propietario, setPropietario] = useState(
+    initialAnimal?.propietario || plazaPrefill?.propietario || ''
+  );
   const [isOwnerDropdownOpen, setIsOwnerDropdownOpen] = useState(false);
   const uelnInputRef = useRef<HTMLInputElement>(null);
   const nombreAnimalInputRef = useRef<HTMLInputElement>(null);
@@ -336,6 +362,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
       setUploadError('');
       setIsUploadingDoc(false);
       if (initialAnimal) {
+        setReplacingPlazaId(null);
         setDraftAnimalId(initialAnimal.id);
         setPlazaNumero(initialAnimal.plazaNumero);
         setTipo(initialAnimal.tipo);
@@ -408,20 +435,25 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
           anotaciones: JSON.stringify(initialAnimal.anotaciones || []),
         };
       } else {
-        setDraftAnimalId(`ani-${defaultTipo.toLowerCase()}-${Date.now()}`);
-        const prefix = defaultTipo === 'BOVINO' ? 'HIN' : 'HI';
-        const nextCorrelative = getNextPlazaNumber(existingAnimals, defaultCampana, prefix);
+        const targetTipo = plazaPrefill?.tipo || defaultTipo;
+        const targetCampana = plazaPrefill?.campana || defaultCampana;
+        setReplacingPlazaId(plazaPrefill?.replaceAnimalId || null);
+        setDraftAnimalId(`ani-${targetTipo.toLowerCase()}-${Date.now()}`);
+        const prefix = targetTipo === 'BOVINO' ? 'HIN' : 'HI';
+        const nextCorrelative =
+          plazaPrefill?.plazaNumero ||
+          getNextPlazaNumber(existingAnimals, targetCampana, prefix);
         setPlazaNumero(nextCorrelative);
-        setTipo(defaultTipo);
-        setCampana(defaultCampana);
-        setPropietario('');
+        setTipo(targetTipo);
+        setCampana(targetCampana);
+        setPropietario(plazaPrefill?.propietario || '');
         setFinca('HINOJOS');
         setIdentificacion1('');
         setIdentificacion2('');
         setNombreAnimal('');
         setSexo('H');
         setFechaNacimiento('');
-        setCapa(defaultTipo === 'BOVINO' ? 'OTRO' : 'CASTAÑO');
+        setCapa(targetTipo === 'BOVINO' ? 'OTRO' : 'CASTAÑO');
         setFechaUltimaRevision('');
         setEstadoPresencia('DENTRO');
         setHasRastra(false);
@@ -440,17 +472,17 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
         setAnotaciones([]);
         initialSnapshotRef.current = {
           datos: JSON.stringify({
-            tipo: defaultTipo,
-            campana: defaultCampana,
+            tipo: targetTipo,
+            campana: targetCampana,
             plazaNumero: nextCorrelative,
-            propietario: '',
+            propietario: plazaPrefill?.propietario || '',
             finca: 'HINOJOS',
             identificacion1: '',
             identificacion2: '',
             nombreAnimal: '',
             sexo: 'H',
             fechaNacimiento: '',
-            capa: defaultTipo === 'BOVINO' ? 'OTRO' : 'TORDO',
+            capa: targetTipo === 'BOVINO' ? 'OTRO' : 'CASTAÑO',
             fechaUltimaRevision: '',
             estadoPresencia: 'DENTRO',
           }),
@@ -471,14 +503,14 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
           anotaciones: JSON.stringify([]),
         };
       }
-      const openKey = `${initialAnimal?.id || 'new'}:${initialTab}`;
+      const openKey = `${initialAnimal?.id || plazaPrefill?.replaceAnimalId || 'new'}:${initialTab}`;
       if (lastOpenedKeyRef.current !== openKey) {
         lastOpenedKeyRef.current = openKey;
         setActiveTab(initialAnimal ? initialTab : 'DATOS');
       }
       setIsOwnerDropdownOpen(false);
     }
-  }, [isOpen, initialAnimal, existingAnimals, defaultTipo, defaultCampana, initialTab]);
+  }, [isOpen, initialAnimal, plazaPrefill, existingAnimals, defaultTipo, defaultCampana, initialTab]);
 
   // Filtrar propietarios estrictamente por la campaña del animal para evitar duplicados del histórico
   const campaignOwners = useMemo(() => {
@@ -840,7 +872,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
   };
 
   // Submit
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     const cleanPlaza = plazaNumero.trim().toUpperCase();
@@ -867,22 +899,51 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
       initialAnimal.campana === campana
     );
 
-    const duplicate = isSelfPlaza
+    let resolvedReplacePlazaId: string | undefined = replacingPlazaId || undefined;
+
+    const conflictingAnimal = isSelfPlaza
       ? undefined
       : existingAnimals.find(
           (a) =>
             a.campana === campana &&
             a.id !== initialAnimal?.id &&
-            !a.esPlazaVacante &&
+            a.id !== replacingPlazaId &&
             a.plazaNumero.trim().toUpperCase() === cleanPlaza
         );
-    if (duplicate) {
-      dialogService.showWarning(
-        `El número de plaza "${cleanPlaza}" ya está asignado al animal "${duplicate.nombreAnimal}" (${duplicate.tipo}) en la campaña ${campana}. La numeración de plaza es un identificador único y no puede repetirse.`,
-        'Plaza Ocupada'
+
+    if (conflictingAnimal) {
+      const isVacantConflict = Boolean(
+        conflictingAnimal.esPlazaVacante || conflictingAnimal.estadoPresencia === 'PLAZA_VACANTE'
       );
-      setActiveTab('DATOS');
-      return;
+      if (isVacantConflict) {
+        const confirmedReplace = await dialogService.confirm({
+          title: `Ocupar Plaza Vacante ${cleanPlaza}`,
+          type: 'warning',
+          message:
+            `La plaza ${cleanPlaza} figura actualmente como LIBRE en la campaña ${campana} (Titular: ${conflictingAnimal.propietario}).\n\n` +
+            `Si guardas este animal aquí, ocupará la plaza ${cleanPlaza} y se retirará el registro vacante anterior para evitar duplicados.\n\n` +
+            `¿Deseas ocupar la plaza ${cleanPlaza} con este animal?`,
+          confirmText: `Sí, ocupar plaza ${cleanPlaza}`,
+          cancelText: 'Cancelar',
+        });
+        if (!confirmedReplace) {
+          setActiveTab('DATOS');
+          return;
+        }
+        resolvedReplacePlazaId = conflictingAnimal.id;
+      } else {
+        const conflictLabel =
+          conflictingAnimal.nombreAnimal || conflictingAnimal.identificacion1 || 'Sin nombre';
+        const isTemporal = conflictingAnimal.estadoPresencia === 'FUERA';
+        dialogService.showWarning(
+          isTemporal
+            ? `La plaza "${cleanPlaza}" está reservada temporalmente para "${conflictLabel}" (Titular: ${conflictingAnimal.propietario}). Para sustituirlo sin duplicar la plaza, utiliza el botón "Reocupar Plaza".`
+            : `El número de plaza "${cleanPlaza}" ya está ocupado por el animal "${conflictLabel}" (${conflictingAnimal.tipo}) en la campaña ${campana}. La numeración de plaza es única y no puede duplicarse.`,
+          isTemporal ? 'Plaza Reservada (Salida Temporal)' : 'Plaza Ocupada'
+        );
+        setActiveTab('DATOS');
+        return;
+      }
     }
 
     const cleanId1 = identificacion1.trim();
@@ -991,6 +1052,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
       capa: capa.trim().toUpperCase() || (tipo === 'BOVINO' ? 'OTRO' : 'TORDO'),
       fechaUltimaRevision: fechaUltimaRevision.trim(),
       estadoPresencia,
+      esPlazaVacante: false,
       rastra: rastraData,
       documentos,
       anotaciones,
@@ -999,7 +1061,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
     };
 
     unsavedDocUrlsRef.current.clear();
-    onSave(savedAnimal);
+    onSave(savedAnimal, resolvedReplacePlazaId);
   };
 
   return (
@@ -1154,16 +1216,27 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                         initialAnimal.plazaNumero.trim().toUpperCase() === clean &&
                         initialAnimal.campana === campana
                       );
-                      const duplicate = isSelfPlaza
+                      const matchedReplacing = replacingPlazaId
+                        ? existingAnimals.find(
+                            (a) =>
+                              a.id === replacingPlazaId &&
+                              a.campana === campana &&
+                              a.plazaNumero.trim().toUpperCase() === clean
+                          )
+                        : undefined;
+                      const conflict = isSelfPlaza
                         ? undefined
                         : existingAnimals.find(
                             (a) =>
                               a.campana === campana &&
                               a.id !== initialAnimal?.id &&
-                              !a.esPlazaVacante &&
+                              a.id !== replacingPlazaId &&
                               a.plazaNumero.trim().toUpperCase() === clean
                           );
-                      const isDuplicate = Boolean(duplicate && clean);
+                      const isVacantConflict = Boolean(
+                        conflict && (conflict.esPlazaVacante || conflict.estadoPresencia === 'PLAZA_VACANTE')
+                      );
+                      const isOccupiedConflict = Boolean(conflict && !isVacantConflict && clean);
 
                       return (
                         <>
@@ -1175,16 +1248,45 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                             onBlur={handlePlazaBlur}
                             placeholder={tipo === 'BOVINO' ? 'HIN001' : 'HI001'}
                             className={`w-full text-sm px-3.5 py-2.5 border rounded-lg focus:ring-2 font-mono font-bold uppercase transition placeholder:text-gray-400 placeholder:font-normal placeholder:normal-case disabled:bg-gray-100 disabled:text-gray-400 disabled:opacity-60 disabled:cursor-not-allowed ${
-                              isDuplicate
+                              isOccupiedConflict
                                 ? 'border-rose-500 bg-rose-50/50 text-rose-900 focus:ring-rose-500'
+                                : isVacantConflict || matchedReplacing
+                                ? 'border-amber-500 bg-amber-50/50 text-amber-950 focus:ring-amber-500'
                                 : 'border-gray-300 bg-white text-gray-900 focus:ring-emerald-500'
                             }`}
                             required
                           />
-                          {isDuplicate ? (
-                            <span className="text-[11px] text-rose-600 font-bold flex items-center gap-1 mt-1">
-                              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                              ¡Plaza ya utilizada por &quot;{duplicate?.nombreAnimal}&quot;! Debe ser única.
+                          {isOccupiedConflict && conflict ? (
+                            <div className="text-[11px] text-rose-700 font-bold flex flex-col gap-1 mt-1">
+                              <span className="flex items-center gap-1">
+                                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                {conflict.estadoPresencia === 'FUERA'
+                                  ? `Plaza reservada (Fuera Temporal): "${conflict.nombreAnimal || conflict.identificacion1}".`
+                                  : `¡Plaza ocupada por "${conflict.nombreAnimal || conflict.identificacion1}"! Debe ser única.`}
+                              </span>
+                              {conflict.estadoPresencia === 'FUERA' && onReoccupyPlaza && (
+                                <button
+                                  type="button"
+                                  onClick={() => onReoccupyPlaza(conflict)}
+                                  className="self-start inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-[10px] font-bold cursor-pointer"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                  <span>Reocupar plaza {clean}</span>
+                                </button>
+                              )}
+                            </div>
+                          ) : isVacantConflict && conflict ? (
+                            <span className="text-[11px] text-amber-800 font-semibold flex items-start gap-1 mt-1">
+                              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-600" />
+                              <span>
+                                Plaza libre ({conflict.propietario}). Al guardar ocupará esta plaza sin
+                                duplicarla.
+                              </span>
+                            </span>
+                          ) : matchedReplacing ? (
+                            <span className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1 mt-1">
+                              <CheckCircle className="w-3.5 h-3.5 shrink-0" />
+                              <span>Reocupando plaza {clean} sin duplicar registros.</span>
                             </span>
                           ) : (
                             <span className="text-[10px] text-gray-500 block mt-0.5">
@@ -1485,6 +1587,25 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                     </select>
                   </div>
                 </div>
+                {isEditing &&
+                  initialAnimal &&
+                  onReoccupyPlaza &&
+                  (estadoPresencia === 'FUERA' || initialAnimal.esPlazaVacante) && (
+                    <div className="mt-3 pt-3 border-t border-emerald-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <p className="text-[11px] text-emerald-900">
+                        <strong>Plaza {initialAnimal.plazaNumero} pendiente de reocupar:</strong> puedes
+                        reingresar este mismo animal o sustituirlo por otro ejemplar.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => onReoccupyPlaza(initialAnimal)}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition shadow-xs cursor-pointer shrink-0"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Reocupar Plaza {initialAnimal.plazaNumero}</span>
+                      </button>
+                    </div>
+                  )}
               </fieldset>
             </div>
           )}
@@ -1966,6 +2087,19 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                             >
                               <Download className="w-4 h-4" />
                             </button>
+                            {currentUser?.rol === 'ADMINISTRADOR' && doc.url && onLinkDocumentToOthers && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (doc.url) unsavedDocUrlsRef.current.delete(doc.url);
+                                  onLinkDocumentToOthers(doc, propietario, draftAnimalId);
+                                }}
+                                className="p-1.5 text-indigo-600 hover:text-indigo-800 hover:bg-indigo-50 rounded-lg transition cursor-pointer"
+                                title="Vincular este mismo archivo a otros animales sin duplicar espacio"
+                              >
+                                <Link2 className="w-4 h-4" />
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => handleDeleteDocument(doc.id)}
@@ -2179,14 +2313,27 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                       Registra entradas o salidas en la campaña {initialAnimal.campana}.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onRegisterMovement(initialAnimal)}
-                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition shadow-xs cursor-pointer shrink-0"
-                  >
-                    <ArrowLeftRight className="w-3.5 h-3.5" />
-                    <span>Registrar Entrada / Salida</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {onReoccupyPlaza &&
+                      (initialAnimal.estadoPresencia === 'FUERA' || initialAnimal.esPlazaVacante) && (
+                        <button
+                          type="button"
+                          onClick={() => onReoccupyPlaza(initialAnimal)}
+                          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition shadow-xs cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Reocupar Plaza</span>
+                        </button>
+                      )}
+                    <button
+                      type="button"
+                      onClick={() => onRegisterMovement(initialAnimal)}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition shadow-xs cursor-pointer"
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                      <span>Registrar Entrada / Salida</span>
+                    </button>
+                  </div>
                 </div>
               )}
 

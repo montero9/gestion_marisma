@@ -338,9 +338,45 @@ function isEntradaLinkedDocument(doc?: Partial<AnimalDocument> | null): boolean 
 
 async function saveAnimalWithLifecycle(
   req: AuthenticatedRequest,
-  a: Animal
+  a: Animal,
+  replacePlazaId?: string
 ): Promise<{ status: number; body: any }> {
   if (a.tipo === 'BOVINO') a.nombreAnimal = '';
+
+  const cleanPlaza = (a.plazaNumero || '').trim().toUpperCase();
+  if (cleanPlaza && !a.esPlazaVacante && a.estadoPresencia !== 'PLAZA_VACANTE') {
+    const campaignAnimals = await dataAdapter.getAnimals(a.campana);
+    const conflictingAnimals = campaignAnimals.filter(
+      (other) =>
+        other.id !== a.id &&
+        (other.plazaNumero || '').trim().toUpperCase() === cleanPlaza
+    );
+
+    const blockingConflict = conflictingAnimals.find((other) => {
+      const isVacant = Boolean(other.esPlazaVacante || other.estadoPresencia === 'PLAZA_VACANTE');
+      const isExplicitTemporalReplace = Boolean(
+        replacePlazaId && other.id === replacePlazaId && other.estadoPresencia === 'FUERA'
+      );
+      return !isVacant && !isExplicitTemporalReplace;
+    });
+
+    if (blockingConflict) {
+      const label =
+        blockingConflict.nombreAnimal ||
+        blockingConflict.identificacion1 ||
+        blockingConflict.id;
+      return {
+        status: 409,
+        body: {
+          error: `La plaza ${cleanPlaza} ya está ocupada por "${label}" (${blockingConflict.tipo}) en la campaña ${a.campana}.`,
+        },
+      };
+    }
+
+    for (const replaceable of conflictingAnimals) {
+      await dataAdapter.deleteAnimal(replaceable.id);
+    }
+  }
 
   const existing = a.id ? await dataAdapter.getAnimalById(a.id) : null;
   if (existing && Array.isArray(existing.documentos)) {
@@ -437,7 +473,10 @@ async function saveAnimalWithLifecycle(
 
 app.post('/api/animals', async (req: AuthenticatedRequest, res) => {
   try {
-    const result = await saveAnimalWithLifecycle(req, req.body);
+    const { replacePlazaId, ...animalPayload } = (req.body || {}) as Animal & {
+      replacePlazaId?: string;
+    };
+    const result = await saveAnimalWithLifecycle(req, animalPayload as Animal, replacePlazaId);
     res.status(result.status).json(result.body);
   } catch (error: any) {
     console.error('Error en POST /api/animals:', error);
@@ -447,9 +486,12 @@ app.post('/api/animals', async (req: AuthenticatedRequest, res) => {
 
 app.put('/api/animals/:id', async (req: AuthenticatedRequest, res) => {
   try {
-    const a: Animal = req.body;
+    const { replacePlazaId, ...animalPayload } = (req.body || {}) as Animal & {
+      replacePlazaId?: string;
+    };
+    const a: Animal = animalPayload as Animal;
     a.id = req.params.id;
-    const result = await saveAnimalWithLifecycle(req, a);
+    const result = await saveAnimalWithLifecycle(req, a, replacePlazaId);
     res.status(result.status).json(result.body);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -702,15 +744,19 @@ function registerEntityDocAndNoteRoutes<
         });
       }
 
+      entity.documentos = (entity.documentos || []).filter((d) => d.id !== docId);
+      const saved = await saveEntity(entity);
+
       if (doc?.url) {
         const filename = path.basename(doc.url.split('?')[0]);
         if (filename && !filename.startsWith('guia_')) {
-          await dataAdapter.deleteDocument(filename);
+          const refOpt =
+            basePath === '/api/stallions'
+              ? { excludeStallionId: rawId }
+              : { excludeAnimalId: rawId };
+          await dataAdapter.deleteDocumentIfUnreferenced(filename, refOpt);
         }
       }
-
-      entity.documentos = (entity.documentos || []).filter((d) => d.id !== docId);
-      const saved = await saveEntity(entity);
 
       await auditLog(req, 'BAJA', 'DOCUMENTO', docId, { animalId: rawId, documento: doc?.nombre });
       res.json(saved);
@@ -765,10 +811,167 @@ app.delete('/api/uploads/documents/:filename', requireAdmin, async (req: Authent
   try {
     const safeFilename = path.basename(req.params.filename);
     if (!safeFilename) return res.status(400).json({ error: 'Nombre de archivo inválido' });
-    await dataAdapter.deleteDocument(safeFilename);
+    await dataAdapter.deleteDocumentIfUnreferenced(safeFilename);
     res.json({ success: true });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
+  }
+});
+
+// Presign para documento compartido multi-animal (1 único objeto en R2 para N fichas)
+app.post('/api/documents/shared/presign', requireAdmin, async (req: AuthenticatedRequest, res) => {
+  try {
+    const { filename, contentType, size } = req.body || {};
+    if (!filename || typeof filename !== 'string') {
+      return res.status(400).json({ error: 'El nombre de archivo es obligatorio' });
+    }
+    if (!ALLOWED_DOC_MIME_TYPES.has(contentType)) {
+      return res.status(400).json({ error: 'Sólo se permiten PDF, JPG y PNG' });
+    }
+    if (typeof size === 'number' && size > MAX_DOC_SIZE_BYTES) {
+      return res.status(400).json({ error: 'El archivo excede el límite máximo permitido de 25 MB' });
+    }
+
+    const cleanName = sanitizeStorageSegment(path.basename(filename)) || 'documento';
+    const storageFilename = `shared_${Date.now()}_${cleanName}`;
+    const uploadUrl = await dataAdapter.getPresignedUploadUrl(storageFilename, contentType, 300);
+
+    res.json({
+      uploadUrl,
+      storageFilename,
+      contentType,
+      expiresIn: 300,
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Adjunta un archivo compartido (recién subido a R2 o ya existente en otra ficha) a múltiples animales/sementales
+app.post('/api/documents/shared/attach', requireAdmin, async (req: AuthenticatedRequest, res) => {
+  try {
+    const {
+      storageFilename,
+      originalName,
+      contentType,
+      size,
+      tipo,
+      nombre,
+      existingDoc,
+      targetAnimalIds = [],
+      targetStallionIds = [],
+    } = req.body || {};
+
+    const cleanAnimalIds = Array.from(
+      new Set((Array.isArray(targetAnimalIds) ? targetAnimalIds : []).map((id) => String(id || '').trim()).filter(Boolean))
+    );
+    const cleanStallionIds = Array.from(
+      new Set((Array.isArray(targetStallionIds) ? targetStallionIds : []).map((id) => String(id || '').trim()).filter(Boolean))
+    );
+
+    if (cleanAnimalIds.length === 0 && cleanStallionIds.length === 0) {
+      return res.status(400).json({ error: 'Debe seleccionar al menos un animal o semental de destino.' });
+    }
+
+    let baseDoc: Omit<AnimalDocument, 'id'>;
+
+    if (existingDoc && typeof existingDoc === 'object' && typeof existingDoc.url === 'string') {
+      const cleanUrl = existingDoc.url.split('?')[0].trim();
+      if (!cleanUrl.startsWith('/uploads/documents/')) {
+        return res.status(400).json({ error: 'La URL del documento existente no es válida.' });
+      }
+      baseDoc = {
+        nombre: String(existingDoc.nombre || 'Documento compartido').trim(),
+        tipo: (existingDoc.tipo || 'OTRO') as AnimalDocument['tipo'],
+        fechaSubida: String(existingDoc.fechaSubida || getTodayDDMMYYYY()),
+        tamano: String(existingDoc.tamano || '-'),
+        url: cleanUrl,
+      };
+    } else {
+      if (!storageFilename || typeof storageFilename !== 'string') {
+        return res.status(400).json({ error: 'Falta storageFilename o existingDoc' });
+      }
+      const safeFilename = path.basename(storageFilename);
+      if (!safeFilename.startsWith('shared_')) {
+        return res.status(400).json({ error: 'Nombre de archivo compartido no válido' });
+      }
+      if (!ALLOWED_DOC_MIME_TYPES.has(contentType)) {
+        return res.status(400).json({ error: 'Tipo de archivo no permitido' });
+      }
+
+      const actualSize = await verifyUploadedR2Signature(safeFilename, contentType);
+      const finalSize = typeof size === 'number' && size > 0 ? size : actualSize;
+
+      baseDoc = {
+        nombre: (typeof nombre === 'string' && nombre.trim()) || originalName || safeFilename,
+        tipo: (tipo || 'OTRO') as AnimalDocument['tipo'],
+        fechaSubida: getTodayDDMMYYYY(),
+        tamano: formatFileSize(finalSize),
+        url: `/uploads/documents/${safeFilename}`,
+      };
+    }
+
+    const normalizeUrl = (u?: string) => (u || '').split('?')[0].trim();
+    const targetUrl = normalizeUrl(baseDoc.url);
+
+    const updatedAnimals: Animal[] = [];
+    const updatedStallions: Stallion[] = [];
+    let attachedCount = 0;
+    let skippedCount = 0;
+    const baseTs = Date.now();
+
+    for (let i = 0; i < cleanAnimalIds.length; i++) {
+      const animal = await dataAdapter.getAnimalById(cleanAnimalIds[i]);
+      if (!animal) continue;
+      if ((animal.documentos || []).some((d) => normalizeUrl(d.url) === targetUrl)) {
+        skippedCount++;
+        continue;
+      }
+      const newDoc: AnimalDocument = {
+        ...baseDoc,
+        id: `doc-${baseTs}-a${i}`,
+      };
+      animal.documentos = [newDoc, ...(animal.documentos || [])];
+      const saved = await dataAdapter.saveAnimal(animal);
+      updatedAnimals.push(saved);
+      attachedCount++;
+    }
+
+    for (let i = 0; i < cleanStallionIds.length; i++) {
+      const stallion = await dataAdapter.getStallionById(cleanStallionIds[i]);
+      if (!stallion) continue;
+      if ((stallion.documentos || []).some((d) => normalizeUrl(d.url) === targetUrl)) {
+        skippedCount++;
+        continue;
+      }
+      const newDoc: AnimalDocument = {
+        ...baseDoc,
+        id: `doc-${baseTs}-s${i}`,
+      };
+      stallion.documentos = [newDoc, ...(stallion.documentos || [])];
+      const saved = await dataAdapter.saveStallion(stallion);
+      updatedStallions.push(saved);
+      attachedCount++;
+    }
+
+    await auditLog(req, 'ALTA', 'DOCUMENTO_COMPARTIDO', targetUrl, {
+      documento: baseDoc.nombre,
+      tipo: baseDoc.tipo,
+      animalesVinculados: updatedAnimals.map((a) => a.plazaNumero || a.id),
+      sementalesVinculados: updatedStallions.map((s) => s.plazaNumero || s.id),
+      omitidosPorDuplicado: skippedCount,
+    });
+
+    res.status(201).json({
+      success: true,
+      attachedCount,
+      skippedCount,
+      document: { ...baseDoc, id: `doc-${baseTs}` },
+      updatedAnimals,
+      updatedStallions,
+    });
+  } catch (error: any) {
+    res.status(error.message?.includes('formato') ? 400 : 500).json({ error: error.message });
   }
 });
 

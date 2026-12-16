@@ -43,11 +43,12 @@ export const ApiService = {
     return apiClient.request<Animal>(`/api/animals/${id}`);
   },
 
-  async upsertAnimal(animal: Animal): Promise<Animal> {
+  async upsertAnimal(animal: Animal, replacePlazaId?: string): Promise<Animal> {
+    const payload = replacePlazaId ? { ...animal, replacePlazaId } : animal;
     return apiClient.request<Animal>('/api/animals', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(animal),
+      body: JSON.stringify(payload),
     });
   },
 
@@ -195,6 +196,53 @@ export const ApiService = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(annotation),
+    });
+  },
+
+  async uploadAndAttachSharedDocument(params: {
+    file: File;
+    tipo: AnimalDocument['tipo'];
+    nombre?: string;
+    targetAnimalIds: string[];
+    targetStallionIds?: string[];
+  }): Promise<{
+    success: boolean;
+    attachedCount: number;
+    skippedCount: number;
+    document: AnimalDocument;
+    updatedAnimals: Animal[];
+    updatedStallions: Stallion[];
+  }> {
+    return this.uploadFileDirectToR2(
+      '/api/documents/shared/presign',
+      '/api/documents/shared/attach',
+      params.file,
+      {
+        tipo: params.tipo,
+        nombre: params.nombre || params.file.name,
+        targetAnimalIds: params.targetAnimalIds,
+        targetStallionIds: params.targetStallionIds || [],
+      }
+    );
+  },
+
+  async linkExistingDocumentToTargets(params: {
+    existingDoc: AnimalDocument;
+    targetAnimalIds: string[];
+    targetStallionIds?: string[];
+  }): Promise<{
+    success: boolean;
+    attachedCount: number;
+    skippedCount: number;
+    document: AnimalDocument;
+    updatedAnimals: Animal[];
+    updatedStallions: Stallion[];
+  }> {
+    return apiClient.request('/api/documents/shared/attach', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+      timeoutMs: 120000,
     });
   },
 

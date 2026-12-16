@@ -53,6 +53,11 @@ function normalizeCapa(value: unknown): string {
   return upper === 'CASTAÑA' ? 'CASTAÑO' : upper;
 }
 
+function extractStorageFilename(url?: string | null): string {
+  if (!url || typeof url !== 'string') return '';
+  return path.basename(url.split('?')[0].trim());
+}
+
 export const dataAdapter = {
   // 1. USUARIOS
   async getUsers(): Promise<User[]> {
@@ -414,6 +419,18 @@ export const dataAdapter = {
   },
 
   async saveAnimal(animal: Animal): Promise<Animal> {
+    const existing = await this.getAnimalById(animal.id);
+    const previousDocFiles = new Set(
+      (existing?.documentos || [])
+        .map((d) => extractStorageFilename(d?.url))
+        .filter(Boolean)
+    );
+    const nextDocFiles = new Set(
+      (animal.documentos || [])
+        .map((d) => extractStorageFilename(d?.url))
+        .filter(Boolean)
+    );
+
     const normalizedRastra = animal.rastra
       ? {
           ...animal.rastra,
@@ -463,33 +480,105 @@ export const dataAdapter = {
 
     const { data, error } = await supabase.from('animals').upsert(row).select().single();
     if (error) throw error;
+
+    // Si se quitaron documentos desde la ficha, borrarlos de R2 solo cuando ya no queden referencias
+    for (const prevFile of previousDocFiles) {
+      if (!nextDocFiles.has(prevFile) && !prevFile.startsWith('guia_')) {
+        await this.deleteDocumentIfUnreferenced(prevFile, { excludeAnimalId: animal.id });
+      }
+    }
+
     return mapAnimalRow(data);
   },
 
-  async cleanupEntityDocuments(id: string, documentos?: Array<{ url?: string }>): Promise<void> {
+  async isDocumentFileReferenced(
+    filename: string,
+    options: { excludeAnimalId?: string; excludeStallionId?: string; excludeRemesaId?: string } = {}
+  ): Promise<boolean> {
+    const cleanFilename = extractStorageFilename(filename);
+    if (!cleanFilename) return false;
+
+    const [animalRes, stallionRes, entradaRes] = await Promise.all([
+      supabase.from('animals').select('id').ilike('documentos_json', `%${cleanFilename}%`),
+      supabase.from('stallions').select('id').ilike('documentos_json', `%${cleanFilename}%`),
+      supabase.from('entradas_animales').select('remesa_id').ilike('guia_archivo_url', `%${cleanFilename}%`),
+    ]);
+
+    if ((animalRes.data || []).some((r: any) => r?.id && r.id !== options.excludeAnimalId)) {
+      return true;
+    }
+    if ((stallionRes.data || []).some((r: any) => r?.id && r.id !== options.excludeStallionId)) {
+      return true;
+    }
+    if ((entradaRes.data || []).some((r: any) => r?.remesa_id && r.remesa_id !== options.excludeRemesaId)) {
+      return true;
+    }
+    return false;
+  },
+
+  async deleteDocumentIfUnreferenced(
+    filenameOrUrl: string,
+    options: { excludeAnimalId?: string; excludeStallionId?: string; excludeRemesaId?: string } = {}
+  ): Promise<boolean> {
+    const safeFilename = extractStorageFilename(filenameOrUrl);
+    if (!safeFilename) return false;
+
+    const stillReferenced = await this.isDocumentFileReferenced(safeFilename, options);
+    if (stillReferenced) {
+      return false;
+    }
+
     try {
-      const filesToDelete = new Set<string>();
+      await deleteFromR2(safeFilename);
+    } catch (err: any) {
+      console.warn(`[deleteDocumentIfUnreferenced] Aviso borrando R2 ${safeFilename}:`, err.message);
+    }
+
+    try {
+      const localPath = path.resolve(process.cwd(), 'uploads', 'documents', safeFilename);
+      if (fs.existsSync(localPath)) {
+        fs.unlinkSync(localPath);
+      }
+    } catch {}
+
+    return true;
+  },
+
+  async cleanupEntityDocuments(
+    id: string,
+    documentos?: Array<{ url?: string }>,
+    entityType: 'ANIMAL' | 'STALLION' = 'ANIMAL'
+  ): Promise<void> {
+    try {
+      const candidateFiles = new Set<string>();
 
       if (Array.isArray(documentos)) {
         for (const doc of documentos) {
-          if (doc?.url) {
-            const clean = doc.url.replace('/uploads/documents/', '').trim();
-            if (clean) filesToDelete.add(clean);
-          }
+          const clean = extractStorageFilename(doc?.url);
+          if (clean) candidateFiles.add(clean);
         }
       }
 
       try {
         const matchedFiles = await listR2Objects(`${id}_`);
         for (const f of matchedFiles) {
-          if (f.key) filesToDelete.add(f.key);
+          if (f.key) candidateFiles.add(f.key);
         }
       } catch (err: any) {
         console.warn(`Error listando archivos asociados a ${id}:`, err.message);
       }
 
-      if (filesToDelete.size > 0) {
-        await this.deleteDocuments(Array.from(filesToDelete));
+      const filesToDelete: string[] = [];
+      const refOpts = entityType === 'STALLION' ? { excludeStallionId: id } : { excludeAnimalId: id };
+      for (const file of candidateFiles) {
+        const usedElsewhere = await this.isDocumentFileReferenced(file, refOpts);
+        if (!usedElsewhere) {
+          filesToDelete.push(file);
+        }
+      }
+
+      if (filesToDelete.length > 0) {
+        await this.deleteDocuments(filesToDelete);
       }
 
       const localDocsDir = path.resolve(process.cwd(), 'uploads', 'documents');
@@ -508,7 +597,7 @@ export const dataAdapter = {
 
   async deleteAnimal(id: string) {
     const animal = await this.getAnimalById(id);
-    await this.cleanupEntityDocuments(id, animal?.documentos);
+    await this.cleanupEntityDocuments(id, animal?.documentos, 'ANIMAL');
 
     const { error } = await supabase.from('animals').delete().eq('id', id);
     if (error) throw error;
@@ -640,6 +729,18 @@ export const dataAdapter = {
   },
 
   async saveStallion(stallion: Stallion): Promise<Stallion> {
+    const existing = await this.getStallionById(stallion.id);
+    const previousDocFiles = new Set(
+      (existing?.documentos || [])
+        .map((d) => extractStorageFilename(d?.url))
+        .filter(Boolean)
+    );
+    const nextDocFiles = new Set(
+      (stallion.documentos || [])
+        .map((d) => extractStorageFilename(d?.url))
+        .filter(Boolean)
+    );
+
     const normalizedAnotaciones = (stallion.anotaciones || []).map((a) => ({
       ...a,
       texto: toUpperClean(a.texto),
@@ -668,12 +769,19 @@ export const dataAdapter = {
     };
     const { data, error } = await supabase.from('stallions').upsert(row).select().single();
     if (error) throw error;
+
+    for (const prevFile of previousDocFiles) {
+      if (!nextDocFiles.has(prevFile) && !prevFile.startsWith('guia_')) {
+        await this.deleteDocumentIfUnreferenced(prevFile, { excludeStallionId: stallion.id });
+      }
+    }
+
     return mapStallionRow(data);
   },
 
   async deleteStallion(id: string) {
     const stallion = await this.getStallionById(id);
-    await this.cleanupEntityDocuments(id, stallion?.documentos);
+    await this.cleanupEntityDocuments(id, stallion?.documentos, 'STALLION');
 
     const { error } = await supabase.from('stallions').delete().eq('id', id);
     if (error) throw error;

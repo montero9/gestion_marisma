@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Animal, AnimalType, Owner, Stallion, Movement, User, Association } from './types/marisma';
+import { Animal, AnimalDocument, AnimalType, Owner, Stallion, Movement, User, Association } from './types/marisma';
 import { StorageService } from './services/storageService';
 import { ApiService } from './services/apiService';
 import { Header, NavTab } from './components/Header';
 import { Footer } from './components/Footer';
 import { AnimalTable } from './components/AnimalTable';
-import { AnimalModal } from './components/AnimalModal';
+import { AnimalModal, PlazaPrefillData } from './components/AnimalModal';
 import { AnimalDetailModal } from './components/AnimalDetailModal';
 import { MovementModal } from './components/MovementModal';
+import { BatchDocumentModal } from './components/BatchDocumentModal';
 import { OwnersView } from './components/OwnersView';
 import { StallionsView } from './components/StallionsView';
 import { HistoryMovementsView } from './components/HistoryMovementsView';
@@ -119,6 +120,7 @@ export default function App() {
   // Modals
   const [isAnimalModalOpen, setIsAnimalModalOpen] = useState(false);
   const [editingAnimal, setEditingAnimal] = useState<Animal | null>(null);
+  const [animalModalPrefill, setAnimalModalPrefill] = useState<PlazaPrefillData | null>(null);
   const [animalModalInitialTab, setAnimalModalInitialTab] = useState<
     'DATOS' | 'RASTRA' | 'DOCUMENTOS' | 'ANOTACIONES' | 'MOVIMIENTOS'
   >('DATOS');
@@ -128,6 +130,13 @@ export default function App() {
   const [movementTargetAnimal, setMovementTargetAnimal] = useState<Animal | null>(null);
   const [movementTargetStallion, setMovementTargetStallion] = useState<Stallion | null>(null);
   const [focusedStallionId, setFocusedStallionId] = useState<string | null>(null);
+  const [batchDocConfig, setBatchDocConfig] = useState<{
+    isOpen: boolean;
+    defaultEspecieFilter?: 'TODOS' | 'EQUINO' | 'BOVINO' | 'SEMENTAL';
+    initialOwnerName?: string;
+    existingDoc?: AnimalDocument | null;
+    sourceEntityId?: string;
+  }>({ isOpen: false });
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [assigningVacantPlaza, setAssigningVacantPlaza] = useState<Animal | null>(null);
   const [restoringAnimalData, setRestoringAnimalData] = useState<{
@@ -303,12 +312,14 @@ export default function App() {
   // Animal CRUD
   const handleAddAnimalClick = () => {
     setEditingAnimal(null);
+    setAnimalModalPrefill(null);
     setAnimalModalInitialTab('DATOS');
     setIsAnimalModalOpen(true);
   };
 
   const handleEditAnimalClick = (animal: Animal) => {
     setEditingAnimal(animal);
+    setAnimalModalPrefill(null);
     setAnimalModalInitialTab('DATOS');
     setIsAnimalModalOpen(true);
   };
@@ -333,10 +344,11 @@ export default function App() {
     }
   };
 
-  const handleSaveAnimal = async (animal: Animal) => {
+  const handleSaveAnimal = async (animal: Animal, replacePlazaId?: string) => {
     try {
-      const saved = await ApiService.upsertAnimal(animal);
+      const saved = await ApiService.upsertAnimal(animal, replacePlazaId);
       setIsAnimalModalOpen(false);
+      setAnimalModalPrefill(null);
 
       const updatedList = await ApiService.getAnimals();
       setAnimals(updatedList);
@@ -431,7 +443,10 @@ export default function App() {
     try {
       const vacant = animals.find((a) => a.id === vacantPlazaId);
       const target = animals.find((a) => a.id === animalId);
-      if (vacant && target) {
+      if (!vacant || !target) return;
+
+      const isSameAnimalReentry = vacantPlazaId === animalId;
+      if (!isSameAnimalReentry) {
         const updatedAnimal: Animal = {
           ...target,
           plazaNumero: vacant.plazaNumero,
@@ -442,30 +457,36 @@ export default function App() {
           esPlazaVacante: false,
           actualizadoEn: new Date().toISOString(),
         };
-        await ApiService.deleteAnimal(vacantPlazaId);
-        await ApiService.upsertAnimal(updatedAnimal);
-        await ApiService.registerMovement({
-          id: `mov-${Date.now()}`,
-          animalId: target.id,
-          campana: vacant.campana || activeCampaign,
-          identificacion1: target.identificacion1 || '',
-          tipoAnimal: target.tipo,
-          plazaNumero: vacant.plazaNumero,
-          nombreAnimal: target.tipo === 'BOVINO' ? '' : target.nombreAnimal,
-          propietario: target.propietario,
-          tipoMovimiento: 'ENTRADA',
-          fecha,
-          motivo: 'ADJUDICACION',
-          numeroGuia,
-          guardaResponsable: currentUser?.nombreCompleto || 'Guarda de Marisma',
-          observaciones: `Reincorporación a la marisma en plaza ${vacant.plazaNumero}.${observaciones ? ' ' + observaciones : ''}`,
-        });
-        const b = await ApiService.getBootstrap();
-        setAnimals(b.animals);
-        setMovements(b.movements);
+        await ApiService.upsertAnimal(updatedAnimal, vacantPlazaId);
       }
-    } catch (e) {
-      console.warn('Error al reasignar plaza en backend:', e);
+
+      await ApiService.registerMovement({
+        id: `mov-${Date.now()}`,
+        animalId: target.id,
+        campana: vacant.campana || activeCampaign,
+        identificacion1: target.identificacion1 || '',
+        tipoAnimal: target.tipo,
+        plazaNumero: vacant.plazaNumero,
+        nombreAnimal: target.tipo === 'BOVINO' ? '' : target.nombreAnimal,
+        propietario: vacant.propietario || target.propietario,
+        tipoMovimiento: 'ENTRADA',
+        fecha,
+        motivo: 'ADJUDICACION',
+        numeroGuia,
+        guardaResponsable: currentUser?.nombreCompleto || 'Guarda de Marisma',
+        observaciones: `${
+          isSameAnimalReentry
+            ? `Reingreso del mismo animal en plaza ${vacant.plazaNumero}.`
+            : `Reocupación de plaza ${vacant.plazaNumero} con animal del censo.`
+        }${observaciones ? ' ' + observaciones : ''}`,
+      });
+
+      const b = await ApiService.getBootstrap();
+      setAnimals(b.animals);
+      setMovements(b.movements);
+    } catch (e: any) {
+      console.warn('Error al reocupar plaza en backend:', e);
+      dialogService.showError(e.message || 'No se pudo completar la reocupación de la plaza.', 'Error');
     }
   };
 
@@ -511,24 +532,14 @@ export default function App() {
   };
 
   const handleOpenCreateNewForPlaza = (vacantPlaza: Animal) => {
-    setEditingAnimal({
-      id: `ani-${Date.now()}`,
-      tipo: vacantPlaza.tipo,
-      campana: vacantPlaza.campana,
+    setEditingAnimal(null);
+    setAnimalModalInitialTab('DATOS');
+    setAnimalModalPrefill({
       plazaNumero: vacantPlaza.plazaNumero,
       propietario: vacantPlaza.propietario,
-      finca: 'HINOJOS',
-      identificacion1: '',
-      identificacion2: '',
-      nombreAnimal: '',
-      sexo: 'H',
-      fechaNacimiento: '',
-      capa: vacantPlaza.tipo === 'BOVINO' ? 'OTRO' : 'TORDO',
-      estadoPresencia: 'DENTRO',
-      documentos: [],
-      anotaciones: [],
-      creadoEn: new Date().toISOString(),
-      actualizadoEn: new Date().toISOString(),
+      tipo: vacantPlaza.tipo,
+      campana: vacantPlaza.campana || activeCampaign,
+      replaceAnimalId: vacantPlaza.id,
     });
     setIsAnimalModalOpen(true);
   };
@@ -847,6 +858,12 @@ export default function App() {
                   setEquinoSubView('SEMENTALES');
                   updateBrowserUrl({ tab: 'EQUINO', subView: 'SEMENTALES' });
                 }}
+                onOpenBatchDocument={() =>
+                  setBatchDocConfig({
+                    isOpen: true,
+                    defaultEspecieFilter: 'EQUINO',
+                  })
+                }
                 onSwapPlazas={handleSwapPlazas}
               />
             ) : (
@@ -865,6 +882,15 @@ export default function App() {
                 onRegisterMovement={handleRegisterStallionMovementClick}
                 onUpdateMovement={handleUpdateMovement}
                 onDeleteMovement={handleDeleteMovement}
+                onLinkDocumentToOthers={(doc, ownerName, stallionId) =>
+                  setBatchDocConfig({
+                    isOpen: true,
+                    defaultEspecieFilter: 'TODOS',
+                    initialOwnerName: ownerName,
+                    existingDoc: doc,
+                    sourceEntityId: stallionId,
+                  })
+                }
                 focusedStallionId={focusedStallionId}
                 onClearFocusedStallion={() => setFocusedStallionId(null)}
                 onBack={() => {
@@ -900,6 +926,12 @@ export default function App() {
                   setBovinoSubView('SEMENTALES');
                   updateBrowserUrl({ tab: 'BOVINO', subView: 'SEMENTALES' });
                 }}
+                onOpenBatchDocument={() =>
+                  setBatchDocConfig({
+                    isOpen: true,
+                    defaultEspecieFilter: 'BOVINO',
+                  })
+                }
                 onSwapPlazas={handleSwapPlazas}
               />
             ) : (
@@ -918,6 +950,15 @@ export default function App() {
                 onRegisterMovement={handleRegisterStallionMovementClick}
                 onUpdateMovement={handleUpdateMovement}
                 onDeleteMovement={handleDeleteMovement}
+                onLinkDocumentToOthers={(doc, ownerName, stallionId) =>
+                  setBatchDocConfig({
+                    isOpen: true,
+                    defaultEspecieFilter: 'TODOS',
+                    initialOwnerName: ownerName,
+                    existingDoc: doc,
+                    sourceEntityId: stallionId,
+                  })
+                }
                 focusedStallionId={focusedStallionId}
                 onClearFocusedStallion={() => setFocusedStallionId(null)}
                 onBack={() => {
@@ -1067,9 +1108,13 @@ export default function App() {
       {isAnimalModalOpen && (
         <AnimalModal
           isOpen={isAnimalModalOpen}
-          onClose={() => setIsAnimalModalOpen(false)}
+          onClose={() => {
+            setIsAnimalModalOpen(false);
+            setAnimalModalPrefill(null);
+          }}
           onSave={handleSaveAnimal}
           initialAnimal={editingAnimal}
+          plazaPrefill={animalModalPrefill}
           existingAnimals={animals}
           defaultTipo={currentTab === 'BOVINO' ? 'BOVINO' : 'EQUINO'}
           defaultCampana={activeCampaign}
@@ -1078,8 +1123,22 @@ export default function App() {
           movements={movements}
           initialTab={animalModalInitialTab}
           onRegisterMovement={handleRegisterMovementClick}
+          onReoccupyPlaza={(a) => {
+            setIsAnimalModalOpen(false);
+            setAnimalModalPrefill(null);
+            setAssigningVacantPlaza(a);
+          }}
           onUpdateMovement={handleUpdateMovement}
           onDeleteMovement={handleDeleteMovement}
+          onLinkDocumentToOthers={(doc, ownerName, animalId) =>
+            setBatchDocConfig({
+              isOpen: true,
+              defaultEspecieFilter: 'TODOS',
+              initialOwnerName: ownerName,
+              existingDoc: doc,
+              sourceEntityId: animalId,
+            })
+          }
         />
       )}
 
@@ -1097,6 +1156,10 @@ export default function App() {
           onEdit={(animal) => {
             setIsDetailModalOpen(false);
             handleEditAnimalClick(animal);
+          }}
+          onReoccupyPlaza={(animal) => {
+            setIsDetailModalOpen(false);
+            setAssigningVacantPlaza(animal);
           }}
           movements={movements}
           onOpenEntrada={(_remesaId) => {
@@ -1140,11 +1203,8 @@ export default function App() {
           isOpen={!!assigningVacantPlaza}
           onClose={() => setAssigningVacantPlaza(null)}
           vacantPlaza={assigningVacantPlaza}
-          candidateAnimals={StorageService.getReentryCandidates(
-            assigningVacantPlaza.propietario,
-            assigningVacantPlaza.tipo
-          )}
-          currentUser={currentUser}
+          allAnimals={animals}
+          currentUser={currentUser!}
           onConfirmReentry={handleConfirmReentry}
           onOpenCreateNew={handleOpenCreateNewForPlaza}
         />
@@ -1162,6 +1222,35 @@ export default function App() {
           activeCampaign={activeCampaign}
           currentUser={currentUser!}
           onConfirmRestore={handleConfirmRestoreAnimal}
+        />
+      )}
+
+      {/* 7. Subir o Vincular Documento Compartido Multi-Animal */}
+      {batchDocConfig.isOpen && (
+        <BatchDocumentModal
+          isOpen={batchDocConfig.isOpen}
+          onClose={() => setBatchDocConfig({ isOpen: false })}
+          activeCampaign={activeCampaign}
+          animals={animals}
+          stallions={stallions}
+          owners={owners}
+          defaultEspecieFilter={batchDocConfig.defaultEspecieFilter}
+          initialOwnerName={batchDocConfig.initialOwnerName}
+          existingDoc={batchDocConfig.existingDoc}
+          sourceEntityId={batchDocConfig.sourceEntityId}
+          onCompleted={({ updatedAnimals, updatedStallions }) => {
+            if (updatedAnimals.length > 0) {
+              const updatedMap = new Map(updatedAnimals.map((a) => [a.id, a]));
+              setAnimals((prev) => prev.map((a) => updatedMap.get(a.id) || a));
+              if (editingAnimal && updatedMap.has(editingAnimal.id)) {
+                setEditingAnimal(updatedMap.get(editingAnimal.id)!);
+              }
+            }
+            if (updatedStallions.length > 0) {
+              const updatedStMap = new Map(updatedStallions.map((s) => [s.id, s]));
+              setStallions((prev) => prev.map((s) => updatedStMap.get(s.id) || s));
+            }
+          }}
         />
       )}
 
