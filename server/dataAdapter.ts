@@ -604,6 +604,31 @@ export const dataAdapter = {
     return true;
   },
 
+  async updateAnimalPlazasBatch(
+    updates: Array<{ id: string; plazaNumero: string; anotaciones?: any[] }>
+  ): Promise<void> {
+    const nowIso = new Date().toISOString();
+    const chunkSize = 10;
+    for (let i = 0; i < updates.length; i += chunkSize) {
+      const slice = updates.slice(i, i + chunkSize);
+      await Promise.all(
+        slice.map(async (item) => {
+          const payload: Record<string, any> = {
+            plaza_numero: toUpperClean(item.plazaNumero),
+            actualizado_en: nowIso,
+          };
+          if (item.anotaciones !== undefined) {
+            payload.anotaciones_json = JSON.stringify(
+              item.anotaciones.map((a) => ({ ...a, texto: toUpperClean(a.texto) }))
+            );
+          }
+          const { error } = await supabase.from('animals').update(payload).eq('id', item.id);
+          if (error) throw error;
+        })
+      );
+    }
+  },
+
   // 5. PROPIETARIOS / GANADEROS
   async getOwners(campana?: string): Promise<Owner[]> {
     let query = supabase.from('owners').select('*').order('nombre_completo', { ascending: true });
@@ -1356,14 +1381,11 @@ export const dataAdapter = {
       .from('entradas_animales')
       .select('*, entradas_remesas(titulo_oficial, dias_texto, estado, fecha_envio_email, fechas_json), entradas_personas(nombre_apellidos, matriculas, fecha, dia_semana)');
 
-    if (animal && (animal.identificacion1 || animal.plazaNumero)) {
-      const orClauses: string[] = [`animal_id.eq.${animal.id}`];
-      if (animal.identificacion1) {
-        orClauses.push(`identificacion_chip.eq.${animal.identificacion1}`);
-      }
-      if (animal.plazaNumero) {
-        orClauses.push(`plaza_numero.eq.${animal.plazaNumero}`);
-      }
+    if (animal && animal.identificacion1) {
+      const orClauses: string[] = [
+        `animal_id.eq.${animal.id}`,
+        `identificacion_chip.eq.${animal.identificacion1}`,
+      ];
       query = query.or(orClauses.join(','));
     } else {
       query = query.eq('animal_id', animalId);

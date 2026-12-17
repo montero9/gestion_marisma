@@ -122,6 +122,37 @@ export const CAPAS_PELAJES: string[] = [
   'ZAÍNO OSCURO',
 ];
 
+export interface ParsedPlazaCode {
+  prefix: string;
+  num: number;
+  padLen: number;
+}
+
+/**
+ * Parsea un código de plaza como HI042 o HIN007 en prefijo, número y longitud de ceros
+ */
+export function parsePlazaCode(plazaNumero?: string): ParsedPlazaCode | null {
+  if (!plazaNumero) return null;
+  const clean = plazaNumero.trim().toUpperCase();
+  const match = clean.match(/^([A-Z]+)(\d+)$/);
+  if (!match) return null;
+  const num = parseInt(match[2], 10);
+  if (Number.isNaN(num) || num < 1) return null;
+  return {
+    prefix: match[1],
+    num,
+    padLen: Math.max(3, match[2].length),
+  };
+}
+
+/**
+ * Formatea un prefijo y número de plaza manteniendo el relleno mínimo de ceros (ej. HI042)
+ */
+export function formatPlazaCode(prefix: string, num: number, padLen = 3): string {
+  const cleanPrefix = prefix.trim().toUpperCase();
+  return `${cleanPrefix}${String(Math.max(1, num)).padStart(Math.max(3, padLen), '0')}`;
+}
+
 /**
  * Calcula el siguiente número de plaza correlativo asegurando el prefijo HI o HIN
  * Busca el número más alto existente con formato HIxxx o HINxxx y suma 1, rellenando con ceros (ej. HI001... / HIN001...)

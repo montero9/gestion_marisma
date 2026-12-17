@@ -586,6 +586,372 @@ app.post('/api/animals/swap', async (req: AuthenticatedRequest, res) => {
   }
 });
 
+function parseServerPlazaCode(plazaNumero?: string): { prefix: string; num: number; padLen: number } | null {
+  if (!plazaNumero) return null;
+  const clean = plazaNumero.trim().toUpperCase();
+  const match = clean.match(/^([A-Z]+)(\d+)$/);
+  if (!match) return null;
+  const num = parseInt(match[2], 10);
+  if (Number.isNaN(num) || num < 1) return null;
+  return {
+    prefix: match[1],
+    num,
+    padLen: Math.max(3, match[2].length),
+  };
+}
+
+function formatServerPlazaCode(prefix: string, num: number, padLen = 3): string {
+  return `${prefix.trim().toUpperCase()}${String(Math.max(1, num)).padStart(Math.max(3, padLen), '0')}`;
+}
+
+function buildReservedPlazaAnimal(params: {
+  id: string;
+  tipo: 'EQUINO' | 'BOVINO';
+  campana: string;
+  plazaNumero: string;
+  propietario: string;
+  autor: string;
+  nota: string;
+}): Animal {
+  const nowIso = new Date().toISOString();
+  const todayStr = getTodayDDMMYYYY();
+  return {
+    id: params.id,
+    tipo: params.tipo,
+    campana: params.campana,
+    plazaNumero: params.plazaNumero,
+    propietario: params.propietario,
+    finca: 'HINOJOS',
+    identificacion1: '',
+    identificacion2: '',
+    nombreAnimal: 'PLAZA VACANTE',
+    sexo: 'H',
+    fechaNacimiento: '',
+    capa: '',
+    fechaUltimaRevision: todayStr,
+    estadoPresencia: 'PLAZA_VACANTE',
+    esPlazaVacante: true,
+    fechaSalidaMarisma: todayStr,
+    documentos: [],
+    anotaciones: [
+      {
+        id: `ant-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        fecha: todayStr,
+        autor: params.autor,
+        categoria: 'DOCUMENTAL',
+        texto: params.nota,
+      },
+    ],
+    creadoEn: nowIso,
+    actualizadoEn: nowIso,
+  };
+}
+
+app.post('/api/animals/reserve-plazas', async (req: AuthenticatedRequest, res) => {
+  try {
+    const {
+      campana,
+      tipo,
+      propietario,
+      prefix: requestedPrefix,
+      startNumber: requestedStart,
+      count: requestedCount,
+    } = req.body || {};
+
+    const cleanCampana = String(campana || '').trim();
+    const cleanTipo = tipo === 'BOVINO' ? 'BOVINO' : 'EQUINO';
+    const cleanPropietario = String(propietario || '').trim().toUpperCase();
+    const count = parseInt(String(requestedCount ?? 1), 10);
+
+    if (!cleanCampana) return res.status(400).json({ error: 'La campaña es obligatoria' });
+    if (!cleanPropietario) return res.status(400).json({ error: 'El propietario es obligatorio' });
+    if (Number.isNaN(count) || count < 1 || count > 100) {
+      return res.status(400).json({ error: 'La cantidad de plazas debe estar entre 1 y 100' });
+    }
+
+    const prefix = String(requestedPrefix || (cleanTipo === 'BOVINO' ? 'HIN' : 'HI'))
+      .trim()
+      .toUpperCase();
+    const existing = await dataAdapter.getAnimals(cleanCampana);
+    const occupiedSet = new Set(
+      existing.map((a) => (a.plazaNumero || '').trim().toUpperCase()).filter(Boolean)
+    );
+
+    let maxNum = 0;
+    let maxPadLen = 3;
+    for (const a of existing) {
+      const parsed = parseServerPlazaCode(a.plazaNumero);
+      if (parsed && parsed.prefix === prefix) {
+        if (parsed.num > maxNum) maxNum = parsed.num;
+        if (parsed.padLen > maxPadLen) maxPadLen = parsed.padLen;
+      }
+    }
+
+    const startNumber =
+      requestedStart !== undefined && requestedStart !== null && Number(requestedStart) >= 1
+        ? parseInt(String(requestedStart), 10)
+        : maxNum + 1;
+
+    const targetCodes: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const code = formatServerPlazaCode(prefix, startNumber + i, maxPadLen);
+      if (occupiedSet.has(code)) {
+        return res.status(409).json({
+          error: `La plaza ${code} ya existe en la campaña ${cleanCampana}. Elige otro número inicial o libera primero esa plaza.`,
+        });
+      }
+      targetCodes.push(code);
+    }
+
+    const autor = req.user?.username || 'Administrador';
+    const baseTs = Date.now();
+    const reserved: Animal[] = [];
+    for (let i = 0; i < targetCodes.length; i++) {
+      const code = targetCodes[i];
+      const slot = buildReservedPlazaAnimal({
+        id: `vacante-${baseTs}-${i}-${code.toLowerCase()}`,
+        tipo: cleanTipo,
+        campana: cleanCampana,
+        plazaNumero: code,
+        propietario: cleanPropietario,
+        autor,
+        nota: `Plaza ${code} reservada libre a nombre de ${cleanPropietario}.`,
+      });
+      const saved = await dataAdapter.saveAnimal(slot);
+      reserved.push(saved);
+    }
+
+    await auditLog(req, 'RESERVA_PLAZAS', 'ANIMAL', `${targetCodes[0]}..${targetCodes[targetCodes.length - 1]}`, {
+      campana: cleanCampana,
+      tipo: cleanTipo,
+      propietario: cleanPropietario,
+      cantidad: count,
+      plazas: targetCodes,
+    });
+
+    res.status(201).json({ success: true, reserved });
+  } catch (error: any) {
+    console.error('Error en POST /api/animals/reserve-plazas:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/animals/reorder-plazas', async (req: AuthenticatedRequest, res) => {
+  try {
+    const {
+      mode,
+      campana,
+      tipo,
+      prefix: requestedPrefix,
+      targetNumber: rawTarget,
+      propietario,
+      reserveSlot = true,
+      stopAtNumber: rawStopAt,
+    } = req.body || {};
+
+    const cleanMode = mode === 'CLOSE' ? 'CLOSE' : mode === 'OPEN' ? 'OPEN' : null;
+    const cleanCampana = String(campana || '').trim();
+    const cleanTipo = tipo === 'BOVINO' ? 'BOVINO' : 'EQUINO';
+    const targetNumber = parseInt(String(rawTarget), 10);
+    const stopAtNumber =
+      rawStopAt !== undefined && rawStopAt !== null && String(rawStopAt).trim() !== ''
+        ? parseInt(String(rawStopAt), 10)
+        : null;
+
+    if (!cleanMode) return res.status(400).json({ error: 'Modo inválido (use OPEN o CLOSE)' });
+    if (!cleanCampana) return res.status(400).json({ error: 'La campaña es obligatoria' });
+    if (Number.isNaN(targetNumber) || targetNumber < 1) {
+      return res.status(400).json({ error: 'El número de plaza indicado no es válido' });
+    }
+
+    const prefix = String(requestedPrefix || (cleanTipo === 'BOVINO' ? 'HIN' : 'HI'))
+      .trim()
+      .toUpperCase();
+    const allAnimals = await dataAdapter.getAnimals(cleanCampana);
+    const samePrefix = allAnimals
+      .map((animal) => ({
+        animal,
+        parsed: parseServerPlazaCode(animal.plazaNumero),
+      }))
+      .filter((item): item is { animal: Animal; parsed: { prefix: string; num: number; padLen: number } } =>
+        Boolean(item.parsed && item.parsed.prefix === prefix)
+      );
+
+    const autor = req.user?.username || 'Administrador';
+    const todayStr = getTodayDDMMYYYY();
+
+    if (cleanMode === 'OPEN') {
+      const cleanPropietario = String(propietario || '').trim().toUpperCase();
+      if (reserveSlot && !cleanPropietario) {
+        return res.status(400).json({ error: 'Debe indicar el propietario al reservar el hueco' });
+      }
+
+      let vacantToConsume: Animal | null = null;
+      if (stopAtNumber !== null) {
+        if (stopAtNumber <= targetNumber) {
+          return res.status(400).json({ error: 'La plaza límite debe ser posterior al hueco inicial.' });
+        }
+        const atLimit = samePrefix.find((x) => x.parsed.num === stopAtNumber);
+        if (atLimit) {
+          const isVacant = Boolean(
+            atLimit.animal.esPlazaVacante || atLimit.animal.estadoPresencia === 'PLAZA_VACANTE'
+          );
+          if (!isVacant) {
+            return res.status(409).json({
+              error: `La plaza ${formatServerPlazaCode(prefix, stopAtNumber)} está ocupada y no puede usarse como tope libre.`,
+            });
+          }
+          vacantToConsume = atLimit.animal;
+        }
+      }
+
+      const toShift = samePrefix
+        .filter((x) => x.parsed.num >= targetNumber && (stopAtNumber === null || x.parsed.num < stopAtNumber))
+        .sort((a, b) => b.parsed.num - a.parsed.num);
+
+      if (vacantToConsume) {
+        await dataAdapter.deleteAnimal(vacantToConsume.id);
+      }
+
+      const updates = toShift.map(({ animal, parsed }) => {
+        const nextPlaza = formatServerPlazaCode(prefix, parsed.num + 1, parsed.padLen);
+        return {
+          id: animal.id,
+          plazaNumero: nextPlaza,
+          anotaciones: [
+            ...(animal.anotaciones || []),
+            {
+              id: `ant-${Date.now()}-${parsed.num}`,
+              fecha: todayStr,
+              autor,
+              categoria: 'DOCUMENTAL',
+              texto: `Reordenación correlativa (+1): pasa de ${animal.plazaNumero} a ${nextPlaza} al abrir hueco en ${formatServerPlazaCode(prefix, targetNumber, parsed.padLen)}.`,
+            },
+          ],
+        };
+      });
+
+      if (updates.length > 0) {
+        await dataAdapter.updateAnimalPlazasBatch(updates);
+      }
+
+      const maxPad = samePrefix.reduce((acc, x) => Math.max(acc, x.parsed.padLen), 3);
+      const openedCode = formatServerPlazaCode(prefix, targetNumber, maxPad);
+      let createdSlot: Animal | null = null;
+
+      if (reserveSlot) {
+        createdSlot = await dataAdapter.saveAnimal(
+          buildReservedPlazaAnimal({
+            id: `vacante-${Date.now()}-${openedCode.toLowerCase()}`,
+            tipo: cleanTipo,
+            campana: cleanCampana,
+            plazaNumero: openedCode,
+            propietario: cleanPropietario,
+            autor,
+            nota: `Hueco abierto correlativamente en ${openedCode} para ${cleanPropietario}.`,
+          })
+        );
+      }
+
+      await auditLog(req, 'ABRIR_HUECO_PLAZA', 'ANIMAL', openedCode, {
+        campana: cleanCampana,
+        tipo: cleanTipo,
+        plazaAbierta: openedCode,
+        desplazados: updates.length,
+        reservada: Boolean(createdSlot),
+      });
+
+      return res.json({
+        success: true,
+        mode: 'OPEN',
+        targetPlaza: openedCode,
+        shiftedCount: updates.length,
+        createdSlot,
+      });
+    }
+
+    // Modo CLOSE: cerrar hueco en targetNumber bajando -1 los posteriores
+    const maxPad = samePrefix.reduce((acc, x) => Math.max(acc, x.parsed.padLen), 3);
+    const closedCode = formatServerPlazaCode(prefix, targetNumber, maxPad);
+    const atTarget = samePrefix.find((x) => x.parsed.num === targetNumber);
+
+    if (atTarget && !atTarget.animal.esPlazaVacante && atTarget.animal.estadoPresencia !== 'PLAZA_VACANTE') {
+      const occupantLabel = atTarget.animal.nombreAnimal || atTarget.animal.identificacion1 || atTarget.animal.id;
+      return res.status(409).json({
+        error: `No se puede cerrar la plaza ${closedCode} porque está ocupada por "${occupantLabel}". Elimina o reubica ese animal antes.`,
+      });
+    }
+
+    if (stopAtNumber !== null && stopAtNumber <= targetNumber) {
+      return res.status(400).json({ error: 'La plaza límite debe ser posterior al hueco a cerrar.' });
+    }
+
+    const toShiftDown = samePrefix
+      .filter((x) => x.parsed.num > targetNumber && (stopAtNumber === null || x.parsed.num <= stopAtNumber))
+      .sort((a, b) => a.parsed.num - b.parsed.num);
+
+    const shiftingIds = new Set(toShiftDown.map((x) => x.animal.id));
+    if (atTarget) shiftingIds.add(atTarget.animal.id);
+
+    const collision = toShiftDown.find((item) => {
+      const destCode = formatServerPlazaCode(prefix, item.parsed.num - 1, item.parsed.padLen);
+      return samePrefix.some(
+        (other) => !shiftingIds.has(other.animal.id) && (other.animal.plazaNumero || '').trim().toUpperCase() === destCode
+      );
+    });
+
+    if (collision) {
+      const destCode = formatServerPlazaCode(prefix, collision.parsed.num - 1, collision.parsed.padLen);
+      return res.status(409).json({
+        error: `Conflicto al compactar: la plaza de destino ${destCode} ya está ocupada fuera del rango seleccionado.`,
+      });
+    }
+
+    if (atTarget) {
+      await dataAdapter.deleteAnimal(atTarget.animal.id);
+    }
+
+    const downUpdates = toShiftDown.map(({ animal, parsed }) => {
+      const nextPlaza = formatServerPlazaCode(prefix, parsed.num - 1, parsed.padLen);
+      return {
+        id: animal.id,
+        plazaNumero: nextPlaza,
+        anotaciones: [
+          ...(animal.anotaciones || []),
+          {
+            id: `ant-${Date.now()}-${parsed.num}`,
+            fecha: todayStr,
+            autor,
+            categoria: 'DOCUMENTAL',
+            texto: `Reordenación correlativa (-1): pasa de ${animal.plazaNumero} a ${nextPlaza} al cerrar el hueco ${closedCode}.`,
+          },
+        ],
+      };
+    });
+
+    if (downUpdates.length > 0) {
+      await dataAdapter.updateAnimalPlazasBatch(downUpdates);
+    }
+
+    await auditLog(req, 'CERRAR_HUECO_PLAZA', 'ANIMAL', closedCode, {
+      campana: cleanCampana,
+      tipo: cleanTipo,
+      huecoCerrado: closedCode,
+      desplazados: downUpdates.length,
+    });
+
+    res.json({
+      success: true,
+      mode: 'CLOSE',
+      targetPlaza: closedCode,
+      shiftedCount: downUpdates.length,
+    });
+  } catch (error: any) {
+    console.error('Error en POST /api/animals/reorder-plazas:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // Documentos y anotaciones compartidos (animales y sementales)
 function registerEntityDocAndNoteRoutes<
   T extends {

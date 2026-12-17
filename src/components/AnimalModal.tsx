@@ -9,6 +9,8 @@ import { DocumentViewerModal, DocumentToView } from './DocumentViewerModal';
 import {
   CAPAS_PELAJES,
   getNextPlazaNumber,
+  parsePlazaCode,
+  formatPlazaCode,
   toInputDate,
   fromInputDate,
 } from '../constants/capas';
@@ -56,6 +58,14 @@ interface AnimalModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSave: (animal: Animal, replacePlazaId?: string) => void;
+  onReservePlazas?: (payload: {
+    campana: string;
+    tipo: AnimalType;
+    propietario: string;
+    prefix: 'HI' | 'HIN';
+    startNumber: number;
+    count: number;
+  }) => Promise<void>;
   initialAnimal?: Animal | null;
   plazaPrefill?: PlazaPrefillData | null;
   existingAnimals?: Animal[];
@@ -76,6 +86,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
   isOpen,
   onClose,
   onSave,
+  onReservePlazas,
   initialAnimal,
   plazaPrefill = null,
   existingAnimals = [],
@@ -113,6 +124,14 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
       return () => clearTimeout(timer);
     }
   }, [isOpen, isEditing]);
+
+  // Reserve Mode State (solo disponible al crear desde + NUEVO ANIMAL)
+  const [creationMode, setCreationMode] = useState<'ANIMAL' | 'RESERVE'>('ANIMAL');
+  const [reserveOwner, setReserveOwner] = useState('');
+  const [isReserveOwnerDropdownOpen, setIsReserveOwnerDropdownOpen] = useState(false);
+  const [reserveCount, setReserveCount] = useState<number>(1);
+  const [reserveStartNumber, setReserveStartNumber] = useState<number>(1);
+  const [isReservingPlazas, setIsReservingPlazas] = useState(false);
 
   // Active Tab
   const [activeTab, setActiveTab] = useState<AnimalModalTab>(initialTab);
@@ -509,6 +528,15 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
         setActiveTab(initialAnimal ? initialTab : 'DATOS');
       }
       setIsOwnerDropdownOpen(false);
+      setIsReserveOwnerDropdownOpen(false);
+      setIsReservingPlazas(false);
+      setCreationMode('ANIMAL');
+      setReserveOwner('');
+      setReserveCount(1);
+      const nextPrefPrefix = (initialAnimal?.tipo || plazaPrefill?.tipo || defaultTipo) === 'BOVINO' ? 'HIN' : 'HI';
+      const nextStr = getNextPlazaNumber(existingAnimals, initialAnimal?.campana || plazaPrefill?.campana || defaultCampana, nextPrefPrefix);
+      const parsedNext = parsePlazaCode(nextStr);
+      setReserveStartNumber(parsedNext?.num || 1);
     }
   }, [isOpen, initialAnimal, plazaPrefill, existingAnimals, defaultTipo, defaultCampana, initialTab]);
 
@@ -871,6 +899,68 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
     }
   };
 
+  const reservePrefix: 'HI' | 'HIN' = tipo === 'BOVINO' ? 'HIN' : 'HI';
+
+  const reservePreviewPlazas = useMemo(() => {
+    const safeCount = Math.max(1, Math.min(100, reserveCount || 1));
+    const safeStart = Math.max(1, reserveStartNumber || 1);
+    const occupiedSet = new Set(
+      existingAnimals
+        .filter((a) => a.campana === campana && a.plazaNumero)
+        .map((a) => a.plazaNumero.trim().toUpperCase())
+    );
+    const list: Array<{ code: string; conflict: boolean }> = [];
+    for (let i = 0; i < safeCount; i++) {
+      const code = formatPlazaCode(reservePrefix, safeStart + i, 3);
+      list.push({ code, conflict: occupiedSet.has(code) });
+    }
+    return list;
+  }, [existingAnimals, campana, reservePrefix, reserveStartNumber, reserveCount]);
+
+  const handleConfirmReserve = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onReservePlazas || isReservingPlazas) return;
+    const cleanOwner = reserveOwner.trim().toUpperCase();
+    if (!cleanOwner) {
+      dialogService.showWarning(
+        'Por favor selecciona un propietario oficial del censo para reservar las plazas.',
+        'Propietario Obligatorio'
+      );
+      return;
+    }
+    const matchedOwner = campaignOwners.find(
+      (o) => o.nombreCompleto.trim().toUpperCase() === cleanOwner
+    );
+    if (!matchedOwner) {
+      dialogService.showWarning(
+        'Debes seleccionar un propietario dado de alta en la aplicación.',
+        'Propietario No Válido'
+      );
+      return;
+    }
+    const conflictSlot = reservePreviewPlazas.find((p) => p.conflict);
+    if (conflictSlot) {
+      dialogService.showWarning(
+        `La plaza ${conflictSlot.code} ya existe en la campaña ${campana}. Ajusta el número inicial o utiliza "Reordenar Plazas" para abrir hueco.`,
+        'Plaza Existente'
+      );
+      return;
+    }
+    try {
+      setIsReservingPlazas(true);
+      await onReservePlazas({
+        campana,
+        tipo,
+        propietario: matchedOwner.nombreCompleto,
+        prefix: reservePrefix,
+        startNumber: Math.max(1, reserveStartNumber || 1),
+        count: Math.max(1, Math.min(100, reserveCount || 1)),
+      });
+    } finally {
+      setIsReservingPlazas(false);
+    }
+  };
+
   // Submit
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1091,6 +1181,168 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
           </button>
         </div>
 
+        {/* Tab Navigation o Selector Alta / Reservar */}
+        {!isEditing && !plazaPrefill && onReservePlazas && (
+          <div className="bg-emerald-50/70 border-b border-emerald-200 px-5 py-2.5 flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold text-emerald-900 mr-1">Modo:</span>
+            <button
+              type="button"
+              onClick={() => setCreationMode('ANIMAL')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                creationMode === 'ANIMAL'
+                  ? 'bg-[#008744] text-white shadow-xs'
+                  : 'bg-white text-gray-700 border border-gray-300 hover:bg-gray-50'
+              }`}
+            >
+              Alta de Animal
+            </button>
+            <button
+              type="button"
+              onClick={() => setCreationMode('RESERVE')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                creationMode === 'RESERVE'
+                  ? 'bg-[#008744] text-white shadow-xs'
+                  : 'bg-white text-gray-700 border border-gray-300 hover:bg-gray-50'
+              }`}
+            >
+              Reservar Plazas (Libre)
+            </button>
+          </div>
+        )}
+
+        {creationMode === 'RESERVE' && !isEditing && !plazaPrefill && onReservePlazas ? (
+          <form onSubmit={handleConfirmReserve} className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
+            <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-950 space-y-1">
+              <p className="font-bold">Reserva correlativa de huecos sin datos de animal</p>
+              <p className="text-amber-900">
+                Crea una o varias plazas seguidas con estado <strong>Libre</strong> a nombre de un
+                propietario para conservar su numeración correlativa. Más adelante podrás rellenar cada
+                una pulsando <strong>Reocupar</strong>.
+              </p>
+            </div>
+
+            <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+              <label className="block text-xs font-bold text-gray-700">
+                Propietario / Ganadero Oficial *
+              </label>
+              <OwnerSearchSelect
+                owners={campaignOwners}
+                value={reserveOwner}
+                campana={campana}
+                isOpen={isReserveOwnerDropdownOpen}
+                onOpenChange={setIsReserveOwnerDropdownOpen}
+                onSelect={setReserveOwner}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Número de huecos a reservar *
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={reserveCount}
+                    onChange={(e) => setReserveCount(Math.max(1, Math.min(100, parseInt(e.target.value, 10) || 1)))}
+                    className="w-24 text-sm font-mono font-bold px-3 py-2 border border-gray-300 rounded-lg bg-white text-center"
+                    required
+                  />
+                  <div className="flex items-center gap-1">
+                    {[1, 2, 3, 4, 5].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setReserveCount(preset)}
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                          reserveCount === preset
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Empezar en el número ({reservePrefix}...) *
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  value={reserveStartNumber}
+                  onChange={(e) => setReserveStartNumber(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                  className="w-full text-sm font-mono font-bold px-3 py-2 border border-gray-300 rounded-lg bg-white"
+                  required
+                />
+                <span className="text-[10px] text-gray-500 mt-0.5 block">
+                  Sugerido automáticamente tras la última plaza registrada.
+                </span>
+              </div>
+            </div>
+
+            <div className="p-4 bg-white border border-gray-200 rounded-xl space-y-2">
+              <div className="text-xs font-bold text-gray-700">
+                Vista previa de plazas que quedarán reservadas como &quot;Libre&quot; ({reservePreviewPlazas.length}):
+              </div>
+              <div className="flex flex-wrap gap-2 max-h-40 overflow-y-auto py-1">
+                {reservePreviewPlazas.map((slot) => (
+                  <span
+                    key={slot.code}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono font-bold border ${
+                      slot.conflict
+                        ? 'bg-rose-50 text-rose-800 border-rose-300'
+                        : 'bg-rose-50/40 text-gray-900 border-rose-200'
+                    }`}
+                  >
+                    <span>{slot.code}</span>
+                    <span
+                      className={`text-[10px] font-sans px-1.5 py-0.2 rounded-full ${
+                        slot.conflict ? 'bg-rose-600 text-white' : 'bg-rose-100 text-rose-800'
+                      }`}
+                    >
+                      {slot.conflict ? 'Ocupada' : 'Libre'}
+                    </span>
+                  </span>
+                ))}
+              </div>
+              {reservePreviewPlazas.some((p) => p.conflict) && (
+                <p className="text-[11px] font-bold text-rose-700">
+                  Hay plazas marcadas como &quot;Ocupada&quot;. Cambia el número inicial o usa &quot;Reordenar Plazas&quot; si necesitas abrir un hueco intermedio.
+                </p>
+              )}
+            </div>
+
+            <div className="pt-4 border-t border-gray-200 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={handleClose}
+                className="px-4 py-2 text-xs sm:text-sm font-semibold text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={isReservingPlazas || reservePreviewPlazas.some((p) => p.conflict)}
+                className="flex items-center gap-2 px-5 py-2.5 bg-[#008744] hover:bg-[#00743a] disabled:bg-gray-300 disabled:text-gray-500 text-white text-xs sm:text-sm font-bold rounded-lg shadow-sm transition cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                <span>
+                  {isReservingPlazas
+                    ? 'Reservando...'
+                    : `Reservar ${reservePreviewPlazas.length} ${reservePreviewPlazas.length === 1 ? 'Plaza' : 'Plazas'}`}
+                </span>
+              </button>
+            </div>
+          </form>
+        ) : (
+        <>
         {/* Tab Navigation */}
         <div className="flex border-b border-gray-200 bg-gray-50 px-5 pt-2 gap-2 overflow-x-auto text-xs sm:text-sm font-semibold">
           <button
@@ -2631,6 +2883,8 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
             </button>
           </div>
         </form>
+        </>
+        )}
       </div>
 
       {/* Visor Oficial de Documentos */}

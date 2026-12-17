@@ -6,6 +6,7 @@ import { Header, NavTab } from './components/Header';
 import { Footer } from './components/Footer';
 import { AnimalTable } from './components/AnimalTable';
 import { AnimalModal, PlazaPrefillData } from './components/AnimalModal';
+import { ReorderPlazasPayload } from './components/ReorderPlazasModal';
 import { AnimalDetailModal } from './components/AnimalDetailModal';
 import { MovementModal } from './components/MovementModal';
 import { BatchDocumentModal } from './components/BatchDocumentModal';
@@ -531,6 +532,77 @@ export default function App() {
     }
   };
 
+  const handleReservePlazas = async (payload: {
+    campana: string;
+    tipo: AnimalType;
+    propietario: string;
+    prefix: 'HI' | 'HIN';
+    startNumber: number;
+    count: number;
+  }) => {
+    try {
+      const res = await ApiService.reservePlazas(payload);
+      setIsAnimalModalOpen(false);
+      setAnimalModalPrefill(null);
+      const updatedList = await ApiService.getAnimals();
+      setAnimals(updatedList);
+      const codes = res.reserved.map((a) => a.plazaNumero).join(', ');
+      dialogService.showSuccess(
+        `Se ${res.reserved.length === 1 ? 'ha reservado la plaza' : 'han reservado las plazas'} ${codes} como Libre a nombre de ${payload.propietario}.`,
+        'Plazas Reservadas'
+      );
+    } catch (e: any) {
+      dialogService.showError(
+        e.message || 'No se pudieron reservar las plazas en la base de datos municipal.',
+        'Error al Reservar Plazas'
+      );
+      throw e;
+    }
+  };
+
+  const handleReorderPlazas = async (payload: ReorderPlazasPayload) => {
+    try {
+      const res = await ApiService.reorderPlazas({
+        mode: payload.mode,
+        campana: payload.campana,
+        tipo: payload.tipo,
+        prefix: payload.prefix,
+        targetNumber: payload.targetNumber,
+        propietario: payload.propietario,
+        reserveSlot: payload.reserveSlot,
+        stopAtNumber: payload.stopAtNumber,
+      });
+      const updatedList = await ApiService.getAnimals();
+      setAnimals(updatedList);
+
+      if (payload.mode === 'OPEN' && payload.openCreateAfter) {
+        setEditingAnimal(null);
+        setAnimalModalInitialTab('DATOS');
+        setAnimalModalPrefill({
+          plazaNumero: res.targetPlaza,
+          propietario: payload.propietario || '',
+          tipo: payload.tipo,
+          campana: payload.campana,
+        });
+        setIsAnimalModalOpen(true);
+        return;
+      }
+
+      dialogService.showSuccess(
+        payload.mode === 'OPEN'
+          ? `Se ha abierto hueco en ${res.targetPlaza} (desplazadas ${res.shiftedCount} plazas correlativamente).`
+          : `Se ha cerrado el hueco ${res.targetPlaza} (reordenadas ${res.shiftedCount} plazas hacia atrás).`,
+        'Plazas Reordenadas'
+      );
+    } catch (e: any) {
+      dialogService.showError(
+        e.message || 'No se pudieron reordenar las plazas en el servidor.',
+        'Error al Reordenar Plazas'
+      );
+      throw e;
+    }
+  };
+
   const handleOpenCreateNewForPlaza = (vacantPlaza: Animal) => {
     setEditingAnimal(null);
     setAnimalModalInitialTab('DATOS');
@@ -842,6 +914,7 @@ export default function App() {
                 tipo="EQUINO"
                 animals={animals}
                 owners={owners}
+                movements={movements}
                 campaigns={campaigns}
                 activeCampaign={activeCampaign}
                 currentUser={currentUser}
@@ -865,6 +938,7 @@ export default function App() {
                   })
                 }
                 onSwapPlazas={handleSwapPlazas}
+                onReorderPlazas={handleReorderPlazas}
               />
             ) : (
               <StallionsView
@@ -910,6 +984,7 @@ export default function App() {
                 tipo="BOVINO"
                 animals={animals}
                 owners={owners}
+                movements={movements}
                 campaigns={campaigns}
                 activeCampaign={activeCampaign}
                 currentUser={currentUser}
@@ -933,6 +1008,7 @@ export default function App() {
                   })
                 }
                 onSwapPlazas={handleSwapPlazas}
+                onReorderPlazas={handleReorderPlazas}
               />
             ) : (
               <StallionsView
@@ -1113,6 +1189,7 @@ export default function App() {
             setAnimalModalPrefill(null);
           }}
           onSave={handleSaveAnimal}
+          onReservePlazas={handleReservePlazas}
           initialAnimal={editingAnimal}
           plazaPrefill={animalModalPrefill}
           existingAnimals={animals}

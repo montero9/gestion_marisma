@@ -47,13 +47,32 @@ function escapeXml(str: any): string {
     .replace(/'/g, '&apos;');
 }
 
+// Parse YYYY-MM-DD or DD/MM/YYYY(YY) into a comparable numeric timestamp
+function parseMovementTimestamp(dateStr?: string): number {
+  if (!dateStr) return 0;
+  const trimmed = dateStr.trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+    const t = Date.parse(trimmed.slice(0, 10));
+    return Number.isNaN(t) ? 0 : t;
+  }
+  const br = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if (br) {
+    const yr = br[3].length === 2 ? `20${br[3]}` : br[3];
+    const t = Date.parse(`${yr}-${br[2].padStart(2, '0')}-${br[1].padStart(2, '0')}`);
+    return Number.isNaN(t) ? 0 : t;
+  }
+  return 0;
+}
+
 // Format date to DD/MM/YYYY or DD/MM/YY
 function formatDate(dateStr?: string, shortYear = false): string {
   if (!dateStr) return '';
   const trimmed = dateStr.trim();
   // Already DD/MM/YYYY or DD/MM/YY
-  if (/^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(trimmed)) {
-    return trimmed;
+  const slashMatch = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if (slashMatch) {
+    const y = shortYear ? slashMatch[3].slice(-2) : slashMatch[3];
+    return `${slashMatch[1].padStart(2, '0')}/${slashMatch[2].padStart(2, '0')}/${y}`;
   }
   // ISO date YYYY-MM-DD
   const match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -62,6 +81,39 @@ function formatDate(dateStr?: string, shortYear = false): string {
     return `${match[3]}/${match[2]}/${y}`;
   }
   return trimmed;
+}
+
+// Build label like "ENTRA 02/12/26" or "SALE 18/12/26" from the latest movement in campaign
+function formatLatestMovementCell(
+  entityId: string,
+  chip: string,
+  campaign: string,
+  movements: Movement[],
+  options?: { isVacant?: boolean; fechaSalidaMarisma?: string }
+): string {
+  const cleanChip = (chip || '').trim().toUpperCase();
+  const matched = movements
+    .filter((m) => {
+      if (m.campana && m.campana !== campaign) return false;
+      if (m.animalId === entityId) return true;
+      return Boolean(cleanChip && (m.identificacion1 || '').trim().toUpperCase() === cleanChip);
+    })
+    .sort((a, b) => {
+      const diff = parseMovementTimestamp(b.fecha) - parseMovementTimestamp(a.fecha);
+      if (diff !== 0) return diff;
+      return (b.id || '').localeCompare(a.id || '');
+    });
+
+  const latest = matched[0];
+  if (options?.isVacant) {
+    const vacantDate = formatDate(latest?.fecha || options.fechaSalidaMarisma, true);
+    return vacantDate ? `LIBRE ${vacantDate}` : 'LIBRE';
+  }
+  if (!latest) return '';
+
+  const verb = latest.tipoMovimiento === 'SALIDA' ? 'SALE' : 'ENTRA';
+  const dateStr = formatDate(latest.fecha, true);
+  return dateStr ? `${verb} ${dateStr}` : verb;
 }
 
 // Split owner full name into Nombre and Apellidos
@@ -202,6 +254,9 @@ const CUSTOM_STYLES_XML = `
 <style:style style:name="co_lrg" style:family="table-column">
   <style:table-column-properties style:column-width="8.0cm"/>
 </style:style>
+<style:style style:name="co_mov" style:family="table-column">
+  <style:table-column-properties style:column-width="3.6cm"/>
+</style:style>
 `;
 
 export interface GenerateOdsOptions {
@@ -265,10 +320,10 @@ export class OdsExportService {
     }
 
     // 3. Generar Hoja 1: EQUINOS [CAMPAÑA]
-    const sheet1Xml = OdsExportService.buildEquinosCampaignSheet(campaign, animals);
+    const sheet1Xml = OdsExportService.buildEquinosCampaignSheet(campaign, animals, movements);
 
     // 4. Generar Hoja 2: SEMENTALES EQUINOS [CAMPAÑA]
-    const sheet2Xml = OdsExportService.buildStallionsCampaignSheet(campaign, stallions);
+    const sheet2Xml = OdsExportService.buildStallionsCampaignSheet(campaign, stallions, movements);
 
     // 5. Generar Hoja 3: EXPEDIENTE POR ANIMAL (Histórico multi-campaña)
     const sheet3Xml = OdsExportService.buildExpedientesSheet(animals, movements);
@@ -462,7 +517,11 @@ export class OdsExportService {
   /**
    * Hoja 1: Censo de Equinos con Titulares y Crías en la Campaña Activa
    */
-  private static buildEquinosCampaignSheet(campaign: string, allAnimals: Animal[]): string {
+  private static buildEquinosCampaignSheet(
+    campaign: string,
+    allAnimals: Animal[],
+    movements: Movement[]
+  ): string {
     const list = allAnimals
       .filter((a) => a.tipo === 'EQUINO' && a.campana === campaign)
       .sort((a, b) => (a.plazaNumero || '').localeCompare(b.plazaNumero || '', undefined, { numeric: true }));
@@ -480,7 +539,7 @@ export class OdsExportService {
     out += `  <table:table-column table:style-name="co_sml"/>\n`; // Sexo
     out += `  <table:table-column table:style-name="co_plz"/>\n`; // FN
     out += `  <table:table-column table:style-name="co_med"/>\n`; // Capa
-    out += `  <table:table-column table:style-name="co_plz"/>\n`; // Fecha Ul RV
+    out += `  <table:table-column table:style-name="co_mov"/>\n`; // Ult. Movimiento
     out += `  <table:table-column table:style-name="co_sml"/>\n`; // Sep
     out += `  <table:table-column table:style-name="co_nom"/>\n`; // Propietario Rastra
     out += `  <table:table-column table:style-name="co_chp"/>\n`; // Chip Rastra
@@ -503,7 +562,7 @@ export class OdsExportService {
     out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>SEXO</text:p></table:table-cell>\n`;
     out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>FN</text:p></table:table-cell>\n`;
     out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>CAPA</text:p></table:table-cell>\n`;
-    out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>FECHA UL RV</text:p></table:table-cell>\n`;
+    out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>ULT. MOVIMIENTO</text:p></table:table-cell>\n`;
     out += `    <table:table-cell table:style-name="marisma-cell-center"/>\n`; // Espaciador
     out += `    <table:table-cell table:style-name="marisma-hdr-yellow" office:value-type="string"><text:p>PROPIETARIO RASTRA</text:p></table:table-cell>\n`;
     out += `    <table:table-cell table:style-name="marisma-hdr-yellow" office:value-type="string"><text:p>RASTRAS</text:p></table:table-cell>\n`;
@@ -528,8 +587,18 @@ export class OdsExportService {
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(a.nombreAnimal)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(a.sexo)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(formatDate(a.fechaNacimiento, true))}</text:p></table:table-cell>\n`;
+      const ultMovimientoText = formatLatestMovementCell(
+        a.id,
+        a.identificacion1,
+        campaign,
+        movements,
+        {
+          isVacant: Boolean(a.esPlazaVacante || a.estadoPresencia === 'PLAZA_VACANTE'),
+          fechaSalidaMarisma: a.fechaSalidaMarisma,
+        }
+      );
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(a.capa)}</text:p></table:table-cell>\n`;
-      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(formatDate(a.actualizadoEn, true))}</text:p></table:table-cell>\n`;
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(ultMovimientoText)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-center"/>\n`; // Separador
 
       // Rastra
@@ -560,7 +629,11 @@ export class OdsExportService {
   /**
    * Hoja 2: Sementales Reproductores de la Campaña Activa
    */
-  private static buildStallionsCampaignSheet(campaign: string, allStallions: Stallion[]): string {
+  private static buildStallionsCampaignSheet(
+    campaign: string,
+    allStallions: Stallion[],
+    movements: Movement[]
+  ): string {
     const list = allStallions
       .filter((s) => s.tipo === 'EQUINO' && s.campana === campaign)
       .sort((a, b) => {
@@ -589,7 +662,7 @@ export class OdsExportService {
     out += `  <table:table-column table:style-name="co_sml"/>\n`; // Sexo
     out += `  <table:table-column table:style-name="co_plz"/>\n`; // FN
     out += `  <table:table-column table:style-name="co_med"/>\n`; // Capa
-    out += `  <table:table-column table:style-name="co_plz"/>\n`; // Fecha RV
+    out += `  <table:table-column table:style-name="co_mov"/>\n`; // Ult. Movimiento
 
     // Fila 1: Título superior
     out += `  <table:table-row table:style-name="ro6">\n`;
@@ -607,7 +680,7 @@ export class OdsExportService {
     out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>SEXO</text:p></table:table-cell>\n`;
     out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>FN</text:p></table:table-cell>\n`;
     out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>CAPA</text:p></table:table-cell>\n`;
-    out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>FECHA UL RV</text:p></table:table-cell>\n`;
+    out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>ULT. MOVIMIENTO</text:p></table:table-cell>\n`;
     out += `  </table:table-row>\n`;
 
     // Filas de datos
@@ -617,10 +690,7 @@ export class OdsExportService {
       const chip = s.identificacionChip || (s as any).identificacion1 || '';
       const ueln = s.ueln || (s as any).identificacion2 || '';
       const sexo = (s as any).sexo || 'M';
-      const fechaRv =
-        (s.estadoPresencia === 'FUERA' ? s.fechaSalidaMarisma : s.fechaEntradaMarisma) ||
-        (s as any).fechaRevision ||
-        '';
+      const ultMovimientoText = formatLatestMovementCell(s.id, chip, campaign, movements);
 
       out += `  <table:table-row table:style-name="ro1">\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(nombreCompletoTitular)}</text:p></table:table-cell>\n`;
@@ -631,7 +701,7 @@ export class OdsExportService {
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(sexo)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(formatDate(s.fechaNacimiento, true))}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(s.capa)}</text:p></table:table-cell>\n`;
-      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(formatDate(fechaRv, true))}</text:p></table:table-cell>\n`;
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(ultMovimientoText)}</text:p></table:table-cell>\n`;
       out += `  </table:table-row>\n`;
     }
 

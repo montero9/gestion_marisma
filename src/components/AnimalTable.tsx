@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { Animal, AnimalType, Owner, User } from '../types/marisma';
+import { Animal, AnimalType, Movement, Owner, User } from '../types/marisma';
 import { CAPAS_PELAJES } from '../constants/capas';
 import {
   Search,
@@ -24,12 +24,14 @@ import {
   Files,
 } from 'lucide-react';
 import { SwapPlazasModal } from './SwapPlazasModal';
+import { ReorderPlazasModal, ReorderPlazasPayload } from './ReorderPlazasModal';
 import { formatDateDDMMYY } from '../utils/dateUtils';
 
 interface AnimalTableProps {
   tipo: AnimalType;
   animals: Animal[];
   owners: Owner[];
+  movements?: Movement[];
   campaigns?: string[];
   activeCampaign: string;
   currentUser?: User;
@@ -44,12 +46,14 @@ interface AnimalTableProps {
   onOpenStallions?: () => void;
   onOpenBatchDocument?: () => void;
   onSwapPlazas?: (animalAId: string, animalBId: string, motivo?: string) => void;
+  onReorderPlazas?: (payload: ReorderPlazasPayload) => Promise<void>;
 }
 
 export const AnimalTable: React.FC<AnimalTableProps> = ({
   tipo,
   animals,
-  owners: _owners,
+  owners,
+  movements = [],
   campaigns,
   activeCampaign,
   currentUser,
@@ -64,6 +68,7 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
   onOpenStallions,
   onOpenBatchDocument,
   onSwapPlazas,
+  onReorderPlazas,
 }) => {
   const isReadOnly = currentUser?.rol !== 'ADMINISTRADOR';
   // Filters state
@@ -73,6 +78,7 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
   const [animalToDelete, setAnimalToDelete] = useState<Animal | null>(null);
   const [isSwapModalOpen, setIsSwapModalOpen] = useState(false);
   const [swapTargetAnimal, setSwapTargetAnimal] = useState<Animal | null>(null);
+  const [isReorderModalOpen, setIsReorderModalOpen] = useState(false);
   const [isMoreActionsOpen, setIsMoreActionsOpen] = useState(false);
   const moreActionsRef = useRef<HTMLDivElement>(null);
 
@@ -305,7 +311,7 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
               <span>Exportar Excel</span>
             </button>
 
-            {(onSwapPlazas || (!isReadOnly && onOpenBatchDocument)) && (
+            {(onSwapPlazas || (!isReadOnly && (onOpenBatchDocument || onReorderPlazas))) && (
               <div ref={moreActionsRef} className="relative">
                 <button
                   type="button"
@@ -317,7 +323,7 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
                       ? 'bg-slate-100 text-gray-900 border-gray-400'
                       : 'bg-white hover:bg-gray-50 text-gray-700 border-gray-300'
                   }`}
-                  title="Herramientas adicionales (Intercambiar plazas, Documento múltiple)"
+                  title="Herramientas adicionales (Intercambiar plazas, Reordenar plazas, Documento múltiple)"
                 >
                   <span>Más acciones</span>
                   <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isMoreActionsOpen ? 'rotate-180' : ''}`} />
@@ -343,6 +349,24 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
                         <div>
                           <div className="text-xs font-bold text-gray-900">Intercambiar Plazas</div>
                           <div className="text-[11px] text-gray-500">Permutar animales entre dos plazas</div>
+                        </div>
+                      </button>
+                    )}
+
+                    {!isReadOnly && onReorderPlazas && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setIsMoreActionsOpen(false);
+                          setIsReorderModalOpen(true);
+                        }}
+                        className="w-full text-left px-3.5 py-2.5 hover:bg-emerald-50/70 transition flex items-start gap-2.5 cursor-pointer"
+                      >
+                        <ArrowUpDown className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                        <div>
+                          <div className="text-xs font-bold text-gray-900">Reordenar Plazas</div>
+                          <div className="text-[11px] text-gray-500">Abrir o cerrar huecos correlativos</div>
                         </div>
                       </button>
                     )}
@@ -1219,6 +1243,23 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
             onSwapPlazas(animalAId, animalBId, motivo);
             setIsSwapModalOpen(false);
             setSwapTargetAnimal(null);
+          }}
+        />
+      )}
+
+      {/* Modal de Reordenar Plazas (Abrir / Cerrar hueco) */}
+      {isReorderModalOpen && onReorderPlazas && (
+        <ReorderPlazasModal
+          isOpen={isReorderModalOpen}
+          onClose={() => setIsReorderModalOpen(false)}
+          tipo={tipo}
+          activeCampaign={activeCampaign}
+          campaignAnimals={campaignAnimals}
+          owners={owners}
+          movements={movements}
+          onConfirmReorder={async (payload) => {
+            await onReorderPlazas(payload);
+            setIsReorderModalOpen(false);
           }}
         />
       )}

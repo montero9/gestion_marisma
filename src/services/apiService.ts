@@ -71,6 +71,44 @@ export const ApiService = {
     });
   },
 
+  async reservePlazas(payload: {
+    campana: string;
+    tipo: 'EQUINO' | 'BOVINO';
+    propietario: string;
+    prefix?: string;
+    startNumber?: number;
+    count: number;
+  }): Promise<{ success: boolean; reserved: Animal[] }> {
+    return apiClient.request('/api/animals/reserve-plazas', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async reorderPlazas(payload: {
+    mode: 'OPEN' | 'CLOSE';
+    campana: string;
+    tipo: 'EQUINO' | 'BOVINO';
+    prefix?: string;
+    targetNumber: number;
+    propietario?: string;
+    reserveSlot?: boolean;
+    stopAtNumber?: number | null;
+  }): Promise<{
+    success: boolean;
+    mode: 'OPEN' | 'CLOSE';
+    targetPlaza: string;
+    shiftedCount: number;
+    createdSlot?: Animal | null;
+  }> {
+    return apiClient.request('/api/animals/reorder-plazas', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  },
+
   // Subida de Archivos y Documentos (Presigned URLs -> Cloudflare R2)
   async uploadFileDirectToR2<T = any>(
     presignEndpoint: string,

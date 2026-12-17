@@ -91254,11 +91254,28 @@ function escapeXml(str) {
   if (str === null || str === void 0) return "";
   return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
+function parseMovementTimestamp(dateStr) {
+  if (!dateStr) return 0;
+  const trimmed = dateStr.trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+    const t = Date.parse(trimmed.slice(0, 10));
+    return Number.isNaN(t) ? 0 : t;
+  }
+  const br = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if (br) {
+    const yr = br[3].length === 2 ? `20${br[3]}` : br[3];
+    const t = Date.parse(`${yr}-${br[2].padStart(2, "0")}-${br[1].padStart(2, "0")}`);
+    return Number.isNaN(t) ? 0 : t;
+  }
+  return 0;
+}
 function formatDate(dateStr, shortYear = false) {
   if (!dateStr) return "";
   const trimmed = dateStr.trim();
-  if (/^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(trimmed)) {
-    return trimmed;
+  const slashMatch = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if (slashMatch) {
+    const y = shortYear ? slashMatch[3].slice(-2) : slashMatch[3];
+    return `${slashMatch[1].padStart(2, "0")}/${slashMatch[2].padStart(2, "0")}/${y}`;
   }
   const match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (match) {
@@ -91266,6 +91283,27 @@ function formatDate(dateStr, shortYear = false) {
     return `${match[3]}/${match[2]}/${y}`;
   }
   return trimmed;
+}
+function formatLatestMovementCell(entityId, chip, campaign, movements, options) {
+  const cleanChip = (chip || "").trim().toUpperCase();
+  const matched = movements.filter((m3) => {
+    if (m3.campana && m3.campana !== campaign) return false;
+    if (m3.animalId === entityId) return true;
+    return Boolean(cleanChip && (m3.identificacion1 || "").trim().toUpperCase() === cleanChip);
+  }).sort((a5, b5) => {
+    const diff = parseMovementTimestamp(b5.fecha) - parseMovementTimestamp(a5.fecha);
+    if (diff !== 0) return diff;
+    return (b5.id || "").localeCompare(a5.id || "");
+  });
+  const latest = matched[0];
+  if (options?.isVacant) {
+    const vacantDate = formatDate(latest?.fecha || options.fechaSalidaMarisma, true);
+    return vacantDate ? `LIBRE ${vacantDate}` : "LIBRE";
+  }
+  if (!latest) return "";
+  const verb = latest.tipoMovimiento === "SALIDA" ? "SALE" : "ENTRA";
+  const dateStr = formatDate(latest.fecha, true);
+  return dateStr ? `${verb} ${dateStr}` : verb;
 }
 function splitOwnerName(fullName) {
   if (!fullName) return { nombre: "", apellidos: "" };
@@ -91398,6 +91436,9 @@ var CUSTOM_STYLES_XML = `
 <style:style style:name="co_lrg" style:family="table-column">
   <style:table-column-properties style:column-width="8.0cm"/>
 </style:style>
+<style:style style:name="co_mov" style:family="table-column">
+  <style:table-column-properties style:column-width="3.6cm"/>
+</style:style>
 `;
 var OdsExportService = class _OdsExportService {
   /**
@@ -91431,8 +91472,8 @@ var OdsExportService = class _OdsExportService {
     if (hiddenTableMatch) {
       hiddenPlazasTable = hiddenTableMatch[0];
     }
-    const sheet1Xml = _OdsExportService.buildEquinosCampaignSheet(campaign, animals);
-    const sheet2Xml = _OdsExportService.buildStallionsCampaignSheet(campaign, stallions);
+    const sheet1Xml = _OdsExportService.buildEquinosCampaignSheet(campaign, animals, movements);
+    const sheet2Xml = _OdsExportService.buildStallionsCampaignSheet(campaign, stallions, movements);
     const sheet3Xml = _OdsExportService.buildExpedientesSheet(animals, movements);
     const sheet4Xml = _OdsExportService.buildLibroCronologicoSheet(movements, animals);
     const newSpreadsheetXml = spreadsheetStartTag + (hiddenPlazasTable ? "\n" + hiddenPlazasTable : "") + "\n" + sheet1Xml + "\n" + sheet2Xml + "\n" + sheet3Xml + "\n" + sheet4Xml + "\n" + spreadsheetEndTag;
@@ -91615,7 +91656,7 @@ ${spreadsheetEndTag}`;
   /**
    * Hoja 1: Censo de Equinos con Titulares y Crías en la Campaña Activa
    */
-  static buildEquinosCampaignSheet(campaign, allAnimals) {
+  static buildEquinosCampaignSheet(campaign, allAnimals, movements) {
     const list2 = allAnimals.filter((a5) => a5.tipo === "EQUINO" && a5.campana === campaign).sort((a5, b5) => (a5.plazaNumero || "").localeCompare(b5.plazaNumero || "", void 0, { numeric: true }));
     let out = `<table:table table:name="EQUINOS ${escapeXml(campaign)}" table:style-name="ta2">
 `;
@@ -91639,7 +91680,7 @@ ${spreadsheetEndTag}`;
 `;
     out += `  <table:table-column table:style-name="co_med"/>
 `;
-    out += `  <table:table-column table:style-name="co_plz"/>
+    out += `  <table:table-column table:style-name="co_mov"/>
 `;
     out += `  <table:table-column table:style-name="co_sml"/>
 `;
@@ -91681,7 +91722,7 @@ ${spreadsheetEndTag}`;
 `;
     out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>CAPA</text:p></table:table-cell>
 `;
-    out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>FECHA UL RV</text:p></table:table-cell>
+    out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>ULT. MOVIMIENTO</text:p></table:table-cell>
 `;
     out += `    <table:table-cell table:style-name="marisma-cell-center"/>
 `;
@@ -91725,9 +91766,19 @@ ${spreadsheetEndTag}`;
 `;
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(formatDate(a5.fechaNacimiento, true))}</text:p></table:table-cell>
 `;
+      const ultMovimientoText = formatLatestMovementCell(
+        a5.id,
+        a5.identificacion1,
+        campaign,
+        movements,
+        {
+          isVacant: Boolean(a5.esPlazaVacante || a5.estadoPresencia === "PLAZA_VACANTE"),
+          fechaSalidaMarisma: a5.fechaSalidaMarisma
+        }
+      );
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(a5.capa)}</text:p></table:table-cell>
 `;
-      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(formatDate(a5.actualizadoEn, true))}</text:p></table:table-cell>
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(ultMovimientoText)}</text:p></table:table-cell>
 `;
       out += `    <table:table-cell table:style-name="marisma-cell-center"/>
 `;
@@ -91767,7 +91818,7 @@ ${spreadsheetEndTag}`;
   /**
    * Hoja 2: Sementales Reproductores de la Campaña Activa
    */
-  static buildStallionsCampaignSheet(campaign, allStallions) {
+  static buildStallionsCampaignSheet(campaign, allStallions, movements) {
     const list2 = allStallions.filter((s2) => s2.tipo === "EQUINO" && s2.campana === campaign).sort((a5, b5) => {
       const codeA = (a5.plazaNumero || "").trim().toUpperCase();
       const codeB = (b5.plazaNumero || "").trim().toUpperCase();
@@ -91801,7 +91852,7 @@ ${spreadsheetEndTag}`;
 `;
     out += `  <table:table-column table:style-name="co_med"/>
 `;
-    out += `  <table:table-column table:style-name="co_plz"/>
+    out += `  <table:table-column table:style-name="co_mov"/>
 `;
     out += `  <table:table-row table:style-name="ro6">
 `;
@@ -91829,7 +91880,7 @@ ${spreadsheetEndTag}`;
 `;
     out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>CAPA</text:p></table:table-cell>
 `;
-    out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>FECHA UL RV</text:p></table:table-cell>
+    out += `    <table:table-cell table:style-name="marisma-hdr-gray" office:value-type="string"><text:p>ULT. MOVIMIENTO</text:p></table:table-cell>
 `;
     out += `  </table:table-row>
 `;
@@ -91839,7 +91890,7 @@ ${spreadsheetEndTag}`;
       const chip = s2.identificacionChip || s2.identificacion1 || "";
       const ueln = s2.ueln || s2.identificacion2 || "";
       const sexo = s2.sexo || "M";
-      const fechaRv = (s2.estadoPresencia === "FUERA" ? s2.fechaSalidaMarisma : s2.fechaEntradaMarisma) || s2.fechaRevision || "";
+      const ultMovimientoText = formatLatestMovementCell(s2.id, chip, campaign, movements);
       out += `  <table:table-row table:style-name="ro1">
 `;
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(nombreCompletoTitular)}</text:p></table:table-cell>
@@ -91858,7 +91909,7 @@ ${spreadsheetEndTag}`;
 `;
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(s2.capa)}</text:p></table:table-cell>
 `;
-      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(formatDate(fechaRv, true))}</text:p></table:table-cell>
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(ultMovimientoText)}</text:p></table:table-cell>
 `;
       out += `  </table:table-row>
 `;
@@ -114735,6 +114786,28 @@ var dataAdapter = {
     if (error3) throw error3;
     return true;
   },
+  async updateAnimalPlazasBatch(updates) {
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const chunkSize = 10;
+    for (let i5 = 0; i5 < updates.length; i5 += chunkSize) {
+      const slice = updates.slice(i5, i5 + chunkSize);
+      await Promise.all(
+        slice.map(async (item) => {
+          const payload = {
+            plaza_numero: toUpperClean(item.plazaNumero),
+            actualizado_en: nowIso
+          };
+          if (item.anotaciones !== void 0) {
+            payload.anotaciones_json = JSON.stringify(
+              item.anotaciones.map((a5) => ({ ...a5, texto: toUpperClean(a5.texto) }))
+            );
+          }
+          const { error: error3 } = await supabase.from("animals").update(payload).eq("id", item.id);
+          if (error3) throw error3;
+        })
+      );
+    }
+  },
   // 5. PROPIETARIOS / GANADEROS
   async getOwners(campana) {
     let query = supabase.from("owners").select("*").order("nombre_completo", { ascending: true });
@@ -115278,14 +115351,11 @@ var dataAdapter = {
   async getEntradasByAnimalId(animalId) {
     const animal = await this.getAnimalById(animalId);
     let query = supabase.from("entradas_animales").select("*, entradas_remesas(titulo_oficial, dias_texto, estado, fecha_envio_email, fechas_json), entradas_personas(nombre_apellidos, matriculas, fecha, dia_semana)");
-    if (animal && (animal.identificacion1 || animal.plazaNumero)) {
-      const orClauses = [`animal_id.eq.${animal.id}`];
-      if (animal.identificacion1) {
-        orClauses.push(`identificacion_chip.eq.${animal.identificacion1}`);
-      }
-      if (animal.plazaNumero) {
-        orClauses.push(`plaza_numero.eq.${animal.plazaNumero}`);
-      }
+    if (animal && animal.identificacion1) {
+      const orClauses = [
+        `animal_id.eq.${animal.id}`,
+        `identificacion_chip.eq.${animal.identificacion1}`
+      ];
       query = query.or(orClauses.join(","));
     } else {
       query = query.eq("animal_id", animalId);
@@ -116126,6 +116196,307 @@ app.post("/api/animals/swap", async (req, res) => {
     });
     res.json({ success: true, animalA, animalB });
   } catch (error3) {
+    res.status(500).json({ error: error3.message });
+  }
+});
+function parseServerPlazaCode(plazaNumero) {
+  if (!plazaNumero) return null;
+  const clean = plazaNumero.trim().toUpperCase();
+  const match = clean.match(/^([A-Z]+)(\d+)$/);
+  if (!match) return null;
+  const num = parseInt(match[2], 10);
+  if (Number.isNaN(num) || num < 1) return null;
+  return {
+    prefix: match[1],
+    num,
+    padLen: Math.max(3, match[2].length)
+  };
+}
+function formatServerPlazaCode(prefix, num, padLen = 3) {
+  return `${prefix.trim().toUpperCase()}${String(Math.max(1, num)).padStart(Math.max(3, padLen), "0")}`;
+}
+function buildReservedPlazaAnimal(params) {
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const todayStr = getTodayDDMMYYYY();
+  return {
+    id: params.id,
+    tipo: params.tipo,
+    campana: params.campana,
+    plazaNumero: params.plazaNumero,
+    propietario: params.propietario,
+    finca: "HINOJOS",
+    identificacion1: "",
+    identificacion2: "",
+    nombreAnimal: "PLAZA VACANTE",
+    sexo: "H",
+    fechaNacimiento: "",
+    capa: "",
+    fechaUltimaRevision: todayStr,
+    estadoPresencia: "PLAZA_VACANTE",
+    esPlazaVacante: true,
+    fechaSalidaMarisma: todayStr,
+    documentos: [],
+    anotaciones: [
+      {
+        id: `ant-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        fecha: todayStr,
+        autor: params.autor,
+        categoria: "DOCUMENTAL",
+        texto: params.nota
+      }
+    ],
+    creadoEn: nowIso,
+    actualizadoEn: nowIso
+  };
+}
+app.post("/api/animals/reserve-plazas", async (req, res) => {
+  try {
+    const {
+      campana,
+      tipo,
+      propietario,
+      prefix: requestedPrefix,
+      startNumber: requestedStart,
+      count: requestedCount
+    } = req.body || {};
+    const cleanCampana = String(campana || "").trim();
+    const cleanTipo = tipo === "BOVINO" ? "BOVINO" : "EQUINO";
+    const cleanPropietario = String(propietario || "").trim().toUpperCase();
+    const count = parseInt(String(requestedCount ?? 1), 10);
+    if (!cleanCampana) return res.status(400).json({ error: "La campa\xF1a es obligatoria" });
+    if (!cleanPropietario) return res.status(400).json({ error: "El propietario es obligatorio" });
+    if (Number.isNaN(count) || count < 1 || count > 100) {
+      return res.status(400).json({ error: "La cantidad de plazas debe estar entre 1 y 100" });
+    }
+    const prefix = String(requestedPrefix || (cleanTipo === "BOVINO" ? "HIN" : "HI")).trim().toUpperCase();
+    const existing = await dataAdapter.getAnimals(cleanCampana);
+    const occupiedSet = new Set(
+      existing.map((a5) => (a5.plazaNumero || "").trim().toUpperCase()).filter(Boolean)
+    );
+    let maxNum = 0;
+    let maxPadLen = 3;
+    for (const a5 of existing) {
+      const parsed = parseServerPlazaCode(a5.plazaNumero);
+      if (parsed && parsed.prefix === prefix) {
+        if (parsed.num > maxNum) maxNum = parsed.num;
+        if (parsed.padLen > maxPadLen) maxPadLen = parsed.padLen;
+      }
+    }
+    const startNumber = requestedStart !== void 0 && requestedStart !== null && Number(requestedStart) >= 1 ? parseInt(String(requestedStart), 10) : maxNum + 1;
+    const targetCodes = [];
+    for (let i5 = 0; i5 < count; i5++) {
+      const code = formatServerPlazaCode(prefix, startNumber + i5, maxPadLen);
+      if (occupiedSet.has(code)) {
+        return res.status(409).json({
+          error: `La plaza ${code} ya existe en la campa\xF1a ${cleanCampana}. Elige otro n\xFAmero inicial o libera primero esa plaza.`
+        });
+      }
+      targetCodes.push(code);
+    }
+    const autor = req.user?.username || "Administrador";
+    const baseTs = Date.now();
+    const reserved = [];
+    for (let i5 = 0; i5 < targetCodes.length; i5++) {
+      const code = targetCodes[i5];
+      const slot = buildReservedPlazaAnimal({
+        id: `vacante-${baseTs}-${i5}-${code.toLowerCase()}`,
+        tipo: cleanTipo,
+        campana: cleanCampana,
+        plazaNumero: code,
+        propietario: cleanPropietario,
+        autor,
+        nota: `Plaza ${code} reservada libre a nombre de ${cleanPropietario}.`
+      });
+      const saved = await dataAdapter.saveAnimal(slot);
+      reserved.push(saved);
+    }
+    await auditLog(req, "RESERVA_PLAZAS", "ANIMAL", `${targetCodes[0]}..${targetCodes[targetCodes.length - 1]}`, {
+      campana: cleanCampana,
+      tipo: cleanTipo,
+      propietario: cleanPropietario,
+      cantidad: count,
+      plazas: targetCodes
+    });
+    res.status(201).json({ success: true, reserved });
+  } catch (error3) {
+    console.error("Error en POST /api/animals/reserve-plazas:", error3);
+    res.status(500).json({ error: error3.message });
+  }
+});
+app.post("/api/animals/reorder-plazas", async (req, res) => {
+  try {
+    const {
+      mode,
+      campana,
+      tipo,
+      prefix: requestedPrefix,
+      targetNumber: rawTarget,
+      propietario,
+      reserveSlot = true,
+      stopAtNumber: rawStopAt
+    } = req.body || {};
+    const cleanMode = mode === "CLOSE" ? "CLOSE" : mode === "OPEN" ? "OPEN" : null;
+    const cleanCampana = String(campana || "").trim();
+    const cleanTipo = tipo === "BOVINO" ? "BOVINO" : "EQUINO";
+    const targetNumber = parseInt(String(rawTarget), 10);
+    const stopAtNumber = rawStopAt !== void 0 && rawStopAt !== null && String(rawStopAt).trim() !== "" ? parseInt(String(rawStopAt), 10) : null;
+    if (!cleanMode) return res.status(400).json({ error: "Modo inv\xE1lido (use OPEN o CLOSE)" });
+    if (!cleanCampana) return res.status(400).json({ error: "La campa\xF1a es obligatoria" });
+    if (Number.isNaN(targetNumber) || targetNumber < 1) {
+      return res.status(400).json({ error: "El n\xFAmero de plaza indicado no es v\xE1lido" });
+    }
+    const prefix = String(requestedPrefix || (cleanTipo === "BOVINO" ? "HIN" : "HI")).trim().toUpperCase();
+    const allAnimals = await dataAdapter.getAnimals(cleanCampana);
+    const samePrefix = allAnimals.map((animal) => ({
+      animal,
+      parsed: parseServerPlazaCode(animal.plazaNumero)
+    })).filter(
+      (item) => Boolean(item.parsed && item.parsed.prefix === prefix)
+    );
+    const autor = req.user?.username || "Administrador";
+    const todayStr = getTodayDDMMYYYY();
+    if (cleanMode === "OPEN") {
+      const cleanPropietario = String(propietario || "").trim().toUpperCase();
+      if (reserveSlot && !cleanPropietario) {
+        return res.status(400).json({ error: "Debe indicar el propietario al reservar el hueco" });
+      }
+      let vacantToConsume = null;
+      if (stopAtNumber !== null) {
+        if (stopAtNumber <= targetNumber) {
+          return res.status(400).json({ error: "La plaza l\xEDmite debe ser posterior al hueco inicial." });
+        }
+        const atLimit = samePrefix.find((x) => x.parsed.num === stopAtNumber);
+        if (atLimit) {
+          const isVacant = Boolean(
+            atLimit.animal.esPlazaVacante || atLimit.animal.estadoPresencia === "PLAZA_VACANTE"
+          );
+          if (!isVacant) {
+            return res.status(409).json({
+              error: `La plaza ${formatServerPlazaCode(prefix, stopAtNumber)} est\xE1 ocupada y no puede usarse como tope libre.`
+            });
+          }
+          vacantToConsume = atLimit.animal;
+        }
+      }
+      const toShift = samePrefix.filter((x) => x.parsed.num >= targetNumber && (stopAtNumber === null || x.parsed.num < stopAtNumber)).sort((a5, b5) => b5.parsed.num - a5.parsed.num);
+      if (vacantToConsume) {
+        await dataAdapter.deleteAnimal(vacantToConsume.id);
+      }
+      const updates = toShift.map(({ animal, parsed }) => {
+        const nextPlaza = formatServerPlazaCode(prefix, parsed.num + 1, parsed.padLen);
+        return {
+          id: animal.id,
+          plazaNumero: nextPlaza,
+          anotaciones: [
+            ...animal.anotaciones || [],
+            {
+              id: `ant-${Date.now()}-${parsed.num}`,
+              fecha: todayStr,
+              autor,
+              categoria: "DOCUMENTAL",
+              texto: `Reordenaci\xF3n correlativa (+1): pasa de ${animal.plazaNumero} a ${nextPlaza} al abrir hueco en ${formatServerPlazaCode(prefix, targetNumber, parsed.padLen)}.`
+            }
+          ]
+        };
+      });
+      if (updates.length > 0) {
+        await dataAdapter.updateAnimalPlazasBatch(updates);
+      }
+      const maxPad2 = samePrefix.reduce((acc, x) => Math.max(acc, x.parsed.padLen), 3);
+      const openedCode = formatServerPlazaCode(prefix, targetNumber, maxPad2);
+      let createdSlot = null;
+      if (reserveSlot) {
+        createdSlot = await dataAdapter.saveAnimal(
+          buildReservedPlazaAnimal({
+            id: `vacante-${Date.now()}-${openedCode.toLowerCase()}`,
+            tipo: cleanTipo,
+            campana: cleanCampana,
+            plazaNumero: openedCode,
+            propietario: cleanPropietario,
+            autor,
+            nota: `Hueco abierto correlativamente en ${openedCode} para ${cleanPropietario}.`
+          })
+        );
+      }
+      await auditLog(req, "ABRIR_HUECO_PLAZA", "ANIMAL", openedCode, {
+        campana: cleanCampana,
+        tipo: cleanTipo,
+        plazaAbierta: openedCode,
+        desplazados: updates.length,
+        reservada: Boolean(createdSlot)
+      });
+      return res.json({
+        success: true,
+        mode: "OPEN",
+        targetPlaza: openedCode,
+        shiftedCount: updates.length,
+        createdSlot
+      });
+    }
+    const maxPad = samePrefix.reduce((acc, x) => Math.max(acc, x.parsed.padLen), 3);
+    const closedCode = formatServerPlazaCode(prefix, targetNumber, maxPad);
+    const atTarget = samePrefix.find((x) => x.parsed.num === targetNumber);
+    if (atTarget && !atTarget.animal.esPlazaVacante && atTarget.animal.estadoPresencia !== "PLAZA_VACANTE") {
+      const occupantLabel = atTarget.animal.nombreAnimal || atTarget.animal.identificacion1 || atTarget.animal.id;
+      return res.status(409).json({
+        error: `No se puede cerrar la plaza ${closedCode} porque est\xE1 ocupada por "${occupantLabel}". Elimina o reubica ese animal antes.`
+      });
+    }
+    if (stopAtNumber !== null && stopAtNumber <= targetNumber) {
+      return res.status(400).json({ error: "La plaza l\xEDmite debe ser posterior al hueco a cerrar." });
+    }
+    const toShiftDown = samePrefix.filter((x) => x.parsed.num > targetNumber && (stopAtNumber === null || x.parsed.num <= stopAtNumber)).sort((a5, b5) => a5.parsed.num - b5.parsed.num);
+    const shiftingIds = new Set(toShiftDown.map((x) => x.animal.id));
+    if (atTarget) shiftingIds.add(atTarget.animal.id);
+    const collision = toShiftDown.find((item) => {
+      const destCode = formatServerPlazaCode(prefix, item.parsed.num - 1, item.parsed.padLen);
+      return samePrefix.some(
+        (other) => !shiftingIds.has(other.animal.id) && (other.animal.plazaNumero || "").trim().toUpperCase() === destCode
+      );
+    });
+    if (collision) {
+      const destCode = formatServerPlazaCode(prefix, collision.parsed.num - 1, collision.parsed.padLen);
+      return res.status(409).json({
+        error: `Conflicto al compactar: la plaza de destino ${destCode} ya est\xE1 ocupada fuera del rango seleccionado.`
+      });
+    }
+    if (atTarget) {
+      await dataAdapter.deleteAnimal(atTarget.animal.id);
+    }
+    const downUpdates = toShiftDown.map(({ animal, parsed }) => {
+      const nextPlaza = formatServerPlazaCode(prefix, parsed.num - 1, parsed.padLen);
+      return {
+        id: animal.id,
+        plazaNumero: nextPlaza,
+        anotaciones: [
+          ...animal.anotaciones || [],
+          {
+            id: `ant-${Date.now()}-${parsed.num}`,
+            fecha: todayStr,
+            autor,
+            categoria: "DOCUMENTAL",
+            texto: `Reordenaci\xF3n correlativa (-1): pasa de ${animal.plazaNumero} a ${nextPlaza} al cerrar el hueco ${closedCode}.`
+          }
+        ]
+      };
+    });
+    if (downUpdates.length > 0) {
+      await dataAdapter.updateAnimalPlazasBatch(downUpdates);
+    }
+    await auditLog(req, "CERRAR_HUECO_PLAZA", "ANIMAL", closedCode, {
+      campana: cleanCampana,
+      tipo: cleanTipo,
+      huecoCerrado: closedCode,
+      desplazados: downUpdates.length
+    });
+    res.json({
+      success: true,
+      mode: "CLOSE",
+      targetPlaza: closedCode,
+      shiftedCount: downUpdates.length
+    });
+  } catch (error3) {
+    console.error("Error en POST /api/animals/reorder-plazas:", error3);
     res.status(500).json({ error: error3.message });
   }
 });
