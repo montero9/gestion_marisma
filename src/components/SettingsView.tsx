@@ -664,7 +664,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             }`}
           >
             <BarChart3 className="w-4 h-4" />
-            <span>Estadísticas de la Marisma</span>
+            <span>Estadísticas</span>
           </button>
 
           <button
