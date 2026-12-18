@@ -162,6 +162,8 @@ export type AuditAction =
   | 'ELIMINAR_ENTRADA'
   | 'ENVIO_PERMISOS_DONANA'
   | 'DESCARGA_ODS_ENTRADA'
+  | 'IMPORTAR_PIGGAN'
+  | 'CONFIGURAR_IA_PIGGAN'
   | 'OTRO';
 
 export type AuditEntity =
@@ -174,6 +176,7 @@ export type AuditEntity =
   | 'SEMENTAL'
   | 'USUARIO'
   | 'ENTRADA'
+  | 'PIGGAN'
   | 'SISTEMA';
 
 export interface AuditLog {
@@ -261,4 +264,67 @@ export interface SmtpConfig {
   fromName: string;
   destinatarios: string;
   bcc: string;
+}
+
+// ==============================================================================
+// MÓDULO PIGGAN (AISLADO - EXTRACCIÓN IA Y COMPARATIVA DE CENSO OFICIAL)
+// ==============================================================================
+
+export type PigganAiProvider = 'gemini' | 'openai' | 'anthropic' | 'openai_compatible';
+
+export interface PigganAiConfig {
+  provider: PigganAiProvider;
+  model: string;
+  baseUrl?: string;
+  apiKey: string;
+  hasApiKey?: boolean;
+}
+
+export interface PigganImportMeta {
+  especie: AnimalType;
+  archivoNombre: string;
+  fechaImportacion: string;
+  fechaDocumento?: string;
+  explotacionCodigo?: string;
+  totalRegistros: number;
+  totalPaginas: number;
+  proveedorIa?: string;
+  modeloIa?: string;
+  usuarioNombre?: string;
+  resumen?: {
+    advertencias?: string[];
+    paginasProcesadas?: number;
+    lotesUsados?: number;
+  };
+  actualizadoEn: string;
+}
+
+export interface PigganAnimalRecord {
+  id: string;
+  especie: AnimalType;
+  numeroFila: number;
+  paginaPdf: number;
+  identificadorPrincipal: string; // Microchip (EQUINO) o Crotal ES... (BOVINO)
+  identificadorSecundario: string; // T.S.Equina / UELN (EQUINO) u otro código
+  nombre: string;
+  especieTexto?: string;
+  morfotipo?: string;
+  sexo?: 'H' | 'M' | '';
+  fechaNacimiento?: string;
+  capa?: string;
+  estadoActual?: string; // LOCALIZADO / SUPUESTAMENTE LOCALIZADO
+  origen?: string;
+  explotacionNacimiento?: string;
+  fechaEntradaExplotacion?: string;
+  fechaIdentificacion?: string;
+  madre?: string;
+  propietarioDniCif: string;
+  propietarioNombre: string;
+  vacunadoLenguaAzul?: boolean;
+  fechaVacunacionLenguaAzul?: string;
+  bajaAnimal?: string;
+  paisesEngorde?: string;
+  fechaExpedicionDib?: string;
+  alertas?: string[];
+  extra?: Record<string, any>;
 }

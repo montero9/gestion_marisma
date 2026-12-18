@@ -616,17 +616,21 @@ export default function App() {
     setIsAnimalModalOpen(true);
   };
 
-  // Owner CRUD — SQLite como única fuente de verdad
+  // Owner CRUD — Supabase como única fuente de verdad
   const handleSaveOwner = async (owner: Owner) => {
     try {
       await ApiService.upsertOwner(owner);
-      // Recargar propietarios y animales (por si cambió el nombre y se actualizó en cascada)
-      const [updatedOwners, updatedAnimals] = await Promise.all([
+      // Recargar propietarios, animales, sementales y movimientos por actualización en cascada
+      const [updatedOwners, updatedAnimals, updatedStallions, updatedMovements] = await Promise.all([
         ApiService.getOwners(),
         ApiService.getAnimals(),
+        ApiService.getStallions(),
+        ApiService.getMovements(),
       ]);
       setOwners(updatedOwners);
       setAnimals(updatedAnimals);
+      setStallions(updatedStallions);
+      setMovements(updatedMovements);
     } catch (e: any) {
       console.warn('Error al guardar propietario en backend:', e);
       try { setOwners(await ApiService.getOwners()); } catch {}
@@ -637,13 +641,15 @@ export default function App() {
   const handleDeleteOwner = async (ownerId: string, reassignAnimalesTo?: string) => {
     try {
       await ApiService.deleteOwner(ownerId, reassignAnimalesTo);
-      // Recargar propietarios y animales tras la reasignación
-      const [updatedOwners, updatedAnimals] = await Promise.all([
+      // Recargar propietarios, animales y sementales tras la reasignación
+      const [updatedOwners, updatedAnimals, updatedStallions] = await Promise.all([
         ApiService.getOwners(),
         ApiService.getAnimals(),
+        ApiService.getStallions(),
       ]);
       setOwners(updatedOwners);
       setAnimals(updatedAnimals);
+      setStallions(updatedStallions);
     } catch (e: any) {
       console.warn('Error al eliminar propietario en backend:', e);
       try { setOwners(await ApiService.getOwners()); } catch {}

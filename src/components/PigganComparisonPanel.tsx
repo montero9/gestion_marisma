@@ -1,0 +1,647 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Animal,
+  AnimalType,
+  Association,
+  Owner,
+  PigganAnimalRecord,
+  Stallion,
+} from '../types/marisma';
+import {
+  computePigganComparison,
+  downloadPigganCsv,
+  MatchCategory,
+  OwnerComparisonStatus,
+  PigganMatchedItem,
+} from '../utils/pigganComparison';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  Filter,
+  Search,
+  ArrowLeftRight,
+  Users,
+  Building2,
+} from 'lucide-react';
+
+interface PigganComparisonPanelProps {
+  especie: AnimalType;
+  pigganAnimals: PigganAnimalRecord[];
+  animals: Animal[];
+  owners: Owner[];
+  stallions: Stallion[];
+  associations: Association[];
+  campaigns: string[];
+  activeCampaign: string;
+}
+
+const CATEGORY_BADGES: Record<MatchCategory, { label: string; badgeClass: string }> = {
+  COINCIDENTE_EXACTO: {
+    label: 'Coincidente exacto',
+    badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+  },
+  DISTINTO_TITULAR: {
+    label: 'Distinto titular',
+    badgeClass: 'bg-amber-100 text-amber-900 border-amber-300',
+  },
+  SOLO_PIGGAN: {
+    label: 'Solo en PIGGAN (Sin plaza)',
+    badgeClass: 'bg-red-100 text-red-800 border-red-200',
+  },
+  SOLO_MARISMA: {
+    label: 'Solo en Marisma (Falta en PDF)',
+    badgeClass: 'bg-blue-100 text-blue-800 border-blue-200',
+  },
+};
+
+const OWNER_STATUS_BADGES: Record<OwnerComparisonStatus, { label: string; badgeClass: string }> = {
+  SIN_PLAZA_EN_MARISMA: {
+    label: 'Sin plaza en Marisma',
+    badgeClass: 'bg-red-100 text-red-800 border-red-300',
+  },
+  CON_DISCREPANCIAS: {
+    label: 'Con discrepancias',
+    badgeClass: 'bg-amber-100 text-amber-900 border-amber-300',
+  },
+  SIN_ANIMALES_EN_PIGGAN: {
+    label: 'Sin animales en PIGGAN',
+    badgeClass: 'bg-blue-100 text-blue-800 border-blue-200',
+  },
+  CUADRADO: {
+    label: '100% Coincidente',
+    badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+  },
+};
+
+export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
+  especie,
+  pigganAnimals,
+  animals,
+  owners,
+  stallions,
+  associations,
+  campaigns: _campaigns,
+  activeCampaign,
+}) => {
+  const selectedCampaign = activeCampaign || _campaigns[0] || '2025-2026';
+  const [soloDentro, setSoloDentro] = useState<boolean>(false);
+  const [incluirSementales, setIncluirSementales] = useState<boolean>(true);
+  const [incluirRastras, setIncluirRastras] = useState<boolean>(false);
+
+  const [viewMode, setViewMode] = useState<'POR_TITULAR' | 'POR_ANIMAL'>('POR_TITULAR');
+  const [ownerFilter, setOwnerFilter] = useState<'TODOS' | OwnerComparisonStatus>('TODOS');
+  const [categoryFilter, setCategoryFilter] = useState<'TODOS' | MatchCategory>('TODOS');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [expandedOwners, setExpandedOwners] = useState<Set<string>>(new Set());
+
+  const comparison = useMemo(
+    () =>
+      computePigganComparison({
+        especie,
+        pigganAnimals,
+        appAnimals: animals,
+        appOwners: owners,
+        appStallions: stallions,
+        appAssociations: associations,
+        options: {
+          campana: selectedCampaign,
+          soloDentro,
+          incluirSementales,
+          incluirRastras,
+        },
+      }),
+    [especie, pigganAnimals, animals, owners, stallions, associations, selectedCampaign, soloDentro, incluirSementales, incluirRastras]
+  );
+
+  const toggleExpandOwner = (key: string) => {
+    setExpandedOwners((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+
+  const filteredOwners = useMemo(() => {
+    return comparison.owners.filter((o) => {
+      if (ownerFilter !== 'TODOS' && o.status !== ownerFilter) return false;
+      if (!normalizedSearch) return true;
+      const inHeader =
+        o.nombreDisplay.toLowerCase().includes(normalizedSearch) ||
+        o.dniCif.toLowerCase().includes(normalizedSearch) ||
+        (o.nombrePiggan || '').toLowerCase().includes(normalizedSearch);
+      if (inHeader) return true;
+      return o.items.some(
+        (it) =>
+          (it.piggan?.identificadorPrincipal || '').toLowerCase().includes(normalizedSearch) ||
+          (it.piggan?.identificadorSecundario || '').toLowerCase().includes(normalizedSearch) ||
+          (it.marisma?.identificacion1 || '').toLowerCase().includes(normalizedSearch) ||
+          (it.marisma?.plazaNumero || '').toLowerCase().includes(normalizedSearch) ||
+          (it.piggan?.nombre || it.marisma?.nombre || '').toLowerCase().includes(normalizedSearch)
+      );
+    });
+  }, [comparison.owners, ownerFilter, normalizedSearch]);
+
+  const filteredItems = useMemo(() => {
+    return comparison.items.filter((it) => {
+      if (categoryFilter !== 'TODOS' && it.category !== categoryFilter) return false;
+      if (!normalizedSearch) return true;
+      return (
+        it.ownerDisplayName.toLowerCase().includes(normalizedSearch) ||
+        it.ownerDniCif.toLowerCase().includes(normalizedSearch) ||
+        (it.piggan?.identificadorPrincipal || '').toLowerCase().includes(normalizedSearch) ||
+        (it.piggan?.identificadorSecundario || '').toLowerCase().includes(normalizedSearch) ||
+        (it.piggan?.nombre || '').toLowerCase().includes(normalizedSearch) ||
+        (it.marisma?.identificacion1 || '').toLowerCase().includes(normalizedSearch) ||
+        (it.marisma?.plazaNumero || '').toLowerCase().includes(normalizedSearch) ||
+        (it.marisma?.propietarioNombre || '').toLowerCase().includes(normalizedSearch)
+      );
+    });
+  }, [comparison.items, categoryFilter, normalizedSearch]);
+
+  const handleExportComparisonCsv = () => {
+    const headers = [
+      'Estado Cruce',
+      'ID Principal (Chip/Crotal)',
+      'ID Secundario (TS Equina/UELN)',
+      'Nombre Animal',
+      'Titular PIGGAN',
+      'DNI/CIF PIGGAN',
+      'Plaza Marisma',
+      'Fuente Marisma',
+      'Estado Presencia Marisma',
+      'Titular Marisma',
+      'DNI/CIF Marisma',
+    ];
+    const rows = filteredItems.map((it) => [
+      CATEGORY_BADGES[it.category].label,
+      it.piggan?.identificadorPrincipal || it.marisma?.identificacion1 || '',
+      it.piggan?.identificadorSecundario || it.marisma?.identificacion2 || '',
+      it.piggan?.nombre || it.marisma?.nombre || '',
+      it.piggan?.propietarioNombre || '',
+      it.piggan?.propietarioDniCif || '',
+      it.marisma?.plazaNumero || '',
+      it.marisma?.fuente || '',
+      it.marisma?.estadoPresencia || '',
+      it.marisma?.propietarioNombre || '',
+      it.marisma?.propietarioDniCif || '',
+    ]);
+    downloadPigganCsv(
+      `comparativa_piggan_${especie.toLowerCase()}_${selectedCampaign}.csv`,
+      headers,
+      rows
+    );
+  };
+
+  if (pigganAnimals.length === 0) {
+    return (
+      <div className="bg-white rounded-xl border border-dashed border-gray-300 p-10 text-center text-gray-500">
+        Sube primero un PDF de PIGGAN para {especie} para ejecutar la comparativa contra el censo de Gestión Marisma 2.
+      </div>
+    );
+  }
+
+  const { summary } = comparison;
+
+  return (
+    <div className="space-y-5">
+      {/* KPIs de comparativa */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="bg-white rounded-xl border border-gray-200 p-3.5 shadow-sm">
+          <div className="text-[11px] font-bold uppercase text-gray-500">Censo PIGGAN vs App</div>
+          <div className="mt-1 text-lg font-extrabold text-gray-900">
+            {summary.totalPiggan} <span className="text-gray-400 font-normal">/</span> {summary.totalMarisma}
+          </div>
+          <div className="mt-0.5 text-[11px] font-semibold text-[#008744]">
+            {summary.porcentajeCoincidencia}% coincidencia exacta
+          </div>
+        </div>
+
+        <div className="bg-emerald-50/70 rounded-xl border border-emerald-200 p-3.5 shadow-sm">
+          <div className="text-[11px] font-bold uppercase text-emerald-800">Coincidentes exactos</div>
+          <div className="mt-1 text-2xl font-extrabold text-emerald-700">{summary.coincidentesExactos}</div>
+          <div className="mt-0.5 text-[11px] text-emerald-700">Mismo ID y mismo titular</div>
+        </div>
+
+        <div className="bg-amber-50/80 rounded-xl border border-amber-200 p-3.5 shadow-sm">
+          <div className="text-[11px] font-bold uppercase text-amber-800">Distinto titular</div>
+          <div className="mt-1 text-2xl font-extrabold text-amber-700">{summary.distintoTitular}</div>
+          <div className="mt-0.5 text-[11px] text-amber-800">Mismo animal, distinto dueño</div>
+        </div>
+
+        <div className="bg-red-50/70 rounded-xl border border-red-200 p-3.5 shadow-sm">
+          <div className="text-[11px] font-bold uppercase text-red-800">Solo en PIGGAN</div>
+          <div className="mt-1 text-2xl font-extrabold text-red-700">{summary.soloPiggan}</div>
+          <div className="mt-0.5 text-[11px] text-red-700">No figuran en nuestra app</div>
+        </div>
+
+        <div className="bg-blue-50/70 rounded-xl border border-blue-200 p-3.5 shadow-sm">
+          <div className="text-[11px] font-bold uppercase text-blue-800">Solo en Marisma</div>
+          <div className="mt-1 text-2xl font-extrabold text-blue-700">{summary.soloMarisma}</div>
+          <div className="mt-0.5 text-[11px] text-blue-700">Con plaza pero no en PDF</div>
+        </div>
+
+        <div className="bg-red-50 rounded-xl border border-red-300 p-3.5 shadow-sm">
+          <div className="text-[11px] font-bold uppercase text-red-900">Titulares sin plaza</div>
+          <div className="mt-1 text-2xl font-extrabold text-red-800">{summary.titularesSinPlaza}</div>
+          <div className="mt-0.5 text-[11px] text-red-800">En PDF pero 0 plazas en app</div>
+        </div>
+      </div>
+
+      {/* Barra de selector de modo + filtros + buscador */}
+      <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-sm space-y-3">
+        <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+          <div className="inline-flex rounded-lg bg-gray-100 p-1 self-start shrink-0">
+            <button
+              type="button"
+              onClick={() => setViewMode('POR_TITULAR')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold transition ${
+                viewMode === 'POR_TITULAR'
+                  ? 'bg-white text-[#008744] shadow-sm'
+                  : 'text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>Por Titular / Propietario ({comparison.owners.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('POR_ANIMAL')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold transition ${
+                viewMode === 'POR_ANIMAL'
+                  ? 'bg-white text-[#008744] shadow-sm'
+                  : 'text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5" />
+              <span>Por Animal / Cruce ({comparison.items.length})</span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-start xl:justify-center gap-2">
+            <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-200 bg-gray-50 cursor-pointer text-[11px] font-semibold text-gray-700 hover:bg-gray-100 whitespace-nowrap">
+              <input
+                type="checkbox"
+                checked={soloDentro}
+                onChange={(e) => setSoloDentro(e.target.checked)}
+                className="rounded text-[#008744] focus:ring-[#008744]"
+              />
+              <span>Solo animales DENTRO</span>
+            </label>
+
+            <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-200 bg-gray-50 cursor-pointer text-[11px] font-semibold text-gray-700 hover:bg-gray-100 whitespace-nowrap">
+              <input
+                type="checkbox"
+                checked={incluirSementales}
+                onChange={(e) => setIncluirSementales(e.target.checked)}
+                className="rounded text-[#008744] focus:ring-[#008744]"
+              />
+              <span>Incluir Sementales</span>
+            </label>
+
+            {especie === 'EQUINO' && (
+              <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-200 bg-gray-50 cursor-pointer text-[11px] font-semibold text-gray-700 hover:bg-gray-100 whitespace-nowrap">
+                <input
+                  type="checkbox"
+                  checked={incluirRastras}
+                  onChange={(e) => setIncluirRastras(e.target.checked)}
+                  className="rounded text-[#008744] focus:ring-[#008744]"
+                />
+                <span>Incluir Rastras / Crías</span>
+              </label>
+            )}
+          </div>
+
+          <div className="relative w-full xl:w-80 shrink-0">
+            <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar por titular, DNI/CIF, chip/crotal, plaza o nombre..."
+              className="w-full pl-9 pr-3 py-1.5 border border-gray-300 rounded-lg text-xs focus:ring-2 focus:ring-[#008744] outline-none"
+            />
+          </div>
+        </div>
+
+        {/* Filtros específicos del modo + botón de exportar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="flex items-center gap-1 text-[11px] font-bold text-gray-500 mr-1">
+              <Filter className="w-3.5 h-3.5" />
+              Filtrar:
+            </span>
+
+            {viewMode === 'POR_TITULAR' ? (
+              <>
+                {(
+                  [
+                    ['TODOS', `Todos (${comparison.owners.length})`],
+                    ['SIN_PLAZA_EN_MARISMA', `Sin plaza en Marisma (${summary.titularesSinPlaza})`],
+                    [
+                      'CON_DISCREPANCIAS',
+                      `Con discrepancias (${comparison.owners.filter((o) => o.status === 'CON_DISCREPANCIAS').length})`,
+                    ],
+                    ['SIN_ANIMALES_EN_PIGGAN', `Sin animales en PIGGAN (${summary.titularesSinAnimalesPiggan})`],
+                    [
+                      'CUADRADO',
+                      `100% Coincidentes (${comparison.owners.filter((o) => o.status === 'CUADRADO').length})`,
+                    ],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setOwnerFilter(key)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${
+                      ownerFilter === key
+                        ? 'bg-[#008744] text-white border-[#008744]'
+                        : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </>
+            ) : (
+              <>
+                {(
+                  [
+                    ['TODOS', `Todos (${comparison.items.length})`],
+                    ['COINCIDENTE_EXACTO', `Coincidentes (${summary.coincidentesExactos})`],
+                    ['DISTINTO_TITULAR', `Distinto titular (${summary.distintoTitular})`],
+                    ['SOLO_PIGGAN', `Solo PIGGAN (${summary.soloPiggan})`],
+                    ['SOLO_MARISMA', `Solo Marisma (${summary.soloMarisma})`],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setCategoryFilter(key)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${
+                      categoryFilter === key
+                        ? 'bg-[#008744] text-white border-[#008744]'
+                        : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleExportComparisonCsv}
+            className="flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-xs font-bold transition shrink-0 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Exportar Comparativa (Excel/CSV)</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Tabla principal según viewMode */}
+      {viewMode === 'POR_TITULAR' ? (
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead className="bg-gray-50 text-gray-600 uppercase text-[11px]">
+                <tr>
+                  <th className="py-2.5 px-3 border-b w-8"></th>
+                  <th className="py-2.5 px-3 border-b">Titular / Propietario</th>
+                  <th className="py-2.5 px-3 border-b">DNI / CIF</th>
+                  <th className="py-2.5 px-3 border-b">Estado</th>
+                  <th className="py-2.5 px-3 border-b text-center">PIGGAN</th>
+                  <th className="py-2.5 px-3 border-b text-center">Marisma</th>
+                  <th className="py-2.5 px-3 border-b text-center">Coinciden</th>
+                  <th className="py-2.5 px-3 border-b text-center">Dist. Titular</th>
+                  <th className="py-2.5 px-3 border-b text-center">Solo PIGGAN</th>
+                  <th className="py-2.5 px-3 border-b text-center">Solo Marisma</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {filteredOwners.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="py-8 text-center text-gray-400">
+                      No hay titulares que coincidan con el filtro actual.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredOwners.map((owner) => {
+                    const isExpanded = expandedOwners.has(owner.ownerKey);
+                    const badge = OWNER_STATUS_BADGES[owner.status];
+                    return (
+                      <React.Fragment key={owner.ownerKey}>
+                        <tr
+                          onClick={() => toggleExpandOwner(owner.ownerKey)}
+                          className="hover:bg-gray-50 cursor-pointer transition"
+                        >
+                          <td className="py-2.5 px-3 text-gray-400">
+                            {isExpanded ? (
+                              <ChevronDown className="w-4 h-4" />
+                            ) : (
+                              <ChevronRight className="w-4 h-4" />
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <div className="font-bold text-gray-900 flex items-center gap-1.5">
+                              <span>{owner.nombreDisplay}</span>
+                              {owner.esEntidadAsociacion && (
+                                <span
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px]"
+                                  title="Entidad / Cooperativa / Asociación"
+                                >
+                                  <Building2 className="w-3 h-3" />
+                                  Entidad
+                                </span>
+                              )}
+                            </div>
+                            {owner.nombrePiggan &&
+                              owner.nombreMarisma &&
+                              owner.nombrePiggan.toUpperCase() !== owner.nombreMarisma.toUpperCase() && (
+                                <div className="text-[11px] text-gray-500">
+                                  En PDF: {owner.nombrePiggan}
+                                </div>
+                              )}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono font-semibold text-gray-700">
+                            {owner.dniCif || <span className="text-gray-400">—</span>}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <span className={`inline-block px-2 py-0.5 rounded-full border text-[10px] font-bold ${badge.badgeClass}`}>
+                              {badge.label}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-center font-bold text-gray-900">{owner.totalPiggan}</td>
+                          <td className="py-2.5 px-3 text-center font-bold text-gray-900">{owner.totalMarisma}</td>
+                          <td className="py-2.5 px-3 text-center font-bold text-emerald-700">{owner.coincidentesExactos}</td>
+                          <td className="py-2.5 px-3 text-center font-bold text-amber-700">{owner.distintoTitular}</td>
+                          <td className="py-2.5 px-3 text-center font-bold text-red-700">{owner.soloPiggan}</td>
+                          <td className="py-2.5 px-3 text-center font-bold text-blue-700">{owner.soloMarisma}</td>
+                        </tr>
+                        {isExpanded && (
+                          <tr className="bg-gray-50/70">
+                            <td colSpan={10} className="p-3 pl-10">
+                              <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+                                <table className="w-full text-left border-collapse text-[11px]">
+                                  <thead className="bg-gray-100 text-gray-600 uppercase">
+                                    <tr>
+                                      <th className="py-1.5 px-2.5">Resultado</th>
+                                      <th className="py-1.5 px-2.5">Chip / Crotal</th>
+                                      <th className="py-1.5 px-2.5">T.S.Equina / UELN</th>
+                                      <th className="py-1.5 px-2.5">Nombre</th>
+                                      <th className="py-1.5 px-2.5">Plaza Marisma</th>
+                                      <th className="py-1.5 px-2.5">Observación de cruce</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-gray-100">
+                                    {owner.items.map((it, idx) => (
+                                      <AnimalMatchRow key={idx} item={it} />
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+          <div className="overflow-x-auto max-h-[600px] overflow-y-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead className="bg-gray-50 sticky top-0 text-gray-600 uppercase text-[11px]">
+                <tr>
+                  <th className="py-2.5 px-3 border-b">Estado Cruce</th>
+                  <th className="py-2.5 px-3 border-b">Chip / Crotal</th>
+                  <th className="py-2.5 px-3 border-b">T.S.Equina / UELN</th>
+                  <th className="py-2.5 px-3 border-b">Nombre</th>
+                  <th className="py-2.5 px-3 border-b">Titular en PIGGAN</th>
+                  <th className="py-2.5 px-3 border-b">Plaza Marisma</th>
+                  <th className="py-2.5 px-3 border-b">Titular en Marisma</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {filteredItems.slice(0, 500).map((it, idx) => {
+                  const cat = CATEGORY_BADGES[it.category];
+                  return (
+                    <tr key={idx} className="hover:bg-gray-50">
+                      <td className="py-2 px-3">
+                        <span className={`inline-block px-2 py-0.5 rounded-full border text-[10px] font-bold ${cat.badgeClass}`}>
+                          {cat.label}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 font-mono font-semibold text-gray-900">
+                        {it.piggan?.identificadorPrincipal || it.marisma?.identificacion1 || '—'}
+                      </td>
+                      <td className="py-2 px-3 font-mono text-gray-600">
+                        {it.piggan?.identificadorSecundario || it.marisma?.identificacion2 || '—'}
+                      </td>
+                      <td className="py-2 px-3 font-medium text-gray-800">
+                        {it.piggan?.nombre || it.marisma?.nombre || '—'}
+                      </td>
+                      <td className="py-2 px-3">
+                        {it.piggan ? (
+                          <div>
+                            <div className="font-semibold text-gray-800">{it.piggan.propietarioNombre || '—'}</div>
+                            <div className="text-[10px] font-mono text-gray-500">{it.piggan.propietarioDniCif}</div>
+                          </div>
+                        ) : (
+                          <span className="text-gray-400">—</span>
+                        )}
+                      </td>
+                      <td className="py-2 px-3 font-bold text-[#008744]">
+                        {it.marisma ? (
+                          <div>
+                            <span>{it.marisma.plazaNumero}</span>
+                            <span className="block text-[10px] font-normal text-gray-500">
+                              {it.marisma.estadoPresencia}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-gray-400">—</span>
+                        )}
+                      </td>
+                      <td className="py-2 px-3">
+                        {it.marisma ? (
+                          <div>
+                            <div className="font-semibold text-gray-800">{it.marisma.propietarioNombre}</div>
+                            <div className="text-[10px] font-mono text-gray-500">{it.marisma.propietarioDniCif}</div>
+                          </div>
+                        ) : (
+                          <span className="text-gray-400">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {filteredItems.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-gray-400">
+                      No hay animales que coincidan con el filtro.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          {filteredItems.length > 500 && (
+            <div className="p-2.5 bg-gray-50 border-t border-gray-200 text-center text-[11px] text-gray-500">
+              Mostrando los primeros 500 de {filteredItems.length} registros filtrados. Usa el buscador o exporta a Excel/CSV para ver todos.
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const AnimalMatchRow: React.FC<{ item: PigganMatchedItem }> = ({ item }) => {
+  const cat = CATEGORY_BADGES[item.category];
+  return (
+    <tr className="hover:bg-gray-50">
+      <td className="py-1.5 px-2.5">
+        <span className={`inline-block px-2 py-0.5 rounded-full border text-[10px] font-bold ${cat.badgeClass}`}>
+          {cat.label}
+        </span>
+      </td>
+      <td className="py-1.5 px-2.5 font-mono font-semibold text-gray-900">
+        {item.piggan?.identificadorPrincipal || item.marisma?.identificacion1 || '—'}
+      </td>
+      <td className="py-1.5 px-2.5 font-mono text-gray-600">
+        {item.piggan?.identificadorSecundario || item.marisma?.identificacion2 || '—'}
+      </td>
+      <td className="py-1.5 px-2.5 text-gray-800">{item.piggan?.nombre || item.marisma?.nombre || '—'}</td>
+      <td className="py-1.5 px-2.5 font-bold text-[#008744]">
+        {item.marisma ? `${item.marisma.plazaNumero} (${item.marisma.estadoPresencia || ''})` : 'Sin plaza'}
+      </td>
+      <td className="py-1.5 px-2.5 text-gray-600">
+        {item.category === 'COINCIDENTE_EXACTO' && (
+          <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+            <CheckCircle2 className="w-3 h-3" /> Coincide ({item.matchedBy === 'IDENTIFICADOR_SECUNDARIO' ? 'por TS/UELN' : 'por Chip/Crotal'})
+          </span>
+        )}
+        {item.category === 'DISTINTO_TITULAR' && (
+          <span className="inline-flex items-center gap-1 text-amber-800 font-semibold">
+            <AlertTriangle className="w-3 h-3" /> En PIGGAN: {item.piggan?.propietarioNombre} ({item.piggan?.propietarioDniCif}) vs Marisma: {item.marisma?.propietarioNombre}
+          </span>
+        )}
+        {item.category === 'SOLO_PIGGAN' && 'Presente en PDF PIGGAN, no encontrado en el censo de Marisma'}
+        {item.category === 'SOLO_MARISMA' && 'Registrado en Marisma, ausente en el último PDF subido'}
+      </td>
+    </tr>
+  );
+};

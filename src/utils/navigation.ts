@@ -52,6 +52,9 @@ export const pathToRouteState = (pathname: string): RouteState => {
   if (cleanPath === '/ajustes/estadisticas') {
     return { tab: 'AJUSTES', settingsSection: 'ESTADISTICAS' };
   }
+  if (cleanPath === '/ajustes/piggan') {
+    return { tab: 'AJUSTES', settingsSection: 'PIGGAN' };
+  }
   if (cleanPath === '/ajustes/campanas' || cleanPath === '/ajustes/campañas') {
     return { tab: 'AJUSTES', settingsSection: 'CAMPANAS' };
   }
@@ -92,6 +95,8 @@ export const routeStateToPath = (state: RouteState): string => {
       return '/historico';
     case 'AJUSTES': {
       switch (state.settingsSection) {
+        case 'PIGGAN':
+          return '/ajustes/piggan';
         case 'CAMPANAS':
         case 'CAMPANAS_BACKUP':
           return '/ajustes/campanas';

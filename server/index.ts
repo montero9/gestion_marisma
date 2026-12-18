@@ -8,11 +8,18 @@ import path from 'node:path';
 import { OdsExportService } from './services/odsExportService.js';
 import { generateEntradaXlsx, buildEntradaXlsxFilename } from './services/xlsxEntradasService.js';
 import { sendEntradaEmail, testSmtpConnection, getSmtpConfig, encryptPassword } from './services/emailService.js';
+import {
+  getPigganAiConfig,
+  savePigganAiConfig,
+  testPigganAiConnection,
+  extractPigganBatchWithAi,
+} from './services/pigganAiService.js';
 import { dataAdapter } from './dataAdapter.js';
 import { getR2EndpointOrigin, R2_BUCKET_NAME } from './r2Client.js';
 import {
   Animal,
   AnimalDocument,
+  AnimalType,
   Annotation,
   Owner,
   Stallion,
@@ -24,6 +31,8 @@ import {
   EntradaPersona,
   EntradaAnimal,
   SmtpConfig,
+  PigganImportMeta,
+  PigganAnimalRecord,
 } from '../src/types/marisma.js';
 import {
   hashPassword,
@@ -1425,11 +1434,17 @@ app.put('/api/owners/:id', async (req: AuthenticatedRequest, res) => {
 
 app.delete('/api/owners/:id', async (req: AuthenticatedRequest, res) => {
   try {
-    await dataAdapter.deleteOwner(req.params.id);
-    await auditLog(req, 'BAJA', 'GANADERO', req.params.id, {});
-    res.json({ success: true, id: req.params.id });
+    const { reassignAnimalesTo } = (req.body || {}) as { reassignAnimalesTo?: string };
+    const result = await dataAdapter.deleteOwner(req.params.id, reassignAnimalesTo);
+    await auditLog(req, 'BAJA', 'GANADERO', req.params.id, {
+      nombre: result.deletedOwner.nombreCompleto,
+      campana: result.deletedOwner.campana,
+      animalesReasignados: result.reassignedCount,
+      nuevoPropietario: reassignAnimalesTo || null,
+    });
+    res.json({ success: true, id: req.params.id, reassignedCount: result.reassignedCount });
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    res.status(error.statusCode || 500).json({ error: error.message });
   }
 });
 
@@ -2179,6 +2194,7 @@ async function buildFullBackupZipBuffer(): Promise<{ buffer: Buffer; docsInclude
 
   const safeSettings = { ...settings };
   delete safeSettings['entradas_smtp_pass'];
+  delete safeSettings['piggan_ai_api_key'];
 
   const backupData = {
     exportDate: new Date().toISOString(),
@@ -3010,6 +3026,154 @@ app.post('/api/settings/smtp-test', requireAdmin, async (req: AuthenticatedReque
   } catch (error: any) {
     console.error('Error probando SMTP:', error);
     res.status(400).json({ error: error.message });
+  }
+});
+
+// ==============================================================================
+// MÓDULO PIGGAN (AISLADO - EXTRACCIÓN IA Y COMPARATIVA DE CENSO OFICIAL)
+// ==============================================================================
+
+app.get('/api/piggan/ai-config', requireAdmin, async (_req: AuthenticatedRequest, res) => {
+  try {
+    const config = await getPigganAiConfig();
+    res.json({
+      provider: config.provider,
+      model: config.model,
+      baseUrl: config.baseUrl || '',
+      apiKey: config.apiKey ? '••••••••' : '',
+      hasApiKey: Boolean(config.apiKey),
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/piggan/ai-config', requireAdmin, async (req: AuthenticatedRequest, res) => {
+  try {
+    const { provider, model, baseUrl, apiKey } = req.body || {};
+    await savePigganAiConfig({ provider, model, baseUrl, apiKey });
+
+    await auditLog(req, 'CONFIGURAR_IA_PIGGAN', 'PIGGAN', 'config-ia-piggan', {
+      provider,
+      model,
+      baseUrl: baseUrl ? '[personalizada]' : '[predeterminada]',
+      apiKeyActualizada: Boolean(apiKey && apiKey !== '••••••••' && apiKey !== '********'),
+    });
+
+    res.json({ success: true });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+app.post('/api/piggan/ai-test', requireAdmin, async (req: AuthenticatedRequest, res) => {
+  try {
+    const { provider, model, baseUrl, apiKey } = req.body || {};
+    const result = await testPigganAiConnection({ provider, model, baseUrl, apiKey });
+    res.json(result);
+  } catch (error: any) {
+    console.error('Error probando API IA PIGGAN:', error);
+    res.status(400).json({ error: error.message });
+  }
+});
+
+app.post('/api/piggan/extract-batch', requireAdmin, async (req: AuthenticatedRequest, res) => {
+  try {
+    const { especie, pages, batchIndex, totalBatches } = req.body || {};
+    if (especie !== 'EQUINO' && especie !== 'BOVINO') {
+      return res.status(400).json({ error: 'Especie no válida. Debe ser EQUINO o BOVINO.' });
+    }
+    if (!Array.isArray(pages) || pages.length === 0) {
+      return res.status(400).json({ error: 'Debe enviar al menos una página en el lote.' });
+    }
+
+    const result = await extractPigganBatchWithAi({
+      especie: especie as AnimalType,
+      pages,
+      batchIndex: Number(batchIndex) || 0,
+      totalBatches: Number(totalBatches) || 1,
+    });
+
+    res.json(result);
+  } catch (error: any) {
+    console.error('Error extrayendo lote PIGGAN con IA:', error);
+    const isTimeout = error?.name === 'TimeoutError' || /timeout/i.test(error?.message || '');
+    res.status(isTimeout ? 504 : 400).json({ error: error.message || 'Error al analizar el lote con la IA.' });
+  }
+});
+
+app.get('/api/piggan/data', requireAdmin, async (_req: AuthenticatedRequest, res) => {
+  try {
+    const [equino, bovino] = await Promise.all([
+      dataAdapter.getPigganSnapshot('EQUINO'),
+      dataAdapter.getPigganSnapshot('BOVINO'),
+    ]);
+    res.json({ equino, bovino });
+  } catch (error: any) {
+    console.error('Error cargando datos PIGGAN:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/piggan/save', requireAdmin, async (req: AuthenticatedRequest, res) => {
+  try {
+    const { meta, animals } = req.body || {};
+    if (!meta || (meta.especie !== 'EQUINO' && meta.especie !== 'BOVINO')) {
+      return res.status(400).json({ error: 'Metadatos o especie de PIGGAN no válidos.' });
+    }
+    if (!Array.isArray(animals)) {
+      return res.status(400).json({ error: 'La lista de animales extraídos debe ser un array.' });
+    }
+
+    const cleanMeta: PigganImportMeta = {
+      especie: meta.especie,
+      archivoNombre: String(meta.archivoNombre || 'documento_piggan.pdf'),
+      fechaImportacion: meta.fechaImportacion || new Date().toISOString(),
+      fechaDocumento: meta.fechaDocumento || undefined,
+      explotacionCodigo: meta.explotacionCodigo || undefined,
+      totalRegistros: animals.length,
+      totalPaginas: Number(meta.totalPaginas) || 0,
+      proveedorIa: meta.proveedorIa || undefined,
+      modeloIa: meta.modeloIa || undefined,
+      usuarioNombre: req.user?.username || 'Administrador',
+      resumen: meta.resumen || undefined,
+      actualizadoEn: new Date().toISOString(),
+    };
+
+    const cleanAnimals = animals as PigganAnimalRecord[];
+    await dataAdapter.replacePigganSnapshot(cleanMeta, cleanAnimals);
+
+    await auditLog(req, 'IMPORTAR_PIGGAN', 'PIGGAN', cleanMeta.especie, {
+      especie: cleanMeta.especie,
+      archivoNombre: cleanMeta.archivoNombre,
+      totalRegistros: cleanAnimals.length,
+      totalPaginas: cleanMeta.totalPaginas,
+      proveedorIa: cleanMeta.proveedorIa,
+      modeloIa: cleanMeta.modeloIa,
+    });
+
+    const saved = await dataAdapter.getPigganSnapshot(cleanMeta.especie);
+    res.json({ success: true, snapshot: saved });
+  } catch (error: any) {
+    console.error('Error guardando snapshot PIGGAN:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.delete('/api/piggan/:especie', requireAdmin, async (req: AuthenticatedRequest, res) => {
+  try {
+    const especie = String(req.params.especie || '').toUpperCase();
+    if (especie !== 'EQUINO' && especie !== 'BOVINO') {
+      return res.status(400).json({ error: 'Especie no válida.' });
+    }
+    await dataAdapter.clearPigganSnapshot(especie as AnimalType);
+    await auditLog(req, 'BAJA', 'PIGGAN', especie, {
+      especie,
+      motivo: 'Limpieza manual de datos PIGGAN',
+    });
+    res.json({ success: true });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
   }
 });
 

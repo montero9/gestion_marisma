@@ -186,6 +186,53 @@ CREATE TABLE IF NOT EXISTS entradas_animales (
   creado_en TEXT NOT NULL
 );
 
+-- 13. TABLA: piggan_imports (Foto vigente por especie del módulo aislado PIGGAN)
+CREATE TABLE IF NOT EXISTS piggan_imports (
+  especie TEXT PRIMARY KEY CHECK (especie IN ('EQUINO', 'BOVINO')),
+  archivo_nombre TEXT NOT NULL,
+  fecha_importacion TEXT NOT NULL,
+  fecha_documento TEXT,
+  explotacion_codigo TEXT,
+  total_registros INTEGER NOT NULL DEFAULT 0,
+  total_paginas INTEGER NOT NULL DEFAULT 0,
+  proveedor_ia TEXT,
+  modelo_ia TEXT,
+  usuario_nombre TEXT,
+  resumen_json TEXT,
+  actualizado_en TEXT NOT NULL
+);
+
+-- 14. TABLA: piggan_animals (Registros extraídos por IA de los PDFs de PIGGAN)
+CREATE TABLE IF NOT EXISTS piggan_animals (
+  id TEXT PRIMARY KEY,
+  especie TEXT NOT NULL CHECK (especie IN ('EQUINO', 'BOVINO')) REFERENCES piggan_imports(especie) ON DELETE CASCADE,
+  numero_fila INTEGER NOT NULL DEFAULT 0,
+  pagina_pdf INTEGER NOT NULL DEFAULT 1,
+  identificador_principal TEXT NOT NULL DEFAULT '',
+  identificador_secundario TEXT NOT NULL DEFAULT '',
+  nombre TEXT NOT NULL DEFAULT '',
+  especie_texto TEXT,
+  morfotipo TEXT,
+  sexo TEXT,
+  fecha_nacimiento TEXT,
+  capa TEXT,
+  estado_actual TEXT,
+  origen TEXT,
+  explotacion_nacimiento TEXT,
+  fecha_entrada_explotacion TEXT,
+  fecha_identificacion TEXT,
+  madre TEXT,
+  propietario_dni_cif TEXT NOT NULL DEFAULT '',
+  propietario_nombre TEXT NOT NULL DEFAULT '',
+  vacunado_lengua_azul INTEGER DEFAULT 0,
+  fecha_vacunacion_lengua_azul TEXT,
+  baja_animal TEXT,
+  paises_engorde TEXT,
+  fecha_expedicion_dib TEXT,
+  alertas_json TEXT,
+  extra_json TEXT
+);
+
 -- Índices de alto rendimiento
 CREATE INDEX IF NOT EXISTS idx_animals_campana ON animals(campana);
 CREATE INDEX IF NOT EXISTS idx_animals_propietario ON animals(propietario);
@@ -197,6 +244,9 @@ CREATE INDEX IF NOT EXISTS idx_entradas_remesas_campana ON entradas_remesas(camp
 CREATE INDEX IF NOT EXISTS idx_entradas_personas_remesa ON entradas_personas(remesa_id);
 CREATE INDEX IF NOT EXISTS idx_entradas_animales_animal ON entradas_animales(animal_id);
 CREATE INDEX IF NOT EXISTS idx_entradas_animales_remesa ON entradas_animales(remesa_id);
+CREATE INDEX IF NOT EXISTS idx_piggan_animals_especie ON piggan_animals(especie);
+CREATE INDEX IF NOT EXISTS idx_piggan_animals_ident1 ON piggan_animals(identificador_principal);
+CREATE INDEX IF NOT EXISTS idx_piggan_animals_dni ON piggan_animals(propietario_dni_cif);
 
 -- Inmutabilidad estricta de la auditoría (Ley de trazabilidad)
 CREATE OR REPLACE FUNCTION audit_logs_immutable()
@@ -231,3 +281,5 @@ ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE entradas_remesas ENABLE ROW LEVEL SECURITY;
 ALTER TABLE entradas_personas ENABLE ROW LEVEL SECURITY;
 ALTER TABLE entradas_animales ENABLE ROW LEVEL SECURITY;
+ALTER TABLE piggan_imports ENABLE ROW LEVEL SECURITY;
+ALTER TABLE piggan_animals ENABLE ROW LEVEL SECURITY;

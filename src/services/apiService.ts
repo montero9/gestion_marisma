@@ -11,6 +11,10 @@ import {
   AuditLog,
   EntradaRemesa,
   SmtpConfig,
+  AnimalType,
+  PigganAiConfig,
+  PigganImportMeta,
+  PigganAnimalRecord,
 } from '../types/marisma';
 
 const CURRENT_USER_KEY = 'marisma_hinojos_current_user_v1';
@@ -811,6 +815,85 @@ export const ApiService = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(config),
+    });
+  },
+
+  // 16. Módulo aislado PIGGAN
+  async getPigganAiConfig(): Promise<PigganAiConfig & { hasApiKey: boolean }> {
+    return apiClient.request<PigganAiConfig & { hasApiKey: boolean }>('/api/piggan/ai-config');
+  },
+
+  async savePigganAiConfig(config: Partial<PigganAiConfig>): Promise<{ success: boolean }> {
+    return apiClient.request<{ success: boolean }>('/api/piggan/ai-config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(config),
+    });
+  },
+
+  async testPigganAiConfig(config?: Partial<PigganAiConfig>): Promise<{
+    success: boolean;
+    message: string;
+    latencyMs: number;
+    provider: string;
+    model: string;
+  }> {
+    return apiClient.request('/api/piggan/ai-test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(config || {}),
+      timeoutMs: 60000,
+    });
+  },
+
+  async extractPigganBatch(payload: {
+    especie: AnimalType;
+    pages: Array<{ pageNumber: number; text: string; imageBase64?: string }>;
+    batchIndex: number;
+    totalBatches: number;
+  }): Promise<{
+    animals: PigganAnimalRecord[];
+    fechaDocumento?: string;
+    explotacionCodigo?: string;
+    advertencias: string[];
+  }> {
+    return apiClient.request(
+      '/api/piggan/extract-batch',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        timeoutMs: 95000,
+      },
+      1
+    );
+  },
+
+  async getPigganData(): Promise<{
+    equino: { meta: PigganImportMeta | null; animals: PigganAnimalRecord[] };
+    bovino: { meta: PigganImportMeta | null; animals: PigganAnimalRecord[] };
+  }> {
+    return apiClient.request('/api/piggan/data');
+  },
+
+  async savePigganSnapshot(
+    meta: Partial<PigganImportMeta> & { especie: AnimalType; archivoNombre: string },
+    animals: PigganAnimalRecord[]
+  ): Promise<{
+    success: boolean;
+    snapshot: { meta: PigganImportMeta | null; animals: PigganAnimalRecord[] };
+  }> {
+    return apiClient.request('/api/piggan/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ meta, animals }),
+      timeoutMs: 60000,
+    });
+  },
+
+  async clearPigganSnapshot(especie: AnimalType): Promise<{ success: boolean }> {
+    return apiClient.request(`/api/piggan/${especie}`, {
+      method: 'DELETE',
     });
   },
 };

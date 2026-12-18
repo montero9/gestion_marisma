@@ -24,6 +24,9 @@ import {
   EstadoRemesa,
   EntradaPersona,
   EntradaAnimal,
+  AnimalType,
+  PigganImportMeta,
+  PigganAnimalRecord,
 } from '../src/types/marisma.js';
 import {
   mapAnimalRow,
@@ -638,9 +641,204 @@ export const dataAdapter = {
     return (data || []).map(mapOwnerRow);
   },
 
+  async syncOwnerReferences(params: {
+    ownerId: string;
+    campana: string;
+    oldName: string;
+    newName: string;
+    newDni?: string;
+    includeHistoricalEntradasAndMovements?: boolean;
+  }): Promise<{ animalsUpdated: number; stallionsUpdated: number; movementsUpdated: number }> {
+    const cleanOld = toUpperClean(params.oldName);
+    const cleanNew = toUpperClean(params.newName);
+    const cleanDni = params.newDni !== undefined ? toUpperClean(params.newDni) : undefined;
+    const nowIso = new Date().toISOString();
+
+    let animalsUpdated = 0;
+    let stallionsUpdated = 0;
+    let movementsUpdated = 0;
+
+    if (cleanOld && cleanNew && cleanOld !== cleanNew) {
+      // 1. Animales (propietario principal y propietarioRastra dentro de rastra_json)
+      const { data: campAnimals, error: aniErr } = await supabase
+        .from('animals')
+        .select('id, propietario, rastra_json')
+        .eq('campana', params.campana);
+      if (aniErr) throw aniErr;
+
+      const animalUpdates: Array<{ id: string; payload: Record<string, any> }> = [];
+      for (const row of campAnimals || []) {
+        const payload: Record<string, any> = {};
+        let dirty = false;
+
+        if (toUpperClean(row.propietario) === cleanOld) {
+          payload.propietario = cleanNew;
+          dirty = true;
+        }
+
+        if (row.rastra_json) {
+          try {
+            const parsed =
+              typeof row.rastra_json === 'string' ? JSON.parse(row.rastra_json) : row.rastra_json;
+            if (parsed && typeof parsed === 'object') {
+              let rastraDirty = false;
+              if (toUpperClean(parsed.propietarioRastra) === cleanOld) {
+                parsed.propietarioRastra = cleanNew;
+                rastraDirty = true;
+              }
+              if (toUpperClean(parsed.propietario) === cleanOld) {
+                parsed.propietario = cleanNew;
+                rastraDirty = true;
+              }
+              if (rastraDirty) {
+                payload.rastra_json = JSON.stringify(parsed);
+                dirty = true;
+              }
+            }
+          } catch {}
+        }
+
+        if (dirty) {
+          payload.actualizado_en = nowIso;
+          animalUpdates.push({ id: row.id, payload });
+        }
+      }
+
+      for (let i = 0; i < animalUpdates.length; i += 20) {
+        const slice = animalUpdates.slice(i, i + 20);
+        await Promise.all(
+          slice.map(async (u) => {
+            const { error } = await supabase.from('animals').update(u.payload).eq('id', u.id);
+            if (error) throw error;
+          })
+        );
+      }
+      animalsUpdated = animalUpdates.length;
+
+      // 2. Sementales de la campaña
+      const { data: campStallions, error: stErr } = await supabase
+        .from('stallions')
+        .select('id, propietario')
+        .eq('campana', params.campana);
+      if (stErr) throw stErr;
+
+      const stallionIdsToUpdate = (campStallions || [])
+        .filter((s: any) => toUpperClean(s.propietario) === cleanOld)
+        .map((s: any) => s.id);
+
+      for (let i = 0; i < stallionIdsToUpdate.length; i += 50) {
+        const slice = stallionIdsToUpdate.slice(i, i + 50);
+        const { error } = await supabase
+          .from('stallions')
+          .update({ propietario: cleanNew })
+          .in('id', slice);
+        if (error) throw error;
+      }
+      stallionsUpdated = stallionIdsToUpdate.length;
+
+      // 3. Movimientos y Entradas (cuando es edición/corrección del nombre del titular)
+      if (params.includeHistoricalEntradasAndMovements) {
+        const { data: campMovs, error: movErr } = await supabase
+          .from('movements')
+          .select('id, propietario')
+          .eq('campana', params.campana);
+        if (movErr) throw movErr;
+
+        const movIds = (campMovs || [])
+          .filter((m: any) => toUpperClean(m.propietario) === cleanOld)
+          .map((m: any) => m.id);
+
+        for (let i = 0; i < movIds.length; i += 50) {
+          const slice = movIds.slice(i, i + 50);
+          const { error } = await supabase
+            .from('movements')
+            .update({ propietario: cleanNew })
+            .in('id', slice);
+          if (error) throw error;
+        }
+        movementsUpdated = movIds.length;
+
+        const { data: remRows, error: remErr } = await supabase
+          .from('entradas_remesas')
+          .select('id')
+          .eq('campana', params.campana);
+        if (remErr) throw remErr;
+
+        const remIds = (remRows || []).map((r: any) => r.id).filter(Boolean);
+        if (remIds.length > 0) {
+          const { data: perRows, error: perErr } = await supabase
+            .from('entradas_personas')
+            .select('id, owner_id, titular_id, nombre_apellidos, dni')
+            .in('remesa_id', remIds);
+          if (perErr) throw perErr;
+
+          for (const p of perRows || []) {
+            const isLinkedById = p.owner_id === params.ownerId || p.titular_id === params.ownerId;
+            const isLinkedByName = toUpperClean(p.nombre_apellidos) === cleanOld;
+            if (!isLinkedById && !isLinkedByName) continue;
+
+            const pUpdate: Record<string, any> = { nombre_apellidos: cleanNew };
+            if (isLinkedById && cleanDni !== undefined) {
+              pUpdate.dni = cleanDni || null;
+            }
+            await supabase.from('entradas_personas').update(pUpdate).eq('id', p.id);
+          }
+
+          const { data: entAniRows, error: entAniErr } = await supabase
+            .from('entradas_animales')
+            .select('id, propietario_nombre')
+            .in('remesa_id', remIds);
+          if (entAniErr) throw entAniErr;
+
+          const entAniIds = (entAniRows || [])
+            .filter((a: any) => toUpperClean(a.propietario_nombre) === cleanOld)
+            .map((a: any) => a.id);
+
+          for (let i = 0; i < entAniIds.length; i += 50) {
+            const slice = entAniIds.slice(i, i + 50);
+            await supabase
+              .from('entradas_animales')
+              .update({ propietario_nombre: cleanNew })
+              .in('id', slice);
+          }
+        }
+      }
+    } else if (params.includeHistoricalEntradasAndMovements && cleanDni !== undefined) {
+      // Aunque el nombre no cambie, si cambió el DNI/CIF sincronizar personas vinculadas en Entradas
+      const { data: remRows } = await supabase
+        .from('entradas_remesas')
+        .select('id')
+        .eq('campana', params.campana);
+      const remIds = (remRows || []).map((r: any) => r.id).filter(Boolean);
+      if (remIds.length > 0) {
+        const { data: perRows } = await supabase
+          .from('entradas_personas')
+          .select('id, owner_id, titular_id')
+          .in('remesa_id', remIds);
+        for (const p of perRows || []) {
+          if (p.owner_id === params.ownerId || p.titular_id === params.ownerId) {
+            await supabase
+              .from('entradas_personas')
+              .update({ dni: cleanDni || null })
+              .eq('id', p.id);
+          }
+        }
+      }
+    }
+
+    return { animalsUpdated, stallionsUpdated, movementsUpdated };
+  },
+
   async saveOwner(owner: Owner): Promise<Owner> {
     const campanaVal = owner.campana || '2025-2026';
     const normalizedDni = toUpperClean(owner.dniCif);
+    const normalizedName = toUpperClean(owner.nombreCompleto);
+
+    const { data: existingOwner } = await supabase
+      .from('owners')
+      .select('id, campana, nombre_completo, dni_cif')
+      .eq('id', owner.id)
+      .maybeSingle();
 
     if (normalizedDni) {
       const { data: existingRows, error: dupErr } = await supabase
@@ -663,7 +861,7 @@ export const dataAdapter = {
     const row = {
       id: owner.id,
       campana: campanaVal,
-      nombre_completo: toUpperClean(owner.nombreCompleto),
+      nombre_completo: normalizedName,
       dni_cif: normalizedDni,
       telefono: toUpperClean(owner.telefono),
       email: (owner.email || '').trim(),
@@ -675,13 +873,84 @@ export const dataAdapter = {
     };
     const { data, error } = await supabase.from('owners').upsert(row).select().single();
     if (error) throw error;
+
+    const prevName = toUpperClean(existingOwner?.nombre_completo);
+    const prevDni = toUpperClean(existingOwner?.dni_cif);
+    const effectiveCampana = existingOwner?.campana || campanaVal;
+
+    if (existingOwner && (prevName !== normalizedName || prevDni !== normalizedDni)) {
+      await this.syncOwnerReferences({
+        ownerId: owner.id,
+        campana: effectiveCampana,
+        oldName: prevName,
+        newName: normalizedName,
+        newDni: normalizedDni,
+        includeHistoricalEntradasAndMovements: true,
+      });
+    }
+
     return mapOwnerRow(data);
   },
 
-  async deleteOwner(id: string) {
+  async deleteOwner(
+    id: string,
+    reassignAnimalesTo?: string
+  ): Promise<{ deletedOwner: Owner; reassignedCount: number }> {
+    const { data: existing, error: fetchErr } = await supabase
+      .from('owners')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+    if (fetchErr) throw fetchErr;
+    if (!existing) {
+      const err: any = new Error('Propietario no encontrado');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    const campanaVal = existing.campana || '2025-2026';
+    const ownerName = toUpperClean(existing.nombre_completo);
+
+    const [aniRes, stRes] = await Promise.all([
+      supabase.from('animals').select('id, propietario').eq('campana', campanaVal),
+      supabase.from('stallions').select('id, propietario').eq('campana', campanaVal),
+    ]);
+    if (aniRes.error) throw aniRes.error;
+    if (stRes.error) throw stRes.error;
+
+    const animalCount = (aniRes.data || []).filter(
+      (a: any) => toUpperClean(a.propietario) === ownerName
+    ).length;
+    const stallionCount = (stRes.data || []).filter(
+      (s: any) => toUpperClean(s.propietario) === ownerName
+    ).length;
+    const totalAssigned = animalCount + stallionCount;
+
+    const cleanTarget = toUpperClean(reassignAnimalesTo);
+    if (totalAssigned > 0 && !cleanTarget) {
+      const err: any = new Error(
+        `El ganadero "${existing.nombre_completo}" tiene ${totalAssigned} ejemplar(es) asignados en la campaña ${campanaVal}. Debe seleccionar un ganadero receptor para reasignarlos.`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+
+    if (totalAssigned > 0 && cleanTarget) {
+      await this.syncOwnerReferences({
+        ownerId: id,
+        campana: campanaVal,
+        oldName: ownerName,
+        newName: cleanTarget,
+        includeHistoricalEntradasAndMovements: false,
+      });
+    }
+
     const { error } = await supabase.from('owners').delete().eq('id', id);
     if (error) throw error;
-    return true;
+    return {
+      deletedOwner: mapOwnerRow(existing),
+      reassignedCount: totalAssigned,
+    };
   },
 
   // 6. ASOCIACIONES
@@ -1477,10 +1746,10 @@ export const dataAdapter = {
       }
     }
 
-    // 7. Configuración (preservando credenciales de correo existentes si no vienen en el backup)
+    // 7. Configuración (preservando credenciales sensibles existentes si no vienen en el backup)
     if (backupData.settings && typeof backupData.settings === 'object') {
       for (const [key, val] of Object.entries(backupData.settings)) {
-        if (typeof val === 'string' && key !== 'entradas_smtp_pass') {
+        if (typeof val === 'string' && key !== 'entradas_smtp_pass' && key !== 'piggan_ai_api_key') {
           await this.setSetting(key, val);
           counts.settings++;
         }
@@ -1488,5 +1757,178 @@ export const dataAdapter = {
     }
 
     return { restoredCounts: counts };
+  },
+
+  // ============================================================================
+  // 10. MÓDULO PIGGAN (AISLADO)
+  // ============================================================================
+
+  async getPigganSnapshot(especie: AnimalType): Promise<{
+    meta: PigganImportMeta | null;
+    animals: PigganAnimalRecord[];
+  }> {
+    const { data: importRow, error: importErr } = await supabase
+      .from('piggan_imports')
+      .select('*')
+      .eq('especie', especie)
+      .maybeSingle();
+
+    if (importErr) throw importErr;
+    if (!importRow) {
+      return { meta: null, animals: [] };
+    }
+
+    // Paginar de 1000 en 1000 para no truncar listados grandes (>1000 animales)
+    const allRows: any[] = [];
+    const pageSize = 1000;
+    let from = 0;
+    while (true) {
+      const { data, error } = await supabase
+        .from('piggan_animals')
+        .select('*')
+        .eq('especie', especie)
+        .order('pagina_pdf', { ascending: true })
+        .order('numero_fila', { ascending: true })
+        .range(from, from + pageSize - 1);
+
+      if (error) throw error;
+      if (!data || data.length === 0) break;
+      allRows.push(...data);
+      if (data.length < pageSize) break;
+      from += pageSize;
+    }
+
+    let resumen: any = undefined;
+    try {
+      resumen = importRow.resumen_json ? JSON.parse(importRow.resumen_json) : undefined;
+    } catch {
+      resumen = undefined;
+    }
+
+    const meta: PigganImportMeta = {
+      especie: importRow.especie as AnimalType,
+      archivoNombre: importRow.archivo_nombre,
+      fechaImportacion: importRow.fecha_importacion,
+      fechaDocumento: importRow.fecha_documento || undefined,
+      explotacionCodigo: importRow.explotacion_codigo || undefined,
+      totalRegistros: Number(importRow.total_registros) || allRows.length,
+      totalPaginas: Number(importRow.total_paginas) || 0,
+      proveedorIa: importRow.proveedor_ia || undefined,
+      modeloIa: importRow.modelo_ia || undefined,
+      usuarioNombre: importRow.usuario_nombre || undefined,
+      resumen,
+      actualizadoEn: importRow.actualizado_en,
+    };
+
+    const animals: PigganAnimalRecord[] = allRows.map((row: any) => {
+      let alertas: string[] = [];
+      let extra: Record<string, any> | undefined = undefined;
+      try {
+        if (row.alertas_json) alertas = JSON.parse(row.alertas_json);
+      } catch {}
+      try {
+        if (row.extra_json) extra = JSON.parse(row.extra_json);
+      } catch {}
+
+      return {
+        id: row.id,
+        especie: row.especie as AnimalType,
+        numeroFila: Number(row.numero_fila) || 0,
+        paginaPdf: Number(row.pagina_pdf) || 1,
+        identificadorPrincipal: row.identificador_principal || '',
+        identificadorSecundario: row.identificador_secundario || '',
+        nombre: row.nombre || '',
+        especieTexto: row.especie_texto || undefined,
+        morfotipo: row.morfotipo || undefined,
+        sexo: (row.sexo || '') as 'H' | 'M' | '',
+        fechaNacimiento: row.fecha_nacimiento || undefined,
+        capa: row.capa || undefined,
+        estadoActual: row.estado_actual || undefined,
+        origen: row.origen || undefined,
+        explotacionNacimiento: row.explotacion_nacimiento || undefined,
+        fechaEntradaExplotacion: row.fecha_entrada_explotacion || undefined,
+        fechaIdentificacion: row.fecha_identificacion || undefined,
+        madre: row.madre || undefined,
+        propietarioDniCif: row.propietario_dni_cif || '',
+        propietarioNombre: row.propietario_nombre || '',
+        vacunadoLenguaAzul: Boolean(row.vacunado_lengua_azul),
+        fechaVacunacionLenguaAzul: row.fecha_vacunacion_lengua_azul || undefined,
+        bajaAnimal: row.baja_animal || undefined,
+        paisesEngorde: row.paises_engorde || undefined,
+        fechaExpedicionDib: row.fecha_expedicion_dib || undefined,
+        alertas,
+        extra,
+      };
+    });
+
+    return { meta, animals };
+  },
+
+  async replacePigganSnapshot(meta: PigganImportMeta, animals: PigganAnimalRecord[]): Promise<void> {
+    const nowIso = new Date().toISOString();
+    const { error: importErr } = await supabase.from('piggan_imports').upsert({
+      especie: meta.especie,
+      archivo_nombre: meta.archivoNombre,
+      fecha_importacion: meta.fechaImportacion || nowIso,
+      fecha_documento: meta.fechaDocumento || null,
+      explotacion_codigo: meta.explotacionCodigo || null,
+      total_registros: animals.length,
+      total_paginas: meta.totalPaginas || 0,
+      proveedor_ia: meta.proveedorIa || null,
+      modelo_ia: meta.modeloIa || null,
+      usuario_nombre: meta.usuarioNombre || null,
+      resumen_json: meta.resumen ? JSON.stringify(meta.resumen) : null,
+      actualizado_en: nowIso,
+    });
+    if (importErr) throw importErr;
+
+    const { error: delErr } = await supabase
+      .from('piggan_animals')
+      .delete()
+      .eq('especie', meta.especie);
+    if (delErr) throw delErr;
+
+    if (animals.length === 0) return;
+
+    const chunkSize = 200;
+    for (let i = 0; i < animals.length; i += chunkSize) {
+      const slice = animals.slice(i, i + chunkSize).map((a, idx) => ({
+        id: a.id || `pg_${meta.especie.toLowerCase()}_${i + idx}_${Date.now().toString(36)}`,
+        especie: meta.especie,
+        numero_fila: Number(a.numeroFila) || i + idx + 1,
+        pagina_pdf: Number(a.paginaPdf) || 1,
+        identificador_principal: (a.identificadorPrincipal || '').trim().toUpperCase(),
+        identificador_secundario: (a.identificadorSecundario || '').trim().toUpperCase(),
+        nombre: (a.nombre || '').trim(),
+        especie_texto: a.especieTexto || null,
+        morfotipo: a.morfotipo || null,
+        sexo: a.sexo || '',
+        fecha_nacimiento: a.fechaNacimiento || null,
+        capa: a.capa || null,
+        estado_actual: a.estadoActual || null,
+        origen: a.origen || null,
+        explotacion_nacimiento: a.explotacionNacimiento || null,
+        fecha_entrada_explotacion: a.fechaEntradaExplotacion || null,
+        fecha_identificacion: a.fechaIdentificacion || null,
+        madre: a.madre || null,
+        propietario_dni_cif: (a.propietarioDniCif || '').trim().toUpperCase(),
+        propietario_nombre: (a.propietarioNombre || '').trim(),
+        vacunado_lengua_azul: a.vacunadoLenguaAzul ? 1 : 0,
+        fecha_vacunacion_lengua_azul: a.fechaVacunacionLenguaAzul || null,
+        baja_animal: a.bajaAnimal || null,
+        paises_engorde: a.paisesEngorde || null,
+        fecha_expedicion_dib: a.fechaExpedicionDib || null,
+        alertas_json: a.alertas && a.alertas.length > 0 ? JSON.stringify(a.alertas) : null,
+        extra_json: a.extra ? JSON.stringify(a.extra) : null,
+      }));
+
+      const { error: insErr } = await supabase.from('piggan_animals').insert(slice);
+      if (insErr) throw insErr;
+    }
+  },
+
+  async clearPigganSnapshot(especie: AnimalType): Promise<void> {
+    const { error } = await supabase.from('piggan_imports').delete().eq('especie', especie);
+    if (error) throw error;
   },
 };

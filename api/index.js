@@ -114816,9 +114816,124 @@ var dataAdapter = {
     if (error3) throw error3;
     return (data || []).map(mapOwnerRow);
   },
+  async syncOwnerReferences(params) {
+    const cleanOld = toUpperClean(params.oldName);
+    const cleanNew = toUpperClean(params.newName);
+    const cleanDni = params.newDni !== void 0 ? toUpperClean(params.newDni) : void 0;
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    let animalsUpdated = 0;
+    let stallionsUpdated = 0;
+    let movementsUpdated = 0;
+    if (cleanOld && cleanNew && cleanOld !== cleanNew) {
+      const { data: campAnimals, error: aniErr } = await supabase.from("animals").select("id, propietario, rastra_json").eq("campana", params.campana);
+      if (aniErr) throw aniErr;
+      const animalUpdates = [];
+      for (const row of campAnimals || []) {
+        const payload = {};
+        let dirty = false;
+        if (toUpperClean(row.propietario) === cleanOld) {
+          payload.propietario = cleanNew;
+          dirty = true;
+        }
+        if (row.rastra_json) {
+          try {
+            const parsed = typeof row.rastra_json === "string" ? JSON.parse(row.rastra_json) : row.rastra_json;
+            if (parsed && typeof parsed === "object") {
+              let rastraDirty = false;
+              if (toUpperClean(parsed.propietarioRastra) === cleanOld) {
+                parsed.propietarioRastra = cleanNew;
+                rastraDirty = true;
+              }
+              if (toUpperClean(parsed.propietario) === cleanOld) {
+                parsed.propietario = cleanNew;
+                rastraDirty = true;
+              }
+              if (rastraDirty) {
+                payload.rastra_json = JSON.stringify(parsed);
+                dirty = true;
+              }
+            }
+          } catch {
+          }
+        }
+        if (dirty) {
+          payload.actualizado_en = nowIso;
+          animalUpdates.push({ id: row.id, payload });
+        }
+      }
+      for (let i5 = 0; i5 < animalUpdates.length; i5 += 20) {
+        const slice = animalUpdates.slice(i5, i5 + 20);
+        await Promise.all(
+          slice.map(async (u) => {
+            const { error: error3 } = await supabase.from("animals").update(u.payload).eq("id", u.id);
+            if (error3) throw error3;
+          })
+        );
+      }
+      animalsUpdated = animalUpdates.length;
+      const { data: campStallions, error: stErr } = await supabase.from("stallions").select("id, propietario").eq("campana", params.campana);
+      if (stErr) throw stErr;
+      const stallionIdsToUpdate = (campStallions || []).filter((s2) => toUpperClean(s2.propietario) === cleanOld).map((s2) => s2.id);
+      for (let i5 = 0; i5 < stallionIdsToUpdate.length; i5 += 50) {
+        const slice = stallionIdsToUpdate.slice(i5, i5 + 50);
+        const { error: error3 } = await supabase.from("stallions").update({ propietario: cleanNew }).in("id", slice);
+        if (error3) throw error3;
+      }
+      stallionsUpdated = stallionIdsToUpdate.length;
+      if (params.includeHistoricalEntradasAndMovements) {
+        const { data: campMovs, error: movErr } = await supabase.from("movements").select("id, propietario").eq("campana", params.campana);
+        if (movErr) throw movErr;
+        const movIds = (campMovs || []).filter((m3) => toUpperClean(m3.propietario) === cleanOld).map((m3) => m3.id);
+        for (let i5 = 0; i5 < movIds.length; i5 += 50) {
+          const slice = movIds.slice(i5, i5 + 50);
+          const { error: error3 } = await supabase.from("movements").update({ propietario: cleanNew }).in("id", slice);
+          if (error3) throw error3;
+        }
+        movementsUpdated = movIds.length;
+        const { data: remRows, error: remErr } = await supabase.from("entradas_remesas").select("id").eq("campana", params.campana);
+        if (remErr) throw remErr;
+        const remIds = (remRows || []).map((r5) => r5.id).filter(Boolean);
+        if (remIds.length > 0) {
+          const { data: perRows, error: perErr } = await supabase.from("entradas_personas").select("id, owner_id, titular_id, nombre_apellidos, dni").in("remesa_id", remIds);
+          if (perErr) throw perErr;
+          for (const p3 of perRows || []) {
+            const isLinkedById = p3.owner_id === params.ownerId || p3.titular_id === params.ownerId;
+            const isLinkedByName = toUpperClean(p3.nombre_apellidos) === cleanOld;
+            if (!isLinkedById && !isLinkedByName) continue;
+            const pUpdate = { nombre_apellidos: cleanNew };
+            if (isLinkedById && cleanDni !== void 0) {
+              pUpdate.dni = cleanDni || null;
+            }
+            await supabase.from("entradas_personas").update(pUpdate).eq("id", p3.id);
+          }
+          const { data: entAniRows, error: entAniErr } = await supabase.from("entradas_animales").select("id, propietario_nombre").in("remesa_id", remIds);
+          if (entAniErr) throw entAniErr;
+          const entAniIds = (entAniRows || []).filter((a5) => toUpperClean(a5.propietario_nombre) === cleanOld).map((a5) => a5.id);
+          for (let i5 = 0; i5 < entAniIds.length; i5 += 50) {
+            const slice = entAniIds.slice(i5, i5 + 50);
+            await supabase.from("entradas_animales").update({ propietario_nombre: cleanNew }).in("id", slice);
+          }
+        }
+      }
+    } else if (params.includeHistoricalEntradasAndMovements && cleanDni !== void 0) {
+      const { data: remRows } = await supabase.from("entradas_remesas").select("id").eq("campana", params.campana);
+      const remIds = (remRows || []).map((r5) => r5.id).filter(Boolean);
+      if (remIds.length > 0) {
+        const { data: perRows } = await supabase.from("entradas_personas").select("id, owner_id, titular_id").in("remesa_id", remIds);
+        for (const p3 of perRows || []) {
+          if (p3.owner_id === params.ownerId || p3.titular_id === params.ownerId) {
+            await supabase.from("entradas_personas").update({ dni: cleanDni || null }).eq("id", p3.id);
+          }
+        }
+      }
+    }
+    return { animalsUpdated, stallionsUpdated, movementsUpdated };
+  },
   async saveOwner(owner) {
     const campanaVal = owner.campana || "2025-2026";
     const normalizedDni = toUpperClean(owner.dniCif);
+    const normalizedName = toUpperClean(owner.nombreCompleto);
+    const { data: existingOwner } = await supabase.from("owners").select("id, campana, nombre_completo, dni_cif").eq("id", owner.id).maybeSingle();
     if (normalizedDni) {
       const { data: existingRows, error: dupErr } = await supabase.from("owners").select("id, nombre_completo").eq("campana", campanaVal).eq("dni_cif", normalizedDni).neq("id", owner.id).limit(1);
       if (dupErr) throw dupErr;
@@ -114833,7 +114948,7 @@ var dataAdapter = {
     const row = {
       id: owner.id,
       campana: campanaVal,
-      nombre_completo: toUpperClean(owner.nombreCompleto),
+      nombre_completo: normalizedName,
       dni_cif: normalizedDni,
       telefono: toUpperClean(owner.telefono),
       email: (owner.email || "").trim(),
@@ -114845,12 +114960,67 @@ var dataAdapter = {
     };
     const { data, error: error3 } = await supabase.from("owners").upsert(row).select().single();
     if (error3) throw error3;
+    const prevName = toUpperClean(existingOwner?.nombre_completo);
+    const prevDni = toUpperClean(existingOwner?.dni_cif);
+    const effectiveCampana = existingOwner?.campana || campanaVal;
+    if (existingOwner && (prevName !== normalizedName || prevDni !== normalizedDni)) {
+      await this.syncOwnerReferences({
+        ownerId: owner.id,
+        campana: effectiveCampana,
+        oldName: prevName,
+        newName: normalizedName,
+        newDni: normalizedDni,
+        includeHistoricalEntradasAndMovements: true
+      });
+    }
     return mapOwnerRow(data);
   },
-  async deleteOwner(id) {
+  async deleteOwner(id, reassignAnimalesTo) {
+    const { data: existing, error: fetchErr } = await supabase.from("owners").select("*").eq("id", id).maybeSingle();
+    if (fetchErr) throw fetchErr;
+    if (!existing) {
+      const err = new Error("Propietario no encontrado");
+      err.statusCode = 404;
+      throw err;
+    }
+    const campanaVal = existing.campana || "2025-2026";
+    const ownerName = toUpperClean(existing.nombre_completo);
+    const [aniRes, stRes] = await Promise.all([
+      supabase.from("animals").select("id, propietario").eq("campana", campanaVal),
+      supabase.from("stallions").select("id, propietario").eq("campana", campanaVal)
+    ]);
+    if (aniRes.error) throw aniRes.error;
+    if (stRes.error) throw stRes.error;
+    const animalCount = (aniRes.data || []).filter(
+      (a5) => toUpperClean(a5.propietario) === ownerName
+    ).length;
+    const stallionCount = (stRes.data || []).filter(
+      (s2) => toUpperClean(s2.propietario) === ownerName
+    ).length;
+    const totalAssigned = animalCount + stallionCount;
+    const cleanTarget = toUpperClean(reassignAnimalesTo);
+    if (totalAssigned > 0 && !cleanTarget) {
+      const err = new Error(
+        `El ganadero "${existing.nombre_completo}" tiene ${totalAssigned} ejemplar(es) asignados en la campa\xF1a ${campanaVal}. Debe seleccionar un ganadero receptor para reasignarlos.`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+    if (totalAssigned > 0 && cleanTarget) {
+      await this.syncOwnerReferences({
+        ownerId: id,
+        campana: campanaVal,
+        oldName: ownerName,
+        newName: cleanTarget,
+        includeHistoricalEntradasAndMovements: false
+      });
+    }
     const { error: error3 } = await supabase.from("owners").delete().eq("id", id);
     if (error3) throw error3;
-    return true;
+    return {
+      deletedOwner: mapOwnerRow(existing),
+      reassignedCount: totalAssigned
+    };
   },
   // 6. ASOCIACIONES
   async getAssociations() {
@@ -115432,13 +115602,155 @@ var dataAdapter = {
     }
     if (backupData.settings && typeof backupData.settings === "object") {
       for (const [key, val] of Object.entries(backupData.settings)) {
-        if (typeof val === "string" && key !== "entradas_smtp_pass") {
+        if (typeof val === "string" && key !== "entradas_smtp_pass" && key !== "piggan_ai_api_key") {
           await this.setSetting(key, val);
           counts.settings++;
         }
       }
     }
     return { restoredCounts: counts };
+  },
+  // ============================================================================
+  // 10. MÓDULO PIGGAN (AISLADO)
+  // ============================================================================
+  async getPigganSnapshot(especie) {
+    const { data: importRow, error: importErr } = await supabase.from("piggan_imports").select("*").eq("especie", especie).maybeSingle();
+    if (importErr) throw importErr;
+    if (!importRow) {
+      return { meta: null, animals: [] };
+    }
+    const allRows = [];
+    const pageSize = 1e3;
+    let from = 0;
+    while (true) {
+      const { data, error: error3 } = await supabase.from("piggan_animals").select("*").eq("especie", especie).order("pagina_pdf", { ascending: true }).order("numero_fila", { ascending: true }).range(from, from + pageSize - 1);
+      if (error3) throw error3;
+      if (!data || data.length === 0) break;
+      allRows.push(...data);
+      if (data.length < pageSize) break;
+      from += pageSize;
+    }
+    let resumen = void 0;
+    try {
+      resumen = importRow.resumen_json ? JSON.parse(importRow.resumen_json) : void 0;
+    } catch {
+      resumen = void 0;
+    }
+    const meta = {
+      especie: importRow.especie,
+      archivoNombre: importRow.archivo_nombre,
+      fechaImportacion: importRow.fecha_importacion,
+      fechaDocumento: importRow.fecha_documento || void 0,
+      explotacionCodigo: importRow.explotacion_codigo || void 0,
+      totalRegistros: Number(importRow.total_registros) || allRows.length,
+      totalPaginas: Number(importRow.total_paginas) || 0,
+      proveedorIa: importRow.proveedor_ia || void 0,
+      modeloIa: importRow.modelo_ia || void 0,
+      usuarioNombre: importRow.usuario_nombre || void 0,
+      resumen,
+      actualizadoEn: importRow.actualizado_en
+    };
+    const animals = allRows.map((row) => {
+      let alertas = [];
+      let extra = void 0;
+      try {
+        if (row.alertas_json) alertas = JSON.parse(row.alertas_json);
+      } catch {
+      }
+      try {
+        if (row.extra_json) extra = JSON.parse(row.extra_json);
+      } catch {
+      }
+      return {
+        id: row.id,
+        especie: row.especie,
+        numeroFila: Number(row.numero_fila) || 0,
+        paginaPdf: Number(row.pagina_pdf) || 1,
+        identificadorPrincipal: row.identificador_principal || "",
+        identificadorSecundario: row.identificador_secundario || "",
+        nombre: row.nombre || "",
+        especieTexto: row.especie_texto || void 0,
+        morfotipo: row.morfotipo || void 0,
+        sexo: row.sexo || "",
+        fechaNacimiento: row.fecha_nacimiento || void 0,
+        capa: row.capa || void 0,
+        estadoActual: row.estado_actual || void 0,
+        origen: row.origen || void 0,
+        explotacionNacimiento: row.explotacion_nacimiento || void 0,
+        fechaEntradaExplotacion: row.fecha_entrada_explotacion || void 0,
+        fechaIdentificacion: row.fecha_identificacion || void 0,
+        madre: row.madre || void 0,
+        propietarioDniCif: row.propietario_dni_cif || "",
+        propietarioNombre: row.propietario_nombre || "",
+        vacunadoLenguaAzul: Boolean(row.vacunado_lengua_azul),
+        fechaVacunacionLenguaAzul: row.fecha_vacunacion_lengua_azul || void 0,
+        bajaAnimal: row.baja_animal || void 0,
+        paisesEngorde: row.paises_engorde || void 0,
+        fechaExpedicionDib: row.fecha_expedicion_dib || void 0,
+        alertas,
+        extra
+      };
+    });
+    return { meta, animals };
+  },
+  async replacePigganSnapshot(meta, animals) {
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const { error: importErr } = await supabase.from("piggan_imports").upsert({
+      especie: meta.especie,
+      archivo_nombre: meta.archivoNombre,
+      fecha_importacion: meta.fechaImportacion || nowIso,
+      fecha_documento: meta.fechaDocumento || null,
+      explotacion_codigo: meta.explotacionCodigo || null,
+      total_registros: animals.length,
+      total_paginas: meta.totalPaginas || 0,
+      proveedor_ia: meta.proveedorIa || null,
+      modelo_ia: meta.modeloIa || null,
+      usuario_nombre: meta.usuarioNombre || null,
+      resumen_json: meta.resumen ? JSON.stringify(meta.resumen) : null,
+      actualizado_en: nowIso
+    });
+    if (importErr) throw importErr;
+    const { error: delErr } = await supabase.from("piggan_animals").delete().eq("especie", meta.especie);
+    if (delErr) throw delErr;
+    if (animals.length === 0) return;
+    const chunkSize = 200;
+    for (let i5 = 0; i5 < animals.length; i5 += chunkSize) {
+      const slice = animals.slice(i5, i5 + chunkSize).map((a5, idx) => ({
+        id: a5.id || `pg_${meta.especie.toLowerCase()}_${i5 + idx}_${Date.now().toString(36)}`,
+        especie: meta.especie,
+        numero_fila: Number(a5.numeroFila) || i5 + idx + 1,
+        pagina_pdf: Number(a5.paginaPdf) || 1,
+        identificador_principal: (a5.identificadorPrincipal || "").trim().toUpperCase(),
+        identificador_secundario: (a5.identificadorSecundario || "").trim().toUpperCase(),
+        nombre: (a5.nombre || "").trim(),
+        especie_texto: a5.especieTexto || null,
+        morfotipo: a5.morfotipo || null,
+        sexo: a5.sexo || "",
+        fecha_nacimiento: a5.fechaNacimiento || null,
+        capa: a5.capa || null,
+        estado_actual: a5.estadoActual || null,
+        origen: a5.origen || null,
+        explotacion_nacimiento: a5.explotacionNacimiento || null,
+        fecha_entrada_explotacion: a5.fechaEntradaExplotacion || null,
+        fecha_identificacion: a5.fechaIdentificacion || null,
+        madre: a5.madre || null,
+        propietario_dni_cif: (a5.propietarioDniCif || "").trim().toUpperCase(),
+        propietario_nombre: (a5.propietarioNombre || "").trim(),
+        vacunado_lengua_azul: a5.vacunadoLenguaAzul ? 1 : 0,
+        fecha_vacunacion_lengua_azul: a5.fechaVacunacionLenguaAzul || null,
+        baja_animal: a5.bajaAnimal || null,
+        paises_engorde: a5.paisesEngorde || null,
+        fecha_expedicion_dib: a5.fechaExpedicionDib || null,
+        alertas_json: a5.alertas && a5.alertas.length > 0 ? JSON.stringify(a5.alertas) : null,
+        extra_json: a5.extra ? JSON.stringify(a5.extra) : null
+      }));
+      const { error: insErr } = await supabase.from("piggan_animals").insert(slice);
+      if (insErr) throw insErr;
+    }
+  },
+  async clearPigganSnapshot(especie) {
+    const { error: error3 } = await supabase.from("piggan_imports").delete().eq("especie", especie);
+    if (error3) throw error3;
   }
 };
 
@@ -115683,6 +115995,463 @@ Un saludo.
     messageId: info.messageId,
     recipients: recipientsList,
     bcc: bccList
+  };
+}
+
+// server/services/pigganAiService.ts
+var PIGGAN_SETTING_KEYS = {
+  PROVIDER: "piggan_ai_provider",
+  MODEL: "piggan_ai_model",
+  BASE_URL: "piggan_ai_base_url",
+  API_KEY: "piggan_ai_api_key"
+};
+var DEFAULT_MODELS = {
+  gemini: "gemini-2.5-flash",
+  openai: "gpt-4o-mini",
+  anthropic: "claude-3-5-sonnet-latest",
+  openai_compatible: "openai/gpt-4o-mini"
+};
+function isSafeAiBaseUrl(rawUrl) {
+  if (!rawUrl || !rawUrl.trim()) return true;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return false;
+    }
+    const hostname = parsed.hostname.toLowerCase();
+    if (hostname === "169.254.169.254" || hostname === "metadata.google.internal" || hostname.endsWith(".internal")) {
+      return false;
+    }
+    const isLocalHost = hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "0.0.0.0";
+    const isPrivateIp = /^10\./.test(hostname) || /^192\.168\./.test(hostname) || /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(hostname) || /^127\./.test(hostname);
+    if (process.env.NODE_ENV === "production") {
+      if (parsed.protocol !== "https:") return false;
+      if (isLocalHost || isPrivateIp) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function getPigganAiConfig() {
+  const rawProvider = await dataAdapter.getSetting(PIGGAN_SETTING_KEYS.PROVIDER) || "gemini";
+  const provider = ["gemini", "openai", "anthropic", "openai_compatible"].includes(rawProvider) ? rawProvider : "gemini";
+  const model = await dataAdapter.getSetting(PIGGAN_SETTING_KEYS.MODEL) || DEFAULT_MODELS[provider];
+  const baseUrl = await dataAdapter.getSetting(PIGGAN_SETTING_KEYS.BASE_URL) || "";
+  const rawKey = await dataAdapter.getSetting(PIGGAN_SETTING_KEYS.API_KEY) || "";
+  const apiKey = decryptPassword(rawKey);
+  return {
+    provider,
+    model,
+    baseUrl,
+    apiKey,
+    hasApiKey: Boolean(apiKey)
+  };
+}
+async function savePigganAiConfig(input) {
+  if (input.provider !== void 0) {
+    if (!["gemini", "openai", "anthropic", "openai_compatible"].includes(input.provider)) {
+      throw new Error("Proveedor de IA no v\xE1lido.");
+    }
+    await dataAdapter.setSetting(PIGGAN_SETTING_KEYS.PROVIDER, input.provider);
+  }
+  if (input.model !== void 0) {
+    await dataAdapter.setSetting(PIGGAN_SETTING_KEYS.MODEL, input.model.trim());
+  }
+  if (input.baseUrl !== void 0) {
+    const cleanUrl = input.baseUrl.trim();
+    if (cleanUrl && !isSafeAiBaseUrl(cleanUrl)) {
+      throw new Error("La URL base de la API de IA no es v\xE1lida o no est\xE1 permitida por seguridad.");
+    }
+    await dataAdapter.setSetting(PIGGAN_SETTING_KEYS.BASE_URL, cleanUrl);
+  }
+  if (input.apiKey && input.apiKey !== "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" && input.apiKey !== "********") {
+    const encrypted = encryptPassword(input.apiKey.trim());
+    await dataAdapter.setSetting(PIGGAN_SETTING_KEYS.API_KEY, encrypted);
+  }
+}
+function extractJsonFromAiResponse(rawText) {
+  const cleaned = (rawText || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const firstBrace = cleaned.indexOf("{");
+    const lastBrace = cleaned.lastIndexOf("}");
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+    }
+    const firstBracket = cleaned.indexOf("[");
+    const lastBracket = cleaned.lastIndexOf("]");
+    if (firstBracket !== -1 && lastBracket > firstBracket) {
+      return JSON.parse(cleaned.slice(firstBracket, lastBracket + 1));
+    }
+    throw new Error("La respuesta de la IA no contiene un JSON v\xE1lido.");
+  }
+}
+async function callGemini(config, systemPrompt, userPrompt, imagesBase64 = []) {
+  const model = config.model.trim() || DEFAULT_MODELS.gemini;
+  const baseRoot = (config.baseUrl || "https://generativelanguage.googleapis.com/v1beta").replace(/\/+$/, "");
+  const endpoint = `${baseRoot}/models/${encodeURIComponent(model)}:generateContent`;
+  const userParts = [{ text: userPrompt }];
+  for (const img of imagesBase64) {
+    userParts.push({
+      inlineData: {
+        mimeType: "image/jpeg",
+        data: img
+      }
+    });
+  }
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": config.apiKey
+    },
+    body: JSON.stringify({
+      systemInstruction: {
+        parts: [{ text: systemPrompt }]
+      },
+      contents: [
+        {
+          role: "user",
+          parts: userParts
+        }
+      ],
+      generationConfig: {
+        temperature: 0.1,
+        responseMimeType: "application/json"
+      }
+    }),
+    signal: AbortSignal.timeout(85e3)
+  });
+  if (!response.ok) {
+    const errBody = await response.text().catch(() => "");
+    throw new Error(`Error Gemini (${response.status}): ${errBody.slice(0, 350)}`);
+  }
+  const data = await response.json();
+  const text = data?.candidates?.[0]?.content?.parts?.map((p3) => p3.text || "").join("\n").trim();
+  if (!text) {
+    throw new Error("Gemini devolvi\xF3 una respuesta vac\xEDa.");
+  }
+  return text;
+}
+async function callOpenAiStyle(config, systemPrompt, userPrompt, imagesBase64 = []) {
+  const defaultBase = "https://api.openai.com/v1";
+  const rawBase = config.baseUrl && config.baseUrl.trim() || (config.provider === "openai" ? defaultBase : "");
+  if (!rawBase) {
+    throw new Error("Debe indicar la URL base para el proveedor compatible con OpenAI.");
+  }
+  let endpoint = rawBase.replace(/\/+$/, "");
+  if (!endpoint.endsWith("/chat/completions")) {
+    endpoint = `${endpoint}/chat/completions`;
+  }
+  const userContent = imagesBase64.length > 0 ? [
+    { type: "text", text: userPrompt },
+    ...imagesBase64.map((img) => ({
+      type: "image_url",
+      image_url: { url: `data:image/jpeg;base64,${img}` }
+    }))
+  ] : userPrompt;
+  const model = config.model.trim() || DEFAULT_MODELS[config.provider];
+  const headers = {
+    "Content-Type": "application/json"
+  };
+  if (config.apiKey) {
+    headers.Authorization = `Bearer ${config.apiKey}`;
+  }
+  const doRequest = async (withJsonFormat) => {
+    const bodyPayload = {
+      model,
+      temperature: 0.1,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userContent }
+      ]
+    };
+    if (withJsonFormat) {
+      bodyPayload.response_format = { type: "json_object" };
+    }
+    return fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(bodyPayload),
+      signal: AbortSignal.timeout(85e3)
+    });
+  };
+  let response = await doRequest(true);
+  if (response.status === 400) {
+    response = await doRequest(false);
+  }
+  if (!response.ok) {
+    const errBody = await response.text().catch(() => "");
+    throw new Error(`Error API OpenAI/Compatible (${response.status}): ${errBody.slice(0, 350)}`);
+  }
+  const data = await response.json();
+  const content = data?.choices?.[0]?.message?.content;
+  if (!content) {
+    throw new Error("El proveedor OpenAI/Compatible devolvi\xF3 una respuesta vac\xEDa.");
+  }
+  return String(content).trim();
+}
+async function callAnthropic(config, systemPrompt, userPrompt, imagesBase64 = []) {
+  const baseRoot = (config.baseUrl || "https://api.anthropic.com").replace(/\/+$/, "");
+  const endpoint = baseRoot.endsWith("/v1/messages") ? baseRoot : `${baseRoot}/v1/messages`;
+  const model = config.model.trim() || DEFAULT_MODELS.anthropic;
+  const contentBlocks = [];
+  for (const img of imagesBase64) {
+    contentBlocks.push({
+      type: "image",
+      source: {
+        type: "base64",
+        media_type: "image/jpeg",
+        data: img
+      }
+    });
+  }
+  contentBlocks.push({ type: "text", text: userPrompt });
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": config.apiKey,
+      "anthropic-version": "2023-06-01"
+    },
+    body: JSON.stringify({
+      model,
+      max_tokens: 8192,
+      temperature: 0.1,
+      system: systemPrompt,
+      messages: [{ role: "user", content: contentBlocks }]
+    }),
+    signal: AbortSignal.timeout(85e3)
+  });
+  if (!response.ok) {
+    const errBody = await response.text().catch(() => "");
+    throw new Error(`Error Anthropic (${response.status}): ${errBody.slice(0, 350)}`);
+  }
+  const data = await response.json();
+  const text = (data?.content || []).filter((b5) => b5.type === "text").map((b5) => b5.text || "").join("\n").trim();
+  if (!text) {
+    throw new Error("Anthropic devolvi\xF3 una respuesta vac\xEDa.");
+  }
+  return text;
+}
+async function callAiProvider(config, systemPrompt, userPrompt, imagesBase64 = []) {
+  if (!config.apiKey && config.provider !== "openai_compatible") {
+    throw new Error("No hay API Key configurada para este proveedor de IA.");
+  }
+  if (config.baseUrl && !isSafeAiBaseUrl(config.baseUrl)) {
+    throw new Error("La URL base configurada no es v\xE1lida o est\xE1 bloqueada por seguridad.");
+  }
+  switch (config.provider) {
+    case "gemini":
+      return callGemini(config, systemPrompt, userPrompt, imagesBase64);
+    case "anthropic":
+      return callAnthropic(config, systemPrompt, userPrompt, imagesBase64);
+    case "openai":
+    case "openai_compatible":
+      return callOpenAiStyle(config, systemPrompt, userPrompt, imagesBase64);
+    default:
+      throw new Error(`Proveedor de IA no soportado: ${config.provider}`);
+  }
+}
+async function testPigganAiConnection(overrideConfig) {
+  const stored = await getPigganAiConfig();
+  const merged = {
+    provider: overrideConfig?.provider || stored.provider,
+    model: (overrideConfig?.model ?? stored.model) || DEFAULT_MODELS[overrideConfig?.provider || stored.provider],
+    baseUrl: overrideConfig?.baseUrl !== void 0 ? overrideConfig.baseUrl : stored.baseUrl,
+    apiKey: overrideConfig?.apiKey && overrideConfig.apiKey !== "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" && overrideConfig.apiKey !== "********" ? overrideConfig.apiKey.trim() : stored.apiKey
+  };
+  const startedAt = Date.now();
+  const raw = await callAiProvider(
+    merged,
+    "Eres un asistente de verificaci\xF3n de conectividad. Responde siempre un objeto JSON v\xE1lido.",
+    'Responde \xFAnicamente con este JSON exacto: {"ok": true, "status": "connected"}'
+  );
+  const parsed = extractJsonFromAiResponse(raw);
+  const latencyMs = Date.now() - startedAt;
+  if (!parsed || parsed.ok !== true && parsed.status !== "connected") {
+    return {
+      success: true,
+      message: `Conexi\xF3n establecida con ${merged.provider} (${merged.model}) en ${latencyMs} ms.`,
+      latencyMs,
+      provider: merged.provider,
+      model: merged.model
+    };
+  }
+  return {
+    success: true,
+    message: `Conexi\xF3n verificada correctamente con ${merged.provider} \xB7 modelo ${merged.model} (${latencyMs} ms).`,
+    latencyMs,
+    provider: merged.provider,
+    model: merged.model
+  };
+}
+function normalizeSex(raw) {
+  const val = String(raw || "").trim().toUpperCase();
+  if (!val) return "";
+  if (val === "H" || val.startsWith("HEMB") || val === "F" || val.includes("VACA") || val.includes("YEGUA")) {
+    return "H";
+  }
+  if (val === "M" || val.startsWith("MACH") || val.includes("TORO") || val.includes("CABALLO")) {
+    return "M";
+  }
+  return "";
+}
+function normalizeIdentifier(raw) {
+  return String(raw || "").trim().toUpperCase().replace(/\s+/g, "");
+}
+function buildSystemPrompt(especie) {
+  if (especie === "EQUINO") {
+    return `Experto en censo ganadero espa\xF1ol PIGGAN/SIGGAN (EQUINO).
+Extrae TODOS los equinos del bloque en JSON compacto (usa claves cortas y OMITE claves vac\xEDas para responder r\xE1pido).
+
+Formato JSON obligatorio:
+{
+  "fechaDocumento": "string o null",
+  "explotacionCodigo": "string o null",
+  "advertencias": [],
+  "animals": [
+    {
+      "r": 1,
+      "p": 1,
+      "id1": "Microchip/ID.Electronica sin espacios (omitir si es '-' o vac\xEDo)",
+      "id2": "T.S.Equina/UELN sin espacios",
+      "nom": "Nombre",
+      "esp": "CABALLAR/ASNAL/MULAR",
+      "morf": "Morfotipo",
+      "sx": "H o M",
+      "fnac": "DD/MM/YYYY",
+      "capa": "Capa",
+      "est": "LOCALIZADO / SUPUESTAMENTE LOCALIZADO",
+      "orig": "Origen",
+      "expN": "Explotaci\xF3n nacimiento si consta",
+      "fEnt": "Fecha entrada expl.",
+      "fId": "Fecha identificaci\xF3n",
+      "madre": "C\xF3digo madre (omitir si '-')",
+      "dni": "DNI/NIE/CIF propietario sin espacios",
+      "prop": "Nombre Propietario tal como figura",
+      "al": ["solo si falta ID o dato truncado"]
+    }
+  ]
+}
+
+Reglas:
+- Si el texto incluye "[COLUMNAS DE REFERENCIA]", \xFAsalo solo para entender columnas; extrae \xFAnicamente los animales bajo "[EXTRAER ESTAS FILAS]".
+- No omitas ninguna fila de animal ni inventes letras de nombres truncados.
+- Responde EXCLUSIVAMENTE JSON v\xE1lido sin markdown.`;
+  }
+  return `Experto en censo ganadero espa\xF1ol PIGGAN/SIGGAN (BOVINO / DIB).
+Cada p\xE1gina suele ser 1 animal (Ejemplar 1 y Ejemplar 2 repetidos: extrae 1 \xDANICO registro por animal/crotal).
+Usa JSON compacto (claves cortas, OMITE claves vac\xEDas).
+
+Formato JSON obligatorio:
+{
+  "fechaDocumento": "string o null",
+  "explotacionCodigo": "string o null",
+  "advertencias": [],
+  "animals": [
+    {
+      "r": 1,
+      "p": 1,
+      "id1": "Crotal oficial ES... sin espacios",
+      "sx": "H o M",
+      "fnac": "DD/MM/YYYY",
+      "expN": "Explotaci\xF3n de nacimiento",
+      "fEnt": "Fecha incorporaci\xF3n a explotaci\xF3n",
+      "madre": "C\xF3digo madre",
+      "dni": "DNI/CIF titular sin espacios",
+      "prop": "Nombre titular",
+      "vac": true,
+      "fVac": "Fecha vacuna lengua azul si consta",
+      "baja": "Motivo baja si est\xE1 marcado",
+      "pais": "Pa\xEDses engorde",
+      "fExp": "Fecha expedici\xF3n DIB",
+      "al": ["solo si hay dato ilegible"]
+    }
+  ]
+}
+
+Reglas:
+- No dupliques un animal por aparecer Ejemplar 1 y Ejemplar 2 en la misma p\xE1gina.
+- vac: true solo si aparece "Vacunado de lengua azul"; si no consta, false.
+- Responde EXCLUSIVAMENTE JSON v\xE1lido sin markdown.`;
+}
+async function extractPigganBatchWithAi(params) {
+  const { especie, pages, batchIndex, totalBatches } = params;
+  if (!Array.isArray(pages) || pages.length === 0) {
+    throw new Error("El lote de p\xE1ginas est\xE1 vac\xEDo.");
+  }
+  const config = await getPigganAiConfig();
+  const systemPrompt = buildSystemPrompt(especie);
+  const imagesToSend = [];
+  const textBlocks = [];
+  for (const p3 of pages) {
+    const cleanText = (p3.text || "").trim();
+    textBlocks.push(`=== P\xC1GINA ${p3.pageNumber} ===
+${cleanText || "[P\xE1gina sin texto seleccionable: ver imagen adjunta]"}`);
+    if (p3.imageBase64 && !cleanText) {
+      imagesToSend.push(p3.imageBase64);
+    }
+  }
+  const userPrompt = `Lote ${batchIndex + 1}/${totalBatches}. Especie: ${especie}.
+
+${textBlocks.join("\n\n")}`;
+  const rawAiResponse = await callAiProvider(config, systemPrompt, userPrompt, imagesToSend);
+  const parsed = extractJsonFromAiResponse(rawAiResponse);
+  const rawAnimals = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.animals) ? parsed.animals : [];
+  const normalizedAnimals = rawAnimals.map((item, idx) => {
+    const pageNum = Number(item?.p ?? item?.paginaPdf) || pages[Math.min(idx, pages.length - 1)]?.pageNumber || 1;
+    const rawId1 = item?.id1 ?? item?.identificadorPrincipal ?? item?.crotal ?? item?.microchip;
+    const rawId2 = item?.id2 ?? item?.identificadorSecundario ?? item?.tsEquina ?? item?.ueln;
+    const ident1 = normalizeIdentifier(rawId1 === "-" ? "" : rawId1);
+    const ident2 = normalizeIdentifier(rawId2 === "-" ? "" : rawId2);
+    const dni = normalizeIdentifier(item?.dni ?? item?.propietarioDniCif ?? item?.cif);
+    const rawAlertas = item?.al ?? item?.alertas;
+    const alertas = Array.isArray(rawAlertas) ? rawAlertas.map((x) => String(x)).filter(Boolean) : [];
+    if (!ident1 && !ident2) {
+      alertas.push("Sin identificador principal ni secundario legible");
+    }
+    if (!dni) {
+      alertas.push("Sin DNI/CIF de propietario");
+    }
+    const rawMadre = item?.madre;
+    const cleanMadre = normalizeIdentifier(rawMadre === "-" ? "" : rawMadre);
+    return {
+      id: `pg_${especie.toLowerCase()}_p${pageNum}_b${batchIndex}_i${idx}_${Date.now().toString(36)}`,
+      especie,
+      numeroFila: Number(item?.r ?? item?.numeroFila) || idx + 1,
+      paginaPdf: pageNum,
+      identificadorPrincipal: ident1,
+      identificadorSecundario: ident2,
+      nombre: especie === "BOVINO" ? "" : String(item?.nom ?? item?.nombre ?? "").trim(),
+      especieTexto: String(item?.esp ?? item?.especieTexto ?? (especie === "BOVINO" ? "BOVINO" : "CABALLAR")).trim(),
+      morfotipo: String(item?.morf ?? item?.morfotipo ?? "").trim(),
+      sexo: normalizeSex(item?.sx ?? item?.sexo),
+      fechaNacimiento: String(item?.fnac ?? item?.fechaNacimiento ?? "").trim(),
+      capa: String(item?.capa ?? "").trim(),
+      estadoActual: String(item?.est ?? item?.estadoActual ?? "").trim().toUpperCase(),
+      origen: String(item?.orig ?? item?.origen ?? "").trim(),
+      explotacionNacimiento: normalizeIdentifier(item?.expN ?? item?.explotacionNacimiento),
+      fechaEntradaExplotacion: String(item?.fEnt ?? item?.fechaEntradaExplotacion ?? "").trim(),
+      fechaIdentificacion: String(item?.fId ?? item?.fechaIdentificacion ?? "").trim(),
+      madre: cleanMadre,
+      propietarioDniCif: dni,
+      propietarioNombre: String(item?.prop ?? item?.propietarioNombre ?? "").trim(),
+      vacunadoLenguaAzul: Boolean(item?.vac ?? item?.vacunadoLenguaAzul),
+      fechaVacunacionLenguaAzul: String(item?.fVac ?? item?.fechaVacunacionLenguaAzul ?? "").trim(),
+      bajaAnimal: String(item?.baja ?? item?.bajaAnimal ?? "").trim(),
+      paisesEngorde: String(item?.pais ?? item?.paisesEngorde ?? "").trim(),
+      fechaExpedicionDib: String(item?.fExp ?? item?.fechaExpedicionDib ?? "").trim(),
+      alertas
+    };
+  });
+  return {
+    animals: normalizedAnimals,
+    fechaDocumento: parsed?.fechaDocumento ? String(parsed.fechaDocumento).trim() : void 0,
+    explotacionCodigo: parsed?.explotacionCodigo ? String(parsed.explotacionCodigo).trim() : void 0,
+    advertencias: Array.isArray(parsed?.advertencias) ? parsed.advertencias.map((x) => String(x)).filter(Boolean) : []
   };
 }
 
@@ -116888,11 +117657,17 @@ app.put("/api/owners/:id", async (req, res) => {
 });
 app.delete("/api/owners/:id", async (req, res) => {
   try {
-    await dataAdapter.deleteOwner(req.params.id);
-    await auditLog(req, "BAJA", "GANADERO", req.params.id, {});
-    res.json({ success: true, id: req.params.id });
+    const { reassignAnimalesTo } = req.body || {};
+    const result = await dataAdapter.deleteOwner(req.params.id, reassignAnimalesTo);
+    await auditLog(req, "BAJA", "GANADERO", req.params.id, {
+      nombre: result.deletedOwner.nombreCompleto,
+      campana: result.deletedOwner.campana,
+      animalesReasignados: result.reassignedCount,
+      nuevoPropietario: reassignAnimalesTo || null
+    });
+    res.json({ success: true, id: req.params.id, reassignedCount: result.reassignedCount });
   } catch (error3) {
-    res.status(500).json({ error: error3.message });
+    res.status(error3.statusCode || 500).json({ error: error3.message });
   }
 });
 app.get("/api/associations", async (_req, res) => {
@@ -117514,6 +118289,7 @@ async function buildFullBackupZipBuffer() {
   ]);
   const safeSettings = { ...settings };
   delete safeSettings["entradas_smtp_pass"];
+  delete safeSettings["piggan_ai_api_key"];
   const backupData = {
     exportDate: (/* @__PURE__ */ new Date()).toISOString(),
     version: "1.1",
@@ -118202,6 +118978,135 @@ app.post("/api/settings/smtp-test", requireAdmin, async (req, res) => {
   } catch (error3) {
     console.error("Error probando SMTP:", error3);
     res.status(400).json({ error: error3.message });
+  }
+});
+app.get("/api/piggan/ai-config", requireAdmin, async (_req, res) => {
+  try {
+    const config = await getPigganAiConfig();
+    res.json({
+      provider: config.provider,
+      model: config.model,
+      baseUrl: config.baseUrl || "",
+      apiKey: config.apiKey ? "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" : "",
+      hasApiKey: Boolean(config.apiKey)
+    });
+  } catch (error3) {
+    res.status(500).json({ error: error3.message });
+  }
+});
+app.post("/api/piggan/ai-config", requireAdmin, async (req, res) => {
+  try {
+    const { provider, model, baseUrl, apiKey } = req.body || {};
+    await savePigganAiConfig({ provider, model, baseUrl, apiKey });
+    await auditLog(req, "CONFIGURAR_IA_PIGGAN", "PIGGAN", "config-ia-piggan", {
+      provider,
+      model,
+      baseUrl: baseUrl ? "[personalizada]" : "[predeterminada]",
+      apiKeyActualizada: Boolean(apiKey && apiKey !== "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" && apiKey !== "********")
+    });
+    res.json({ success: true });
+  } catch (error3) {
+    res.status(400).json({ error: error3.message });
+  }
+});
+app.post("/api/piggan/ai-test", requireAdmin, async (req, res) => {
+  try {
+    const { provider, model, baseUrl, apiKey } = req.body || {};
+    const result = await testPigganAiConnection({ provider, model, baseUrl, apiKey });
+    res.json(result);
+  } catch (error3) {
+    console.error("Error probando API IA PIGGAN:", error3);
+    res.status(400).json({ error: error3.message });
+  }
+});
+app.post("/api/piggan/extract-batch", requireAdmin, async (req, res) => {
+  try {
+    const { especie, pages, batchIndex, totalBatches } = req.body || {};
+    if (especie !== "EQUINO" && especie !== "BOVINO") {
+      return res.status(400).json({ error: "Especie no v\xE1lida. Debe ser EQUINO o BOVINO." });
+    }
+    if (!Array.isArray(pages) || pages.length === 0) {
+      return res.status(400).json({ error: "Debe enviar al menos una p\xE1gina en el lote." });
+    }
+    const result = await extractPigganBatchWithAi({
+      especie,
+      pages,
+      batchIndex: Number(batchIndex) || 0,
+      totalBatches: Number(totalBatches) || 1
+    });
+    res.json(result);
+  } catch (error3) {
+    console.error("Error extrayendo lote PIGGAN con IA:", error3);
+    const isTimeout = error3?.name === "TimeoutError" || /timeout/i.test(error3?.message || "");
+    res.status(isTimeout ? 504 : 400).json({ error: error3.message || "Error al analizar el lote con la IA." });
+  }
+});
+app.get("/api/piggan/data", requireAdmin, async (_req, res) => {
+  try {
+    const [equino, bovino] = await Promise.all([
+      dataAdapter.getPigganSnapshot("EQUINO"),
+      dataAdapter.getPigganSnapshot("BOVINO")
+    ]);
+    res.json({ equino, bovino });
+  } catch (error3) {
+    console.error("Error cargando datos PIGGAN:", error3);
+    res.status(500).json({ error: error3.message });
+  }
+});
+app.post("/api/piggan/save", requireAdmin, async (req, res) => {
+  try {
+    const { meta, animals } = req.body || {};
+    if (!meta || meta.especie !== "EQUINO" && meta.especie !== "BOVINO") {
+      return res.status(400).json({ error: "Metadatos o especie de PIGGAN no v\xE1lidos." });
+    }
+    if (!Array.isArray(animals)) {
+      return res.status(400).json({ error: "La lista de animales extra\xEDdos debe ser un array." });
+    }
+    const cleanMeta = {
+      especie: meta.especie,
+      archivoNombre: String(meta.archivoNombre || "documento_piggan.pdf"),
+      fechaImportacion: meta.fechaImportacion || (/* @__PURE__ */ new Date()).toISOString(),
+      fechaDocumento: meta.fechaDocumento || void 0,
+      explotacionCodigo: meta.explotacionCodigo || void 0,
+      totalRegistros: animals.length,
+      totalPaginas: Number(meta.totalPaginas) || 0,
+      proveedorIa: meta.proveedorIa || void 0,
+      modeloIa: meta.modeloIa || void 0,
+      usuarioNombre: req.user?.username || "Administrador",
+      resumen: meta.resumen || void 0,
+      actualizadoEn: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    const cleanAnimals = animals;
+    await dataAdapter.replacePigganSnapshot(cleanMeta, cleanAnimals);
+    await auditLog(req, "IMPORTAR_PIGGAN", "PIGGAN", cleanMeta.especie, {
+      especie: cleanMeta.especie,
+      archivoNombre: cleanMeta.archivoNombre,
+      totalRegistros: cleanAnimals.length,
+      totalPaginas: cleanMeta.totalPaginas,
+      proveedorIa: cleanMeta.proveedorIa,
+      modeloIa: cleanMeta.modeloIa
+    });
+    const saved = await dataAdapter.getPigganSnapshot(cleanMeta.especie);
+    res.json({ success: true, snapshot: saved });
+  } catch (error3) {
+    console.error("Error guardando snapshot PIGGAN:", error3);
+    res.status(500).json({ error: error3.message });
+  }
+});
+app.delete("/api/piggan/:especie", requireAdmin, async (req, res) => {
+  try {
+    const especie = String(req.params.especie || "").toUpperCase();
+    if (especie !== "EQUINO" && especie !== "BOVINO") {
+      return res.status(400).json({ error: "Especie no v\xE1lida." });
+    }
+    await dataAdapter.clearPigganSnapshot(especie);
+    await auditLog(req, "BAJA", "PIGGAN", especie, {
+      especie,
+      motivo: "Limpieza manual de datos PIGGAN"
+    });
+    res.json({ success: true });
+  } catch (error3) {
+    res.status(500).json({ error: error3.message });
   }
 });
 app.use((err, _req, res, next) => {

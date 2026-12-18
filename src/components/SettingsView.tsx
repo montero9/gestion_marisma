@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Settings,
   Calendar,
@@ -25,6 +25,8 @@ import {
   ShieldCheck,
   Database,
   Mail,
+  Bot,
+  ChevronDown,
 } from 'lucide-react';
 import { Animal, Owner, Stallion, Movement, User, Association } from '../types/marisma';
 import { StorageService } from '../services/storageService';
@@ -34,6 +36,7 @@ import { UsersView } from './UsersView';
 import { SmtpConfigView } from './SmtpConfigView';
 import { BackupView } from './BackupView';
 import { AuditLogsView } from './AuditLogsView';
+import { PigganView, PigganTopTab } from './PigganView';
 
 interface SettingsViewProps {
   campaigns: string[];
@@ -58,7 +61,7 @@ interface SettingsViewProps {
   onSelectSection?: (section: SettingsSection) => void;
 }
 
-export type SettingsSection = 'ESTADISTICAS' | 'CAMPANAS' | 'USUARIOS' | 'SMTP' | 'COPIA_SEGURIDAD' | 'AUDITORIA' | 'CAMPANAS_BACKUP';
+export type SettingsSection = 'ESTADISTICAS' | 'PIGGAN' | 'CAMPANAS' | 'USUARIOS' | 'SMTP' | 'COPIA_SEGURIDAD' | 'AUDITORIA' | 'CAMPANAS_BACKUP';
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   campaigns,
@@ -85,9 +88,54 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [internalSection, setInternalSection] = useState<SettingsSection>('ESTADISTICAS');
   const activeSection = activeSectionProp ?? internalSection;
 
-  // Si el usuario no es ADMINISTRADOR, no permitir secciones exclusivas de administración (USUARIOS, SMTP, COPIA_SEGURIDAD, AUDITORIA)
+  const [pigganTab, setPigganTab] = useState<PigganTopTab>('EQUINO');
+  const [isPigganMenuOpen, setIsPigganMenuOpen] = useState(false);
+  const [pigganSummary, setPigganSummary] = useState<{
+    equinoCount: number | null;
+    bovinoCount: number | null;
+    needsAiKey: boolean;
+  }>({ equinoCount: null, bovinoCount: null, needsAiKey: false });
+  const pigganMenuRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
-    const adminOnlySections: SettingsSection[] = ['USUARIOS', 'SMTP', 'COPIA_SEGURIDAD', 'AUDITORIA'];
+    if (currentUser.rol !== 'ADMINISTRADOR') return;
+    let cancelled = false;
+    Promise.all([ApiService.getPigganData(), ApiService.getPigganAiConfig()])
+      .then(([pigganRes, aiRes]) => {
+        if (cancelled) return;
+        setPigganSummary({
+          equinoCount: pigganRes.equino?.animals?.length ?? 0,
+          bovinoCount: pigganRes.bovino?.animals?.length ?? 0,
+          needsAiKey: !aiRes.hasApiKey && aiRes.provider !== 'openai_compatible',
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser.rol]);
+
+  useEffect(() => {
+    if (!isPigganMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (pigganMenuRef.current && !pigganMenuRef.current.contains(e.target as Node)) {
+        setIsPigganMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsPigganMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isPigganMenuOpen]);
+
+  // Si el usuario no es ADMINISTRADOR, no permitir secciones exclusivas de administración (PIGGAN, USUARIOS, SMTP, COPIA_SEGURIDAD, AUDITORIA)
+  useEffect(() => {
+    const adminOnlySections: SettingsSection[] = ['PIGGAN', 'USUARIOS', 'SMTP', 'COPIA_SEGURIDAD', 'AUDITORIA'];
     if (currentUser.rol !== 'ADMINISTRADOR' && adminOnlySections.includes(activeSection)) {
       if (onSelectSectionProp) {
         onSelectSectionProp('ESTADISTICAS');
@@ -667,6 +715,130 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <span>Estadísticas</span>
           </button>
 
+          {currentUser.rol === 'ADMINISTRADOR' && (
+            <div ref={pigganMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setIsPigganMenuOpen((prev) => !prev)}
+                aria-expanded={isPigganMenuOpen}
+                aria-haspopup="menu"
+                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition cursor-pointer ${
+                  activeSection === 'PIGGAN'
+                    ? 'bg-[#008744] text-white shadow-sm'
+                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                }`}
+              >
+                <Bot className="w-4 h-4" />
+                <span>PIGGAN</span>
+                {activeSection === 'PIGGAN' && (
+                  <span className="text-[11px] font-semibold bg-white/20 text-white px-1.5 py-0.2 rounded">
+                    {pigganTab === 'EQUINO'
+                      ? 'Equino'
+                      : pigganTab === 'BOVINO'
+                      ? 'Bovino'
+                      : 'IA'}
+                  </span>
+                )}
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform ${
+                    isPigganMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {isPigganMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute left-0 mt-1.5 w-60 bg-white rounded-xl shadow-xl border border-gray-200 py-1.5 z-40"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setPigganTab('EQUINO');
+                      handleSelectSection('PIGGAN');
+                      setIsPigganMenuOpen(false);
+                    }}
+                    className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs sm:text-sm font-bold transition cursor-pointer ${
+                      activeSection === 'PIGGAN' && pigganTab === 'EQUINO'
+                        ? 'bg-emerald-50 text-[#008744]'
+                        : 'text-gray-700 hover:bg-gray-50'
+                    }`}
+                  >
+                    <span>Equino</span>
+                    {pigganSummary.equinoCount !== null && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                          activeSection === 'PIGGAN' && pigganTab === 'EQUINO'
+                            ? 'bg-[#008744] text-white'
+                            : 'bg-gray-100 text-gray-700'
+                        }`}
+                      >
+                        {pigganSummary.equinoCount}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setPigganTab('BOVINO');
+                      handleSelectSection('PIGGAN');
+                      setIsPigganMenuOpen(false);
+                    }}
+                    className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs sm:text-sm font-bold transition cursor-pointer ${
+                      activeSection === 'PIGGAN' && pigganTab === 'BOVINO'
+                        ? 'bg-emerald-50 text-[#008744]'
+                        : 'text-gray-700 hover:bg-gray-50'
+                    }`}
+                  >
+                    <span>Bovino</span>
+                    {pigganSummary.bovinoCount !== null && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                          activeSection === 'PIGGAN' && pigganTab === 'BOVINO'
+                            ? 'bg-[#008744] text-white'
+                            : 'bg-gray-100 text-gray-700'
+                        }`}
+                      >
+                        {pigganSummary.bovinoCount}
+                      </span>
+                    )}
+                  </button>
+
+                  <div className="my-1 border-t border-gray-100" />
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setPigganTab('CONFIG_IA');
+                      handleSelectSection('PIGGAN');
+                      setIsPigganMenuOpen(false);
+                    }}
+                    className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs sm:text-sm font-bold transition cursor-pointer ${
+                      activeSection === 'PIGGAN' && pigganTab === 'CONFIG_IA'
+                        ? 'bg-gray-900 text-white'
+                        : 'text-gray-700 hover:bg-gray-50'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Bot className="w-4 h-4 shrink-0" />
+                      <span>Configuración IA</span>
+                    </span>
+                    {pigganSummary.needsAiKey && (
+                      <span
+                        className="w-2 h-2 rounded-full bg-amber-500 shrink-0"
+                        title="Falta configurar API Key"
+                      />
+                    )}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           <button
             onClick={() => handleSelectSection('CAMPANAS')}
             className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition ${
@@ -1180,6 +1352,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             onSelectUserToLogin={onSelectUserToLogin}
           />
         </div>
+      )}
+
+      {/* SECTION: PIGGAN - Solo visible para ADMINISTRADOR */}
+      {activeSection === 'PIGGAN' && currentUser.rol === 'ADMINISTRADOR' && (
+        <PigganView
+          animals={animals}
+          owners={owners}
+          stallions={stallions}
+          associations={associations}
+          campaigns={campaigns}
+          activeCampaign={activeCampaign}
+          activeTab={pigganTab}
+          onTabChange={setPigganTab}
+          onSummaryChange={(nextSummary) => setPigganSummary(nextSummary)}
+        />
       )}
 
       {/* SECTION 3: CAMPAÑAS DE ADJUDICACIÓN - Visible para todos, pero solo ADMINISTRADOR edita */}
