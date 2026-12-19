@@ -36,6 +36,43 @@ function getBovinoTemplateBuffer(): Buffer {
   return Buffer.from(PLANTILLA_BOVINO_BASE64, 'base64');
 }
 
+function resetSettingsXmlToA1(settingsXml: string, activeTableName?: string): string {
+  let out = settingsXml
+    .replace(
+      /(<config:config-item[^>]*config:name="CursorPositionX"[^>]*>)[^<]*(<\/config:config-item>)/g,
+      '$10$2'
+    )
+    .replace(
+      /(<config:config-item[^>]*config:name="CursorPositionY"[^>]*>)[^<]*(<\/config:config-item>)/g,
+      '$10$2'
+    )
+    .replace(
+      /(<config:config-item[^>]*config:name="PositionLeft"[^>]*>)[^<]*(<\/config:config-item>)/g,
+      '$10$2'
+    )
+    .replace(
+      /(<config:config-item[^>]*config:name="PositionRight"[^>]*>)[^<]*(<\/config:config-item>)/g,
+      '$10$2'
+    )
+    .replace(
+      /(<config:config-item[^>]*config:name="PositionTop"[^>]*>)[^<]*(<\/config:config-item>)/g,
+      '$10$2'
+    )
+    .replace(
+      /(<config:config-item[^>]*config:name="PositionBottom"[^>]*>)[^<]*(<\/config:config-item>)/g,
+      '$10$2'
+    );
+
+  if (activeTableName) {
+    out = out.replace(
+      /(<config:config-item[^>]*config:name="ActiveTable"[^>]*>)[^<]*(<\/config:config-item>)/g,
+      `$1${escapeXml(activeTableName)}$2`
+    );
+  }
+
+  return out;
+}
+
 // Helper to escape XML special characters
 function escapeXml(str: any): string {
   if (str === null || str === undefined) return '';
@@ -354,6 +391,13 @@ export class OdsExportService {
     // Guardar el XML modificado en el zip
     zip.file('content.xml', contentXml);
 
+    // Restablecer el foco y scroll inicial en la celda A1 en todas las hojas
+    const settingsFile = zip.file('settings.xml');
+    if (settingsFile) {
+      const settingsXml = await settingsFile.async('string');
+      zip.file('settings.xml', resetSettingsXmlToA1(settingsXml, `EQUINOS ${campaign}`));
+    }
+
     return zip.generateAsync({
       type: 'nodebuffer',
       compression: 'DEFLATE',
@@ -393,6 +437,13 @@ export class OdsExportService {
 
     zip.file('content.xml', contentXml);
 
+    // Restablecer el foco y scroll inicial en la celda A1 en todas las hojas
+    const settingsFile = zip.file('settings.xml');
+    if (settingsFile) {
+      const settingsXml = await settingsFile.async('string');
+      zip.file('settings.xml', resetSettingsXmlToA1(settingsXml, 'Hoja1'));
+    }
+
     return zip.generateAsync({
       type: 'nodebuffer',
       compression: 'DEFLATE',
@@ -405,7 +456,7 @@ export class OdsExportService {
    */
   private static buildBovinosSheet(campaign: string, allAnimals: Animal[], owners: Owner[]): string {
     const bovinos = allAnimals
-      .filter((a) => a.tipo === 'BOVINO' && a.campana === campaign && !a.esPlazaVacante)
+      .filter((a) => a.tipo === 'BOVINO' && a.campana === campaign)
       .sort((a, b) => (a.plazaNumero || '').localeCompare(b.plazaNumero || '', undefined, { numeric: true }));
 
     // Agrupar por ganadero manteniendo el orden correlativo de plazas
@@ -455,19 +506,22 @@ export class OdsExportService {
       const nif = ownerObj?.dniCif || '';
       const { nombre, apellidos } = splitOwnerName(ownerKey);
 
+      const ownerPlazaCount = animalList.length;
+
       animalList.forEach((anim, idx) => {
+        const isVacant = Boolean(anim.esPlazaVacante || anim.estadoPresencia === 'PLAZA_VACANTE');
         totalAnimals++;
         const isLast = idx === animalList.length - 1;
         const plazaFormatted = formatPlazaBovino(anim.plazaNumero);
-        const sexo = (anim.sexo || 'H').toUpperCase().charAt(0);
-        const birthYear = extractYear(anim.fechaNacimiento);
-        const crotal = anim.identificacion1 || '';
-        const revDate = formatDate(anim.fechaUltimaRevision);
+        const sexo = isVacant ? '' : (anim.sexo || 'H').toUpperCase().charAt(0);
+        const birthYear = isVacant ? '' : extractYear(anim.fechaNacimiento);
+        const crotal = isVacant ? '' : anim.identificacion1 || '';
+        const revDate = isVacant ? '' : formatDate(anim.fechaUltimaRevision);
 
         out += `  <table:table-row table:style-name="ro2">\n`;
         out += `    <table:table-cell table:style-name="ce2" office:value-type="string"><text:p>${escapeXml(plazaFormatted)}</text:p></table:table-cell>\n`;
         if (isLast) {
-          out += `    <table:table-cell table:style-name="ce18" office:value-type="float" office:value="${animalList.length}"><text:p>${animalList.length}</text:p></table:table-cell>\n`;
+          out += `    <table:table-cell table:style-name="ce18" office:value-type="float" office:value="${ownerPlazaCount}"><text:p>${ownerPlazaCount}</text:p></table:table-cell>\n`;
         } else {
           out += `    <table:table-cell table:style-name="ce15"/>\n`;
         }
@@ -577,27 +631,30 @@ export class OdsExportService {
 
     // Filas de datos
     for (const a of list) {
-      const r = a.rastra as (Rastra & { identificacion1?: string; identificacion2?: string; propietario?: string }) | undefined;
+      const isVacant = Boolean(a.esPlazaVacante || a.estadoPresencia === 'PLAZA_VACANTE');
+      const r = isVacant
+        ? undefined
+        : (a.rastra as (Rastra & { identificacion1?: string; identificacion2?: string; propietario?: string }) | undefined);
       out += `  <table:table-row table:style-name="ro1">\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-plaza" office:value-type="string"><text:p>${escapeXml(a.plazaNumero)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(a.propietario)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-finca" office:value-type="string"><text:p>${escapeXml(a.finca || 'HINOJOS')}</text:p></table:table-cell>\n`;
-      out += `    <table:table-cell table:style-name="marisma-cell-chip" office:value-type="string"><text:p>${escapeXml(a.identificacion1)}</text:p></table:table-cell>\n`;
-      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(a.identificacion2)}</text:p></table:table-cell>\n`;
-      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(a.nombreAnimal)}</text:p></table:table-cell>\n`;
-      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(a.sexo)}</text:p></table:table-cell>\n`;
-      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(formatDate(a.fechaNacimiento, true))}</text:p></table:table-cell>\n`;
+      out += `    <table:table-cell table:style-name="marisma-cell-chip" office:value-type="string"><text:p>${escapeXml(isVacant ? '' : a.identificacion1)}</text:p></table:table-cell>\n`;
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(isVacant ? '' : a.identificacion2)}</text:p></table:table-cell>\n`;
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(isVacant ? '' : a.nombreAnimal)}</text:p></table:table-cell>\n`;
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(isVacant ? '' : a.sexo)}</text:p></table:table-cell>\n`;
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(isVacant ? '' : formatDate(a.fechaNacimiento, true))}</text:p></table:table-cell>\n`;
       const ultMovimientoText = formatLatestMovementCell(
         a.id,
         a.identificacion1,
         campaign,
         movements,
         {
-          isVacant: Boolean(a.esPlazaVacante || a.estadoPresencia === 'PLAZA_VACANTE'),
+          isVacant,
           fechaSalidaMarisma: a.fechaSalidaMarisma,
         }
       );
-      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(a.capa)}</text:p></table:table-cell>\n`;
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(isVacant ? '' : a.capa)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(ultMovimientoText)}</text:p></table:table-cell>\n`;
       out += `    <table:table-cell table:style-name="marisma-cell-center"/>\n`; // Separador
 

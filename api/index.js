@@ -91250,6 +91250,34 @@ function getBovinoTemplateBuffer() {
   }
   return Buffer.from(PLANTILLA_BOVINO_BASE64, "base64");
 }
+function resetSettingsXmlToA1(settingsXml, activeTableName) {
+  let out = settingsXml.replace(
+    /(<config:config-item[^>]*config:name="CursorPositionX"[^>]*>)[^<]*(<\/config:config-item>)/g,
+    "$10$2"
+  ).replace(
+    /(<config:config-item[^>]*config:name="CursorPositionY"[^>]*>)[^<]*(<\/config:config-item>)/g,
+    "$10$2"
+  ).replace(
+    /(<config:config-item[^>]*config:name="PositionLeft"[^>]*>)[^<]*(<\/config:config-item>)/g,
+    "$10$2"
+  ).replace(
+    /(<config:config-item[^>]*config:name="PositionRight"[^>]*>)[^<]*(<\/config:config-item>)/g,
+    "$10$2"
+  ).replace(
+    /(<config:config-item[^>]*config:name="PositionTop"[^>]*>)[^<]*(<\/config:config-item>)/g,
+    "$10$2"
+  ).replace(
+    /(<config:config-item[^>]*config:name="PositionBottom"[^>]*>)[^<]*(<\/config:config-item>)/g,
+    "$10$2"
+  );
+  if (activeTableName) {
+    out = out.replace(
+      /(<config:config-item[^>]*config:name="ActiveTable"[^>]*>)[^<]*(<\/config:config-item>)/g,
+      `$1${escapeXml(activeTableName)}$2`
+    );
+  }
+  return out;
+}
 function escapeXml(str) {
   if (str === null || str === void 0) return "";
   return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
@@ -91479,6 +91507,11 @@ var OdsExportService = class _OdsExportService {
     const newSpreadsheetXml = spreadsheetStartTag + (hiddenPlazasTable ? "\n" + hiddenPlazasTable : "") + "\n" + sheet1Xml + "\n" + sheet2Xml + "\n" + sheet3Xml + "\n" + sheet4Xml + "\n" + spreadsheetEndTag;
     contentXml = contentXml.substring(0, ssStartIdx) + newSpreadsheetXml + contentXml.substring(ssEndIdx + spreadsheetEndTag.length);
     zip.file("content.xml", contentXml);
+    const settingsFile = zip.file("settings.xml");
+    if (settingsFile) {
+      const settingsXml = await settingsFile.async("string");
+      zip.file("settings.xml", resetSettingsXmlToA1(settingsXml, `EQUINOS ${campaign}`));
+    }
     return zip.generateAsync({
       type: "nodebuffer",
       compression: "DEFLATE",
@@ -91506,6 +91539,11 @@ ${sheetXml}
 ${spreadsheetEndTag}`;
     contentXml = contentXml.substring(0, ssStartIdx) + newSpreadsheetXml + contentXml.substring(ssEndIdx + spreadsheetEndTag.length);
     zip.file("content.xml", contentXml);
+    const settingsFile = zip.file("settings.xml");
+    if (settingsFile) {
+      const settingsXml = await settingsFile.async("string");
+      zip.file("settings.xml", resetSettingsXmlToA1(settingsXml, "Hoja1"));
+    }
     return zip.generateAsync({
       type: "nodebuffer",
       compression: "DEFLATE",
@@ -91516,7 +91554,7 @@ ${spreadsheetEndTag}`;
    * Hoja única: Censo oficial de Bovino con la estética exacta de la plantilla
    */
   static buildBovinosSheet(campaign, allAnimals, owners) {
-    const bovinos = allAnimals.filter((a5) => a5.tipo === "BOVINO" && a5.campana === campaign && !a5.esPlazaVacante).sort((a5, b5) => (a5.plazaNumero || "").localeCompare(b5.plazaNumero || "", void 0, { numeric: true }));
+    const bovinos = allAnimals.filter((a5) => a5.tipo === "BOVINO" && a5.campana === campaign).sort((a5, b5) => (a5.plazaNumero || "").localeCompare(b5.plazaNumero || "", void 0, { numeric: true }));
     const groups = /* @__PURE__ */ new Map();
     for (const a5 of bovinos) {
       const ownerKey = (a5.propietario || "").trim().toUpperCase() || "SIN ASIGNAR";
@@ -91576,20 +91614,22 @@ ${spreadsheetEndTag}`;
       );
       const nif = ownerObj?.dniCif || "";
       const { nombre, apellidos } = splitOwnerName(ownerKey);
+      const ownerPlazaCount = animalList.length;
       animalList.forEach((anim, idx) => {
+        const isVacant = Boolean(anim.esPlazaVacante || anim.estadoPresencia === "PLAZA_VACANTE");
         totalAnimals++;
         const isLast = idx === animalList.length - 1;
         const plazaFormatted = formatPlazaBovino(anim.plazaNumero);
-        const sexo = (anim.sexo || "H").toUpperCase().charAt(0);
-        const birthYear = extractYear(anim.fechaNacimiento);
-        const crotal = anim.identificacion1 || "";
-        const revDate = formatDate(anim.fechaUltimaRevision);
+        const sexo = isVacant ? "" : (anim.sexo || "H").toUpperCase().charAt(0);
+        const birthYear = isVacant ? "" : extractYear(anim.fechaNacimiento);
+        const crotal = isVacant ? "" : anim.identificacion1 || "";
+        const revDate = isVacant ? "" : formatDate(anim.fechaUltimaRevision);
         out += `  <table:table-row table:style-name="ro2">
 `;
         out += `    <table:table-cell table:style-name="ce2" office:value-type="string"><text:p>${escapeXml(plazaFormatted)}</text:p></table:table-cell>
 `;
         if (isLast) {
-          out += `    <table:table-cell table:style-name="ce18" office:value-type="float" office:value="${animalList.length}"><text:p>${animalList.length}</text:p></table:table-cell>
+          out += `    <table:table-cell table:style-name="ce18" office:value-type="float" office:value="${ownerPlazaCount}"><text:p>${ownerPlazaCount}</text:p></table:table-cell>
 `;
         } else {
           out += `    <table:table-cell table:style-name="ce15"/>
@@ -91747,7 +91787,8 @@ ${spreadsheetEndTag}`;
     out += `  </table:table-row>
 `;
     for (const a5 of list2) {
-      const r5 = a5.rastra;
+      const isVacant = Boolean(a5.esPlazaVacante || a5.estadoPresencia === "PLAZA_VACANTE");
+      const r5 = isVacant ? void 0 : a5.rastra;
       out += `  <table:table-row table:style-name="ro1">
 `;
       out += `    <table:table-cell table:style-name="marisma-cell-plaza" office:value-type="string"><text:p>${escapeXml(a5.plazaNumero)}</text:p></table:table-cell>
@@ -91756,15 +91797,15 @@ ${spreadsheetEndTag}`;
 `;
       out += `    <table:table-cell table:style-name="marisma-cell-finca" office:value-type="string"><text:p>${escapeXml(a5.finca || "HINOJOS")}</text:p></table:table-cell>
 `;
-      out += `    <table:table-cell table:style-name="marisma-cell-chip" office:value-type="string"><text:p>${escapeXml(a5.identificacion1)}</text:p></table:table-cell>
+      out += `    <table:table-cell table:style-name="marisma-cell-chip" office:value-type="string"><text:p>${escapeXml(isVacant ? "" : a5.identificacion1)}</text:p></table:table-cell>
 `;
-      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(a5.identificacion2)}</text:p></table:table-cell>
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(isVacant ? "" : a5.identificacion2)}</text:p></table:table-cell>
 `;
-      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(a5.nombreAnimal)}</text:p></table:table-cell>
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(isVacant ? "" : a5.nombreAnimal)}</text:p></table:table-cell>
 `;
-      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(a5.sexo)}</text:p></table:table-cell>
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(isVacant ? "" : a5.sexo)}</text:p></table:table-cell>
 `;
-      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(formatDate(a5.fechaNacimiento, true))}</text:p></table:table-cell>
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(isVacant ? "" : formatDate(a5.fechaNacimiento, true))}</text:p></table:table-cell>
 `;
       const ultMovimientoText = formatLatestMovementCell(
         a5.id,
@@ -91772,11 +91813,11 @@ ${spreadsheetEndTag}`;
         campaign,
         movements,
         {
-          isVacant: Boolean(a5.esPlazaVacante || a5.estadoPresencia === "PLAZA_VACANTE"),
+          isVacant,
           fechaSalidaMarisma: a5.fechaSalidaMarisma
         }
       );
-      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(a5.capa)}</text:p></table:table-cell>
+      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(isVacant ? "" : a5.capa)}</text:p></table:table-cell>
 `;
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(ultMovimientoText)}</text:p></table:table-cell>
 `;
