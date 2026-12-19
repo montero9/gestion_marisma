@@ -13,6 +13,7 @@ import {
   savePigganAiConfig,
   testPigganAiConnection,
   extractPigganBatchWithAi,
+  chatWithPigganAi,
 } from './services/pigganAiService.js';
 import { dataAdapter } from './dataAdapter.js';
 import { getR2EndpointOrigin, R2_BUCKET_NAME } from './r2Client.js';
@@ -3099,6 +3100,25 @@ app.post('/api/piggan/extract-batch', requireAdmin, async (req: AuthenticatedReq
     console.error('Error extrayendo lote PIGGAN con IA:', error);
     const isTimeout = error?.name === 'TimeoutError' || /timeout/i.test(error?.message || '');
     res.status(isTimeout ? 504 : 400).json({ error: error.message || 'Error al analizar el lote con la IA.' });
+  }
+});
+
+app.post('/api/piggan/chat', requireAdmin, async (req: AuthenticatedRequest, res) => {
+  try {
+    const { contextText, messages } = req.body || {};
+    if (!contextText || typeof contextText !== 'string') {
+      return res.status(400).json({ error: 'Falta el contexto de datos PIGGAN para realizar la consulta.' });
+    }
+    if (!Array.isArray(messages) || messages.length === 0) {
+      return res.status(400).json({ error: 'Debe enviar al menos una pregunta.' });
+    }
+
+    const result = await chatWithPigganAi({ contextText, messages });
+    res.json(result);
+  } catch (error: any) {
+    console.error('Error en chat IA PIGGAN:', error);
+    const isTimeout = error?.name === 'TimeoutError' || /timeout/i.test(error?.message || '');
+    res.status(isTimeout ? 504 : 400).json({ error: error.message || 'Error al consultar al asistente IA.' });
   }
 });
 

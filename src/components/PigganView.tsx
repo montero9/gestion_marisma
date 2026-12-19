@@ -20,10 +20,15 @@ import {
   processPigganPdfWithAi,
   resumePigganCheckpoint,
 } from '../utils/pigganPdfExtractor';
-import { downloadPigganCsv } from '../utils/pigganComparison';
+import {
+  computePigganComparison,
+  computePigganPdfStats,
+  downloadPigganCsv,
+} from '../utils/pigganComparison';
 import { PigganAiConfigPanel } from './PigganAiConfigPanel';
 import { PigganStatsPanel } from './PigganStatsPanel';
 import { PigganComparisonPanel } from './PigganComparisonPanel';
+import { PigganChatModal } from './PigganChatModal';
 import {
   Bot,
   FileUp,
@@ -41,9 +46,11 @@ import {
   XCircle,
   Save,
   RotateCw,
+  MessageSquare,
 } from 'lucide-react';
 
 export type PigganTopTab = 'EQUINO' | 'BOVINO' | 'CONFIG_IA';
+export type PigganSpeciesSubTab = 'ESTADISTICAS_PDF' | 'COMPARATIVA' | 'LISTADO';
 
 interface PigganViewProps {
   animals: Animal[];
@@ -54,11 +61,13 @@ interface PigganViewProps {
   activeCampaign: string;
   activeTab?: PigganTopTab;
   onTabChange?: (tab: PigganTopTab) => void;
+  activeSubTab?: PigganSpeciesSubTab;
+  onSubTabChange?: (sub: PigganSpeciesSubTab) => void;
   onSummaryChange?: (summary: { equinoCount: number; bovinoCount: number; needsAiKey: boolean }) => void;
 }
 
 type TopTab = PigganTopTab;
-type SpeciesSubTab = 'ESTADISTICAS_PDF' | 'COMPARATIVA' | 'LISTADO';
+type SpeciesSubTab = PigganSpeciesSubTab;
 
 interface SnapshotBundle {
   meta: PigganImportMeta | null;
@@ -82,6 +91,8 @@ export const PigganView: React.FC<PigganViewProps> = ({
   activeCampaign,
   activeTab: controlledTopTab,
   onTabChange,
+  activeSubTab: controlledSubTab,
+  onSubTabChange,
   onSummaryChange,
 }) => {
   const [internalTopTab, setInternalTopTab] = useState<TopTab>('EQUINO');
@@ -90,7 +101,12 @@ export const PigganView: React.FC<PigganViewProps> = ({
     setInternalTopTab(next);
     onTabChange?.(next);
   };
-  const [subTab, setSubTab] = useState<SpeciesSubTab>('COMPARATIVA');
+  const [internalSubTab, setInternalSubTab] = useState<SpeciesSubTab>('COMPARATIVA');
+  const subTab = controlledSubTab ?? internalSubTab;
+  const setSubTab = (next: SpeciesSubTab) => {
+    setInternalSubTab(next);
+    onSubTabChange?.(next);
+  };
 
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [equinoData, setEquinoData] = useState<SnapshotBundle>({ meta: null, animals: [] });
@@ -113,6 +129,14 @@ export const PigganView: React.FC<PigganViewProps> = ({
 
   const [listSearch, setListSearch] = useState('');
   const [listOnlyAlerts, setListOnlyAlerts] = useState(false);
+  const [listPage, setListPage] = useState(1);
+  const [showAllList, setShowAllList] = useState(false);
+  const LIST_PAGE_SIZE = 15;
+
+  const [soloDentro, setSoloDentro] = useState<boolean>(false);
+  const [incluirSementales, setIncluirSementales] = useState<boolean>(true);
+  const [incluirRastras, setIncluirRastras] = useState<boolean>(false);
+  const [isChatOpen, setIsChatOpen] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -123,7 +147,12 @@ export const PigganView: React.FC<PigganViewProps> = ({
 
   useEffect(() => {
     setListSearch('');
+    setListPage(1);
   }, [topTab]);
+
+  useEffect(() => {
+    setListPage(1);
+  }, [listSearch, listOnlyAlerts]);
 
   useEffect(() => {
     if (!isLoadingData) {
@@ -156,6 +185,66 @@ export const PigganView: React.FC<PigganViewProps> = ({
 
   const currentSpecies: AnimalType = topTab === 'BOVINO' ? 'BOVINO' : 'EQUINO';
   const currentSnapshot = currentSpecies === 'EQUINO' ? equinoData : bovinoData;
+  const targetCampaign = activeCampaign || campaigns[0] || '2025-2026';
+
+  const currentPdfStats = useMemo(
+    () =>
+      computePigganPdfStats(
+        currentSpecies,
+        currentSnapshot.animals,
+        currentSnapshot.meta?.explotacionCodigo
+      ),
+    [currentSpecies, currentSnapshot.animals, currentSnapshot.meta?.explotacionCodigo]
+  );
+
+  const currentComparison = useMemo(
+    () =>
+      computePigganComparison({
+        especie: currentSpecies,
+        pigganAnimals: currentSnapshot.animals,
+        appAnimals: animals,
+        appOwners: owners,
+        appStallions: stallions,
+        appAssociations: associations,
+        options: {
+          campana: targetCampaign,
+          soloDentro,
+          incluirSementales,
+          incluirRastras,
+        },
+      }),
+    [
+      currentSpecies,
+      currentSnapshot.animals,
+      animals,
+      owners,
+      stallions,
+      associations,
+      targetCampaign,
+      soloDentro,
+      incluirSementales,
+      incluirRastras,
+    ]
+  );
+
+  const handleOpenChat = () => {
+    if (aiConfig && !hasAiKey && aiConfig.provider !== 'openai_compatible') {
+      dialogService
+        .confirm({
+          title: 'API de IA no configurada',
+          message:
+            'Para usar el asistente IA sobre el listado de PIGGAN debes configurar tu API Key en Configuración IA. ¿Quieres ir ahora?',
+          type: 'warning',
+          confirmText: 'Ir a Config IA',
+          cancelText: 'Cancelar',
+        })
+        .then((go) => {
+          if (go) setTopTab('CONFIG_IA');
+        });
+      return;
+    }
+    setIsChatOpen(true);
+  };
 
   const handleTriggerUpload = () => {
     if (
@@ -518,58 +607,29 @@ export const PigganView: React.FC<PigganViewProps> = ({
           />
 
           {/* Barra de estado del último PDF importado + botón de subida */}
-          <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <FileText className="w-5 h-5 text-[#008744]" />
-                <span className="text-sm font-extrabold text-gray-900">
-                  Censo oficial PIGGAN · {currentSpecies === 'EQUINO' ? 'Ganado Equino' : 'Ganado Bovino'}
-                </span>
-                {aiConfig && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 text-[11px] font-mono">
-                    <Sparkles className="w-3 h-3 text-[#008744]" />
-                    {aiConfig.provider}: {aiConfig.model}
-                  </span>
-                )}
-              </div>
-
-              {currentSnapshot.meta ? (
-                <div className="text-xs text-gray-600 flex flex-wrap gap-x-4 gap-y-1 pt-1">
-                  <span>
-                    <strong>Archivo analizado:</strong> {currentSnapshot.meta.archivoNombre}
-                  </span>
-                  <span>
-                    <strong>Cargado el:</strong>{' '}
-                    {new Date(currentSnapshot.meta.fechaImportacion).toLocaleString('es-ES')}
-                  </span>
-                  {currentSnapshot.meta.fechaDocumento && (
-                    <span>
-                      <strong>Fecha del PDF:</strong> {currentSnapshot.meta.fechaDocumento}
-                    </span>
-                  )}
-                  {currentSnapshot.meta.explotacionCodigo && (
-                    <span>
-                      <strong>Explotación:</strong> {currentSnapshot.meta.explotacionCodigo}
-                    </span>
-                  )}
-                  <span>
-                    <strong>Registros vigentes:</strong> {currentSnapshot.animals.length} ({currentSnapshot.meta.totalPaginas} págs.)
-                  </span>
-                </div>
-              ) : (
+          <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+            <div className="space-y-0.5">
+              <h3 className="text-sm font-bold text-gray-800">
+                {subTab === 'COMPARATIVA'
+                  ? 'Comparativa con Censo Marisma'
+                  : subTab === 'ESTADISTICAS_PDF'
+                  ? 'Estadísticas del PDF PIGGAN'
+                  : `Listado completo PIGGAN (${currentSnapshot.animals.length})`}
+              </h3>
+              {!currentSnapshot.meta && (
                 <p className="text-xs text-gray-500">
                   No hay datos guardados todavía para {currentSpecies}. Sube un PDF de PIGGAN para extraerlo con IA.
                 </p>
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
               {!isProcessing && (
                 <select
                   value={extractionMode}
                   onChange={(e) => setExtractionMode(e.target.value as PigganExtractionMode)}
                   title="Modo de extracción del PDF"
-                  className="px-3 py-2 rounded-lg border border-gray-300 bg-gray-50 text-xs font-bold text-gray-800 focus:ring-2 focus:ring-[#008744] outline-none"
+                  className="h-12 px-3 rounded-lg border border-gray-300 bg-gray-50 text-xs font-bold text-gray-800 focus:ring-2 focus:ring-[#008744] outline-none"
                 >
                   <option value="HYBRID">Híbrido IA (Recomendada · ~99% ahorro)</option>
                   <option value="AI_FULL">IA Completa (formato nuevo / escaneado)</option>
@@ -577,30 +637,49 @@ export const PigganView: React.FC<PigganViewProps> = ({
                 </select>
               )}
 
+              <button
+                type="button"
+                disabled={isProcessing || isSavingSnapshot}
+                onClick={handleTriggerUpload}
+                className="h-12 flex items-center gap-2 px-4 rounded-lg bg-[#008744] hover:bg-emerald-700 text-white shadow-sm transition disabled:opacity-50 text-left"
+              >
+                <FileUp className="w-4 h-4 shrink-0" />
+                <span className="flex flex-col leading-tight">
+                  <span className="text-xs sm:text-sm font-bold">
+                    {currentSnapshot.meta
+                      ? `Subir nuevo PDF ${currentSpecies}`
+                      : `Subir PDF PIGGAN ${currentSpecies}`}
+                  </span>
+                  {currentSnapshot.meta && (
+                    <span className="text-[10px] font-medium text-emerald-100">
+                      Últ. carga: {new Date(currentSnapshot.meta.fechaImportacion).toLocaleString('es-ES')}
+                    </span>
+                  )}
+                </span>
+              </button>
+
               {currentSnapshot.meta && !isProcessing && (
                 <button
                   type="button"
                   onClick={handleClearSpecies}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 text-xs font-bold transition"
+                  className="h-12 flex items-center gap-1.5 px-3.5 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 text-xs font-bold transition"
                 >
                   <Trash2 className="w-4 h-4" />
                   <span>Borrar datos</span>
                 </button>
               )}
 
-              <button
-                type="button"
-                disabled={isProcessing || isSavingSnapshot}
-                onClick={handleTriggerUpload}
-                className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[#008744] hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm transition disabled:opacity-50"
-              >
-                <FileUp className="w-4 h-4" />
-                <span>
-                  {currentSnapshot.meta
-                    ? `Subir nuevo PDF ${currentSpecies} (sustituir)`
-                    : `Subir PDF PIGGAN ${currentSpecies}`}
-                </span>
-              </button>
+              {currentSnapshot.animals.length > 0 && !isProcessing && (
+                <button
+                  type="button"
+                  onClick={handleOpenChat}
+                  className="h-12 flex items-center gap-1.5 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                  title="Preguntar a la IA sobre el listado y comparativa actual"
+                >
+                  <MessageSquare className="w-4 h-4 text-emerald-300" />
+                  <span>Consultar IA</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -683,8 +762,8 @@ export const PigganView: React.FC<PigganViewProps> = ({
                     </h3>
                     <p className="text-xs text-gray-700 mt-0.5">
                       Extraídos <strong>{pendingPreview.extracted.animals.length}</strong> animales de{' '}
-                      <strong>{pendingPreview.extracted.totalPages}</strong> páginas ({pendingPreview.extracted.modeUsed}).
-                      Revisa el resumen antes de sustituir la foto vigente en base de datos.
+                      <strong>{pendingPreview.extracted.totalPages}</strong> páginas.{' '}
+                      Revisa el resumen antes de actualizar el listado PIGGAN (no modifica el censo de la campaña).
                     </p>
                   </div>
                 </div>
@@ -705,7 +784,7 @@ export const PigganView: React.FC<PigganViewProps> = ({
                     className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[#008744] hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm transition disabled:opacity-50"
                   >
                     {isSavingSnapshot ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                    <span>Confirmar y sustituir datos vigentes en BD</span>
+                    <span>Actualizar listado PIGGAN</span>
                   </button>
                 </div>
               </div>
@@ -788,48 +867,6 @@ export const PigganView: React.FC<PigganViewProps> = ({
             </div>
           )}
 
-          {/* 3 SUB-PESTAÑAS POR ESPECIE */}
-          <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-2">
-            <button
-              type="button"
-              onClick={() => setSubTab('COMPARATIVA')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition ${
-                subTab === 'COMPARATIVA'
-                  ? 'bg-[#008744] text-white shadow-sm'
-                  : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
-              }`}
-            >
-              <ArrowLeftRight className="w-4 h-4" />
-              <span>Comparativa con Censo Marisma</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSubTab('ESTADISTICAS_PDF')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition ${
-                subTab === 'ESTADISTICAS_PDF'
-                  ? 'bg-[#008744] text-white shadow-sm'
-                  : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
-              }`}
-            >
-              <BarChart2 className="w-4 h-4" />
-              <span>Estadísticas del PDF PIGGAN</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSubTab('LISTADO')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition ${
-                subTab === 'LISTADO'
-                  ? 'bg-[#008744] text-white shadow-sm'
-                  : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
-              }`}
-            >
-              <Table2 className="w-4 h-4" />
-              <span>Listado completo PIGGAN ({currentSnapshot.animals.length})</span>
-            </button>
-          </div>
-
           {/* CONTENIDO DE LA SUB-PESTAÑA ACTIVA */}
           {subTab === 'ESTADISTICAS_PDF' && (
             <PigganStatsPanel
@@ -849,6 +886,12 @@ export const PigganView: React.FC<PigganViewProps> = ({
               associations={associations}
               campaigns={campaigns}
               activeCampaign={activeCampaign}
+              soloDentro={soloDentro}
+              onSoloDentroChange={setSoloDentro}
+              incluirSementales={incluirSementales}
+              onIncluirSementalesChange={setIncluirSementales}
+              incluirRastras={incluirRastras}
+              onIncluirRastrasChange={setIncluirRastras}
             />
           )}
 
@@ -890,7 +933,7 @@ export const PigganView: React.FC<PigganViewProps> = ({
               </div>
 
               <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-                <div className="overflow-x-auto max-h-[600px] overflow-y-auto">
+                <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead className="bg-gray-50 sticky top-0 text-gray-600 uppercase text-[11px]">
                       <tr>
@@ -920,7 +963,13 @@ export const PigganView: React.FC<PigganViewProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
-                      {filteredListRecords.slice(0, 500).map((r) => (
+                      {(showAllList
+                        ? filteredListRecords
+                        : filteredListRecords.slice(
+                            (Math.min(listPage, Math.max(1, Math.ceil(filteredListRecords.length / LIST_PAGE_SIZE))) - 1) * LIST_PAGE_SIZE,
+                            Math.min(listPage, Math.max(1, Math.ceil(filteredListRecords.length / LIST_PAGE_SIZE))) * LIST_PAGE_SIZE
+                          )
+                      ).map((r) => (
                         <tr key={r.id} className="hover:bg-gray-50">
                           <td className="py-2 px-3 text-gray-400">{r.paginaPdf}</td>
                           <td className="py-2 px-3 font-mono font-semibold text-gray-900">
@@ -988,14 +1037,82 @@ export const PigganView: React.FC<PigganViewProps> = ({
                     </tbody>
                   </table>
                 </div>
-                {filteredListRecords.length > 500 && (
-                  <div className="p-2.5 bg-gray-50 border-t border-gray-200 text-center text-[11px] text-gray-500">
-                    Mostrando los primeros 500 de {filteredListRecords.length} registros. Usa el buscador o Exportar Excel/CSV para ver todos.
-                  </div>
-                )}
+                {filteredListRecords.length > LIST_PAGE_SIZE && (() => {
+                  const totalPages = Math.max(1, Math.ceil(filteredListRecords.length / LIST_PAGE_SIZE));
+                  const safePage = Math.min(listPage, totalPages);
+                  return (
+                    <div className="px-4 py-2.5 bg-gray-50 border-t border-gray-200 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600">
+                      <span>
+                        {showAllList ? (
+                          <>
+                            Mostrando <strong>todos ({filteredListRecords.length})</strong> registros
+                          </>
+                        ) : (
+                          <>
+                            Mostrando{' '}
+                            <strong>
+                              {(safePage - 1) * LIST_PAGE_SIZE + 1}–
+                              {Math.min(safePage * LIST_PAGE_SIZE, filteredListRecords.length)}
+                            </strong>{' '}
+                            de <strong>{filteredListRecords.length}</strong> registros
+                          </>
+                        )}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        {!showAllList && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={safePage <= 1}
+                              onClick={() => setListPage((p) => Math.max(1, p - 1))}
+                              className="px-2.5 py-1 rounded border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed font-semibold cursor-pointer"
+                            >
+                              Anterior
+                            </button>
+                            <span className="font-bold text-gray-800">
+                              Página {safePage} de {totalPages}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={safePage >= totalPages}
+                              onClick={() => setListPage((p) => Math.min(totalPages, p + 1))}
+                              className="px-2.5 py-1 rounded border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed font-semibold cursor-pointer"
+                            >
+                              Siguiente
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setShowAllList((prev) => !prev)}
+                          className={`px-2.5 py-1 rounded border font-bold transition cursor-pointer ${
+                            showAllList
+                              ? 'border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                              : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-100'
+                          }`}
+                        >
+                          {showAllList ? 'Paginar' : 'Ver todos'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           )}
+          <PigganChatModal
+            isOpen={isChatOpen}
+            onClose={() => setIsChatOpen(false)}
+            especie={currentSpecies}
+            meta={currentSnapshot.meta}
+            pigganAnimals={currentSnapshot.animals}
+            pdfStats={currentPdfStats}
+            comparison={currentComparison}
+            campana={targetCampaign}
+            soloDentro={soloDentro}
+            incluirSementales={incluirSementales}
+            incluirRastras={incluirRastras}
+          />
         </div>
       )}
     </div>

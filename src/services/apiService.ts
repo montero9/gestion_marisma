@@ -896,4 +896,20 @@ export const ApiService = {
       method: 'DELETE',
     });
   },
+
+  async chatPiggan(payload: {
+    contextText: string;
+    messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+  }): Promise<{ reply: string; provider: string; model: string }> {
+    return apiClient.request(
+      '/api/piggan/chat',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        timeoutMs: 90000,
+      },
+      1
+    );
+  },
 };

@@ -27,6 +27,18 @@ export interface PigganBatchExtractionResult {
   advertencias: string[];
 }
 
+export interface PigganChatTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+interface AiCallOptions {
+  jsonMode?: boolean;
+  temperature?: number;
+  maxOutputTokens?: number;
+  history?: PigganChatTurn[];
+}
+
 const DEFAULT_MODELS: Record<PigganAiProvider, string> = {
   gemini: 'gemini-2.5-flash',
   openai: 'gpt-4o-mini',
@@ -152,11 +164,20 @@ async function callGemini(
   config: PigganAiConfig,
   systemPrompt: string,
   userPrompt: string,
-  imagesBase64: string[] = []
+  imagesBase64: string[] = [],
+  options: AiCallOptions = {}
 ): Promise<string> {
+  const { jsonMode = true, temperature = 0.1, maxOutputTokens, history = [] } = options;
   const model = config.model.trim() || DEFAULT_MODELS.gemini;
   const baseRoot = (config.baseUrl || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '');
   const endpoint = `${baseRoot}/models/${encodeURIComponent(model)}:generateContent`;
+
+  const contents = history
+    .filter((m) => m.content && m.content.trim())
+    .map((m) => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: m.content.trim() }],
+    }));
 
   const userParts: any[] = [{ text: userPrompt }];
   for (const img of imagesBase64) {
@@ -166,6 +187,18 @@ async function callGemini(
         data: img,
       },
     });
+  }
+  contents.push({
+    role: 'user',
+    parts: userParts,
+  });
+
+  const generationConfig: Record<string, any> = { temperature };
+  if (jsonMode) {
+    generationConfig.responseMimeType = 'application/json';
+  }
+  if (maxOutputTokens) {
+    generationConfig.maxOutputTokens = maxOutputTokens;
   }
 
   const response = await fetch(endpoint, {
@@ -178,16 +211,8 @@ async function callGemini(
       systemInstruction: {
         parts: [{ text: systemPrompt }],
       },
-      contents: [
-        {
-          role: 'user',
-          parts: userParts,
-        },
-      ],
-      generationConfig: {
-        temperature: 0.1,
-        responseMimeType: 'application/json',
-      },
+      contents,
+      generationConfig,
     }),
     signal: AbortSignal.timeout(85000),
   });
@@ -213,8 +238,10 @@ async function callOpenAiStyle(
   config: PigganAiConfig,
   systemPrompt: string,
   userPrompt: string,
-  imagesBase64: string[] = []
+  imagesBase64: string[] = [],
+  options: AiCallOptions = {}
 ): Promise<string> {
+  const { jsonMode = true, temperature = 0.1, maxOutputTokens, history = [] } = options;
   const defaultBase = 'https://api.openai.com/v1';
   const rawBase = (config.baseUrl && config.baseUrl.trim()) || (config.provider === 'openai' ? defaultBase : '');
   if (!rawBase) {
@@ -245,15 +272,23 @@ async function callOpenAiStyle(
     headers.Authorization = `Bearer ${config.apiKey}`;
   }
 
+  const cleanHistory = history
+    .filter((m) => m.content && m.content.trim())
+    .map((m) => ({ role: m.role, content: m.content.trim() }));
+
   const doRequest = async (withJsonFormat: boolean) => {
     const bodyPayload: any = {
       model,
-      temperature: 0.1,
+      temperature,
       messages: [
         { role: 'system', content: systemPrompt },
+        ...cleanHistory,
         { role: 'user', content: userContent },
       ],
     };
+    if (maxOutputTokens) {
+      bodyPayload.max_tokens = maxOutputTokens;
+    }
     if (withJsonFormat) {
       bodyPayload.response_format = { type: 'json_object' };
     }
@@ -265,8 +300,8 @@ async function callOpenAiStyle(
     });
   };
 
-  let response = await doRequest(true);
-  if (response.status === 400) {
+  let response = await doRequest(jsonMode);
+  if (jsonMode && response.status === 400) {
     // Algunos endpoints compatibles (ej. Ollama/modelos locales antiguos) no soportan response_format
     response = await doRequest(false);
   }
@@ -288,8 +323,10 @@ async function callAnthropic(
   config: PigganAiConfig,
   systemPrompt: string,
   userPrompt: string,
-  imagesBase64: string[] = []
+  imagesBase64: string[] = [],
+  options: AiCallOptions = {}
 ): Promise<string> {
+  const { temperature = 0.1, maxOutputTokens, history = [] } = options;
   const baseRoot = (config.baseUrl || 'https://api.anthropic.com').replace(/\/+$/, '');
   const endpoint = baseRoot.endsWith('/v1/messages') ? baseRoot : `${baseRoot}/v1/messages`;
   const model = config.model.trim() || DEFAULT_MODELS.anthropic;
@@ -307,6 +344,11 @@ async function callAnthropic(
   }
   contentBlocks.push({ type: 'text', text: userPrompt });
 
+  const cleanMessages: Array<{ role: 'user' | 'assistant'; content: any }> = history
+    .filter((m) => m.content && m.content.trim())
+    .map((m) => ({ role: m.role, content: m.content.trim() }));
+  cleanMessages.push({ role: 'user', content: contentBlocks });
+
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: {
@@ -316,10 +358,10 @@ async function callAnthropic(
     },
     body: JSON.stringify({
       model,
-      max_tokens: 8192,
-      temperature: 0.1,
+      max_tokens: maxOutputTokens || 8192,
+      temperature,
       system: systemPrompt,
-      messages: [{ role: 'user', content: contentBlocks }],
+      messages: cleanMessages,
     }),
     signal: AbortSignal.timeout(85000),
   });
@@ -346,7 +388,8 @@ async function callAiProvider(
   config: PigganAiConfig,
   systemPrompt: string,
   userPrompt: string,
-  imagesBase64: string[] = []
+  imagesBase64: string[] = [],
+  options: AiCallOptions = {}
 ): Promise<string> {
   if (!config.apiKey && config.provider !== 'openai_compatible') {
     throw new Error('No hay API Key configurada para este proveedor de IA.');
@@ -357,12 +400,12 @@ async function callAiProvider(
 
   switch (config.provider) {
     case 'gemini':
-      return callGemini(config, systemPrompt, userPrompt, imagesBase64);
+      return callGemini(config, systemPrompt, userPrompt, imagesBase64, options);
     case 'anthropic':
-      return callAnthropic(config, systemPrompt, userPrompt, imagesBase64);
+      return callAnthropic(config, systemPrompt, userPrompt, imagesBase64, options);
     case 'openai':
     case 'openai_compatible':
-      return callOpenAiStyle(config, systemPrompt, userPrompt, imagesBase64);
+      return callOpenAiStyle(config, systemPrompt, userPrompt, imagesBase64, options);
     default:
       throw new Error(`Proveedor de IA no soportado: ${config.provider}`);
   }
@@ -608,5 +651,78 @@ export async function extractPigganBatchWithAi(params: {
     advertencias: Array.isArray(parsed?.advertencias)
       ? parsed.advertencias.map((x: any) => String(x)).filter(Boolean)
       : [],
+  };
+}
+
+/**
+ * Asistente conversacional sobre los datos actuales del módulo PIGGAN.
+ * Reutiliza la API Key y proveedor ya configurados en BD sin forzar modo JSON.
+ */
+export async function chatWithPigganAi(params: {
+  contextText: string;
+  messages: PigganChatTurn[];
+}): Promise<{ reply: string; provider: string; model: string }> {
+  const { contextText, messages } = params;
+  if (!Array.isArray(messages) || messages.length === 0) {
+    throw new Error('Debe enviar al menos un mensaje para consultar a la IA.');
+  }
+
+  const sanitized = messages
+    .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+    .slice(-14)
+    .map((m) => ({
+      role: m.role,
+      content: m.content.trim().slice(0, 8000),
+    }));
+
+  const lastMessage = sanitized[sanitized.length - 1];
+  if (!lastMessage || lastMessage.role !== 'user') {
+    throw new Error('El último mensaje debe ser una pregunta del usuario.');
+  }
+
+  const history = sanitized.slice(0, -1);
+  const config = await getPigganAiConfig();
+
+  const systemPrompt = `Eres el asistente de análisis ganadero del Ayuntamiento de Hinojos (Gestión Marisma 2 · Módulo PIGGAN).
+Tu función es responder preguntas administrativas y técnicas usando exclusivamente los datos reales adjuntos al final de este mensaje (censo PDF PIGGAN vigente, estadísticas, tabla completa de titulares/propietarios y detalle de animales).
+
+DIRECTIVA ESPECIAL DE TABLAS COMPLETAS (MUY IMPORTANTE PARA LISTADOS LARGOS):
+La interfaz del chat soporta renderizar tablas interactivas completas, instantáneas y exportables a Excel cuando incluyes en una línea aparte una de estas etiquetas exactas:
+- [[TABLA:TITULARES_SIN_PLAZA]] -> Titulares en PIGGAN con 0 plazas en Marisma.
+- [[TABLA:TITULARES_CON_ANIMALES_SIN_PLAZA]] -> Todos los titulares con algún animal SOLO_PIGGAN (sin plaza o excedente).
+- [[TABLA:TITULARES_DISCREPANCIAS]] -> Titulares con cualquier discrepancia.
+- [[TABLA:TITULARES_SIN_PIGGAN]] -> Titulares con plaza en Marisma sin animales en el PDF PIGGAN.
+- [[TABLA:TITULARES_TODOS]] -> Todos los titulares de la comparativa.
+- [[TABLA:ANIMALES_SOLO_PIGGAN]] -> Todos los animales que están en PIGGAN sin plaza en Marisma (incluye microchip/crotal, propietario y DNI).
+- [[TABLA:ANIMALES_SOLO_MARISMA]] -> Animales con plaza en Marisma ausentes en el PDF PIGGAN.
+- [[TABLA:ANIMALES_DISTINTO_TITULAR]] -> Animales presentes en ambos pero con distinto titular.
+- [[TABLA:ANIMALES_COINCIDENTES]] -> Animales coincidentes exactos.
+- [[TABLA:EQUINOS_SUPUESTAMENTE_LOCALIZADO]] -> Equinos en estado SUPUESTAMENTE LOCALIZADO.
+- [[TABLA:BOVINOS_SIN_LENGUA_AZUL]] -> Bovinos sin constancia de vacuna de Lengua Azul.
+- [[TABLA:BOVINOS_VACUNADOS_LENGUA_AZUL]] -> Bovinos vacunados de Lengua Azul.
+- [[TABLA:BOVINOS_BAJA]] -> Bovinos con marca en Baja Animal.
+- [[TABLA:ANIMALES_ALERTAS]] -> Registros del PDF con advertencias de lectura.
+- [[TABLA:ANIMALES_TITULAR:DNI_O_NOMBRE]] -> Todos los animales de un titular concreto.
+
+Reglas estrictas:
+1. Cuando el usuario pida mostrar o listar registros (propietarios, microchips, crotales, etc.) y haya MÁS DE 15 FILAS en esa consulta, NO transcribas decenas o cientos de filas a mano en texto (tardaría demasiado y agotaría tiempo de servidor): responde con 1-2 frases de resumen con las cifras exactas y coloca la etiqueta [[TABLA:...]] correspondiente en su propia línea (sin comillas invertidas).
+2. Todos los datos disponibles para responder ya están en "=== DATOS ACTUALES DE LA VISTA PIGGAN ===". Si pide algo puntual (pocas filas <= 15, cálculos, resúmenes o redacción de avisos/cartas), respóndelo directamente en Markdown claro.
+3. NUNCA inventes nombres, DNI/CIF, microchips, crotales, plazas ni cifras.
+4. Usa exactamente los totales de las estadísticas y tablas adjuntas. Responde en español claro y profesional.
+
+=== DATOS ACTUALES DE LA VISTA PIGGAN ===
+${String(contextText || '').slice(0, 140000)}`;
+
+  const reply = await callAiProvider(config, systemPrompt, lastMessage.content, [], {
+    jsonMode: false,
+    temperature: 0.2,
+    maxOutputTokens: 1800,
+    history,
+  });
+
+  return {
+    reply,
+    provider: config.provider,
+    model: config.model,
   };
 }

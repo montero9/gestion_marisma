@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Animal,
   AnimalType,
@@ -36,6 +36,12 @@ interface PigganComparisonPanelProps {
   associations: Association[];
   campaigns: string[];
   activeCampaign: string;
+  soloDentro?: boolean;
+  onSoloDentroChange?: (value: boolean) => void;
+  incluirSementales?: boolean;
+  onIncluirSementalesChange?: (value: boolean) => void;
+  incluirRastras?: boolean;
+  onIncluirRastrasChange?: (value: boolean) => void;
 }
 
 const CATEGORY_BADGES: Record<MatchCategory, { label: string; badgeClass: string }> = {
@@ -85,17 +91,46 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
   associations,
   campaigns: _campaigns,
   activeCampaign,
+  soloDentro: controlledSoloDentro,
+  onSoloDentroChange,
+  incluirSementales: controlledIncluirSementales,
+  onIncluirSementalesChange,
+  incluirRastras: controlledIncluirRastras,
+  onIncluirRastrasChange,
 }) => {
   const selectedCampaign = activeCampaign || _campaigns[0] || '2025-2026';
-  const [soloDentro, setSoloDentro] = useState<boolean>(false);
-  const [incluirSementales, setIncluirSementales] = useState<boolean>(true);
-  const [incluirRastras, setIncluirRastras] = useState<boolean>(false);
+  const [internalSoloDentro, setInternalSoloDentro] = useState<boolean>(false);
+  const [internalIncluirSementales, setInternalIncluirSementales] = useState<boolean>(true);
+  const [internalIncluirRastras, setInternalIncluirRastras] = useState<boolean>(false);
+
+  const soloDentro = controlledSoloDentro ?? internalSoloDentro;
+  const setSoloDentro = (val: boolean) => {
+    setInternalSoloDentro(val);
+    onSoloDentroChange?.(val);
+  };
+  const incluirSementales = controlledIncluirSementales ?? internalIncluirSementales;
+  const setIncluirSementales = (val: boolean) => {
+    setInternalIncluirSementales(val);
+    onIncluirSementalesChange?.(val);
+  };
+  const incluirRastras = controlledIncluirRastras ?? internalIncluirRastras;
+  const setIncluirRastras = (val: boolean) => {
+    setInternalIncluirRastras(val);
+    onIncluirRastrasChange?.(val);
+  };
 
   const [viewMode, setViewMode] = useState<'POR_TITULAR' | 'POR_ANIMAL'>('POR_TITULAR');
   const [ownerFilter, setOwnerFilter] = useState<'TODOS' | OwnerComparisonStatus>('TODOS');
   const [categoryFilter, setCategoryFilter] = useState<'TODOS' | MatchCategory>('TODOS');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedOwners, setExpandedOwners] = useState<Set<string>>(new Set());
+  const [currentPage, setCurrentPage] = useState(1);
+  const [showAll, setShowAll] = useState(false);
+  const PAGE_SIZE = 15;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [especie, viewMode, ownerFilter, categoryFilter, searchQuery, soloDentro, incluirSementales, incluirRastras, activeCampaign]);
 
   const comparison = useMemo(
     () =>
@@ -207,6 +242,17 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
   }
 
   const { summary } = comparison;
+  const totalOwnersPages = Math.max(1, Math.ceil(filteredOwners.length / PAGE_SIZE));
+  const safeOwnersPage = Math.min(currentPage, totalOwnersPages);
+  const paginatedOwners = showAll
+    ? filteredOwners
+    : filteredOwners.slice((safeOwnersPage - 1) * PAGE_SIZE, safeOwnersPage * PAGE_SIZE);
+
+  const totalItemsPages = Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE));
+  const safeItemsPage = Math.min(currentPage, totalItemsPages);
+  const paginatedItems = showAll
+    ? filteredItems
+    : filteredItems.slice((safeItemsPage - 1) * PAGE_SIZE, safeItemsPage * PAGE_SIZE);
 
   return (
     <div className="space-y-5">
@@ -412,7 +458,7 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-gray-50 text-gray-600 uppercase text-[11px]">
+              <thead className="bg-gray-50 sticky top-0 z-10 text-gray-600 uppercase text-[11px]">
                 <tr>
                   <th className="py-2.5 px-3 border-b w-8"></th>
                   <th className="py-2.5 px-3 border-b">Titular / Propietario</th>
@@ -434,7 +480,7 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  filteredOwners.map((owner) => {
+                  paginatedOwners.map((owner) => {
                     const isExpanded = expandedOwners.has(owner.ownerKey);
                     const badge = OWNER_STATUS_BADGES[owner.status];
                     return (
@@ -518,10 +564,66 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
               </tbody>
             </table>
           </div>
+          {filteredOwners.length > PAGE_SIZE && (
+            <div className="px-4 py-2.5 bg-gray-50 border-t border-gray-200 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600">
+              <span>
+                {showAll ? (
+                  <>
+                    Mostrando <strong>todos ({filteredOwners.length})</strong> titulares
+                  </>
+                ) : (
+                  <>
+                    Mostrando{' '}
+                    <strong>
+                      {(safeOwnersPage - 1) * PAGE_SIZE + 1}–
+                      {Math.min(safeOwnersPage * PAGE_SIZE, filteredOwners.length)}
+                    </strong>{' '}
+                    de <strong>{filteredOwners.length}</strong> titulares
+                  </>
+                )}
+              </span>
+              <div className="flex items-center gap-2">
+                {!showAll && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={safeOwnersPage <= 1}
+                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                      className="px-2.5 py-1 rounded border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed font-semibold cursor-pointer"
+                    >
+                      Anterior
+                    </button>
+                    <span className="font-bold text-gray-800">
+                      Página {safeOwnersPage} de {totalOwnersPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safeOwnersPage >= totalOwnersPages}
+                      onClick={() => setCurrentPage((p) => Math.min(totalOwnersPages, p + 1))}
+                      className="px-2.5 py-1 rounded border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed font-semibold cursor-pointer"
+                    >
+                      Siguiente
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowAll((prev) => !prev)}
+                  className={`px-2.5 py-1 rounded border font-bold transition cursor-pointer ${
+                    showAll
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                      : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-100'
+                  }`}
+                >
+                  {showAll ? 'Paginar' : 'Ver todos'}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-          <div className="overflow-x-auto max-h-[600px] overflow-y-auto">
+          <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead className="bg-gray-50 sticky top-0 text-gray-600 uppercase text-[11px]">
                 <tr>
@@ -535,7 +637,7 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {filteredItems.slice(0, 500).map((it, idx) => {
+                {paginatedItems.map((it, idx) => {
                   const cat = CATEGORY_BADGES[it.category];
                   return (
                     <tr key={idx} className="hover:bg-gray-50">
@@ -598,9 +700,60 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
               </tbody>
             </table>
           </div>
-          {filteredItems.length > 500 && (
-            <div className="p-2.5 bg-gray-50 border-t border-gray-200 text-center text-[11px] text-gray-500">
-              Mostrando los primeros 500 de {filteredItems.length} registros filtrados. Usa el buscador o exporta a Excel/CSV para ver todos.
+          {filteredItems.length > PAGE_SIZE && (
+            <div className="px-4 py-2.5 bg-gray-50 border-t border-gray-200 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600">
+              <span>
+                {showAll ? (
+                  <>
+                    Mostrando <strong>todos ({filteredItems.length})</strong> registros
+                  </>
+                ) : (
+                  <>
+                    Mostrando{' '}
+                    <strong>
+                      {(safeItemsPage - 1) * PAGE_SIZE + 1}–
+                      {Math.min(safeItemsPage * PAGE_SIZE, filteredItems.length)}
+                    </strong>{' '}
+                    de <strong>{filteredItems.length}</strong> registros
+                  </>
+                )}
+              </span>
+              <div className="flex items-center gap-2">
+                {!showAll && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={safeItemsPage <= 1}
+                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                      className="px-2.5 py-1 rounded border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed font-semibold cursor-pointer"
+                    >
+                      Anterior
+                    </button>
+                    <span className="font-bold text-gray-800">
+                      Página {safeItemsPage} de {totalItemsPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safeItemsPage >= totalItemsPages}
+                      onClick={() => setCurrentPage((p) => Math.min(totalItemsPages, p + 1))}
+                      className="px-2.5 py-1 rounded border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed font-semibold cursor-pointer"
+                    >
+                      Siguiente
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowAll((prev) => !prev)}
+                  className={`px-2.5 py-1 rounded border font-bold transition cursor-pointer ${
+                    showAll
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                      : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-100'
+                  }`}
+                >
+                  {showAll ? 'Paginar' : 'Ver todos'}
+                </button>
+              </div>
             </div>
           )}
         </div>

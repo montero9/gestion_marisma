@@ -116088,10 +116088,15 @@ function extractJsonFromAiResponse(rawText) {
     throw new Error("La respuesta de la IA no contiene un JSON v\xE1lido.");
   }
 }
-async function callGemini(config, systemPrompt, userPrompt, imagesBase64 = []) {
+async function callGemini(config, systemPrompt, userPrompt, imagesBase64 = [], options = {}) {
+  const { jsonMode = true, temperature = 0.1, maxOutputTokens, history = [] } = options;
   const model = config.model.trim() || DEFAULT_MODELS.gemini;
   const baseRoot = (config.baseUrl || "https://generativelanguage.googleapis.com/v1beta").replace(/\/+$/, "");
   const endpoint = `${baseRoot}/models/${encodeURIComponent(model)}:generateContent`;
+  const contents = history.filter((m3) => m3.content && m3.content.trim()).map((m3) => ({
+    role: m3.role === "assistant" ? "model" : "user",
+    parts: [{ text: m3.content.trim() }]
+  }));
   const userParts = [{ text: userPrompt }];
   for (const img of imagesBase64) {
     userParts.push({
@@ -116100,6 +116105,17 @@ async function callGemini(config, systemPrompt, userPrompt, imagesBase64 = []) {
         data: img
       }
     });
+  }
+  contents.push({
+    role: "user",
+    parts: userParts
+  });
+  const generationConfig = { temperature };
+  if (jsonMode) {
+    generationConfig.responseMimeType = "application/json";
+  }
+  if (maxOutputTokens) {
+    generationConfig.maxOutputTokens = maxOutputTokens;
   }
   const response = await fetch(endpoint, {
     method: "POST",
@@ -116111,16 +116127,8 @@ async function callGemini(config, systemPrompt, userPrompt, imagesBase64 = []) {
       systemInstruction: {
         parts: [{ text: systemPrompt }]
       },
-      contents: [
-        {
-          role: "user",
-          parts: userParts
-        }
-      ],
-      generationConfig: {
-        temperature: 0.1,
-        responseMimeType: "application/json"
-      }
+      contents,
+      generationConfig
     }),
     signal: AbortSignal.timeout(85e3)
   });
@@ -116135,7 +116143,8 @@ async function callGemini(config, systemPrompt, userPrompt, imagesBase64 = []) {
   }
   return text;
 }
-async function callOpenAiStyle(config, systemPrompt, userPrompt, imagesBase64 = []) {
+async function callOpenAiStyle(config, systemPrompt, userPrompt, imagesBase64 = [], options = {}) {
+  const { jsonMode = true, temperature = 0.1, maxOutputTokens, history = [] } = options;
   const defaultBase = "https://api.openai.com/v1";
   const rawBase = config.baseUrl && config.baseUrl.trim() || (config.provider === "openai" ? defaultBase : "");
   if (!rawBase) {
@@ -116159,15 +116168,20 @@ async function callOpenAiStyle(config, systemPrompt, userPrompt, imagesBase64 = 
   if (config.apiKey) {
     headers.Authorization = `Bearer ${config.apiKey}`;
   }
+  const cleanHistory = history.filter((m3) => m3.content && m3.content.trim()).map((m3) => ({ role: m3.role, content: m3.content.trim() }));
   const doRequest = async (withJsonFormat) => {
     const bodyPayload = {
       model,
-      temperature: 0.1,
+      temperature,
       messages: [
         { role: "system", content: systemPrompt },
+        ...cleanHistory,
         { role: "user", content: userContent }
       ]
     };
+    if (maxOutputTokens) {
+      bodyPayload.max_tokens = maxOutputTokens;
+    }
     if (withJsonFormat) {
       bodyPayload.response_format = { type: "json_object" };
     }
@@ -116178,8 +116192,8 @@ async function callOpenAiStyle(config, systemPrompt, userPrompt, imagesBase64 = 
       signal: AbortSignal.timeout(85e3)
     });
   };
-  let response = await doRequest(true);
-  if (response.status === 400) {
+  let response = await doRequest(jsonMode);
+  if (jsonMode && response.status === 400) {
     response = await doRequest(false);
   }
   if (!response.ok) {
@@ -116193,7 +116207,8 @@ async function callOpenAiStyle(config, systemPrompt, userPrompt, imagesBase64 = 
   }
   return String(content).trim();
 }
-async function callAnthropic(config, systemPrompt, userPrompt, imagesBase64 = []) {
+async function callAnthropic(config, systemPrompt, userPrompt, imagesBase64 = [], options = {}) {
+  const { temperature = 0.1, maxOutputTokens, history = [] } = options;
   const baseRoot = (config.baseUrl || "https://api.anthropic.com").replace(/\/+$/, "");
   const endpoint = baseRoot.endsWith("/v1/messages") ? baseRoot : `${baseRoot}/v1/messages`;
   const model = config.model.trim() || DEFAULT_MODELS.anthropic;
@@ -116209,6 +116224,8 @@ async function callAnthropic(config, systemPrompt, userPrompt, imagesBase64 = []
     });
   }
   contentBlocks.push({ type: "text", text: userPrompt });
+  const cleanMessages = history.filter((m3) => m3.content && m3.content.trim()).map((m3) => ({ role: m3.role, content: m3.content.trim() }));
+  cleanMessages.push({ role: "user", content: contentBlocks });
   const response = await fetch(endpoint, {
     method: "POST",
     headers: {
@@ -116218,10 +116235,10 @@ async function callAnthropic(config, systemPrompt, userPrompt, imagesBase64 = []
     },
     body: JSON.stringify({
       model,
-      max_tokens: 8192,
-      temperature: 0.1,
+      max_tokens: maxOutputTokens || 8192,
+      temperature,
       system: systemPrompt,
-      messages: [{ role: "user", content: contentBlocks }]
+      messages: cleanMessages
     }),
     signal: AbortSignal.timeout(85e3)
   });
@@ -116236,7 +116253,7 @@ async function callAnthropic(config, systemPrompt, userPrompt, imagesBase64 = []
   }
   return text;
 }
-async function callAiProvider(config, systemPrompt, userPrompt, imagesBase64 = []) {
+async function callAiProvider(config, systemPrompt, userPrompt, imagesBase64 = [], options = {}) {
   if (!config.apiKey && config.provider !== "openai_compatible") {
     throw new Error("No hay API Key configurada para este proveedor de IA.");
   }
@@ -116245,12 +116262,12 @@ async function callAiProvider(config, systemPrompt, userPrompt, imagesBase64 = [
   }
   switch (config.provider) {
     case "gemini":
-      return callGemini(config, systemPrompt, userPrompt, imagesBase64);
+      return callGemini(config, systemPrompt, userPrompt, imagesBase64, options);
     case "anthropic":
-      return callAnthropic(config, systemPrompt, userPrompt, imagesBase64);
+      return callAnthropic(config, systemPrompt, userPrompt, imagesBase64, options);
     case "openai":
     case "openai_compatible":
-      return callOpenAiStyle(config, systemPrompt, userPrompt, imagesBase64);
+      return callOpenAiStyle(config, systemPrompt, userPrompt, imagesBase64, options);
     default:
       throw new Error(`Proveedor de IA no soportado: ${config.provider}`);
   }
@@ -116452,6 +116469,62 @@ ${textBlocks.join("\n\n")}`;
     fechaDocumento: parsed?.fechaDocumento ? String(parsed.fechaDocumento).trim() : void 0,
     explotacionCodigo: parsed?.explotacionCodigo ? String(parsed.explotacionCodigo).trim() : void 0,
     advertencias: Array.isArray(parsed?.advertencias) ? parsed.advertencias.map((x) => String(x)).filter(Boolean) : []
+  };
+}
+async function chatWithPigganAi(params) {
+  const { contextText, messages } = params;
+  if (!Array.isArray(messages) || messages.length === 0) {
+    throw new Error("Debe enviar al menos un mensaje para consultar a la IA.");
+  }
+  const sanitized = messages.filter((m3) => m3 && (m3.role === "user" || m3.role === "assistant") && typeof m3.content === "string" && m3.content.trim()).slice(-14).map((m3) => ({
+    role: m3.role,
+    content: m3.content.trim().slice(0, 8e3)
+  }));
+  const lastMessage = sanitized[sanitized.length - 1];
+  if (!lastMessage || lastMessage.role !== "user") {
+    throw new Error("El \xFAltimo mensaje debe ser una pregunta del usuario.");
+  }
+  const history = sanitized.slice(0, -1);
+  const config = await getPigganAiConfig();
+  const systemPrompt = `Eres el asistente de an\xE1lisis ganadero del Ayuntamiento de Hinojos (Gesti\xF3n Marisma 2 \xB7 M\xF3dulo PIGGAN).
+Tu funci\xF3n es responder preguntas administrativas y t\xE9cnicas usando exclusivamente los datos reales adjuntos al final de este mensaje (censo PDF PIGGAN vigente, estad\xEDsticas, tabla completa de titulares/propietarios y detalle de animales).
+
+DIRECTIVA ESPECIAL DE TABLAS COMPLETAS (MUY IMPORTANTE PARA LISTADOS LARGOS):
+La interfaz del chat soporta renderizar tablas interactivas completas, instant\xE1neas y exportables a Excel cuando incluyes en una l\xEDnea aparte una de estas etiquetas exactas:
+- [[TABLA:TITULARES_SIN_PLAZA]] -> Titulares en PIGGAN con 0 plazas en Marisma.
+- [[TABLA:TITULARES_CON_ANIMALES_SIN_PLAZA]] -> Todos los titulares con alg\xFAn animal SOLO_PIGGAN (sin plaza o excedente).
+- [[TABLA:TITULARES_DISCREPANCIAS]] -> Titulares con cualquier discrepancia.
+- [[TABLA:TITULARES_SIN_PIGGAN]] -> Titulares con plaza en Marisma sin animales en el PDF PIGGAN.
+- [[TABLA:TITULARES_TODOS]] -> Todos los titulares de la comparativa.
+- [[TABLA:ANIMALES_SOLO_PIGGAN]] -> Todos los animales que est\xE1n en PIGGAN sin plaza en Marisma (incluye microchip/crotal, propietario y DNI).
+- [[TABLA:ANIMALES_SOLO_MARISMA]] -> Animales con plaza en Marisma ausentes en el PDF PIGGAN.
+- [[TABLA:ANIMALES_DISTINTO_TITULAR]] -> Animales presentes en ambos pero con distinto titular.
+- [[TABLA:ANIMALES_COINCIDENTES]] -> Animales coincidentes exactos.
+- [[TABLA:EQUINOS_SUPUESTAMENTE_LOCALIZADO]] -> Equinos en estado SUPUESTAMENTE LOCALIZADO.
+- [[TABLA:BOVINOS_SIN_LENGUA_AZUL]] -> Bovinos sin constancia de vacuna de Lengua Azul.
+- [[TABLA:BOVINOS_VACUNADOS_LENGUA_AZUL]] -> Bovinos vacunados de Lengua Azul.
+- [[TABLA:BOVINOS_BAJA]] -> Bovinos con marca en Baja Animal.
+- [[TABLA:ANIMALES_ALERTAS]] -> Registros del PDF con advertencias de lectura.
+- [[TABLA:ANIMALES_TITULAR:DNI_O_NOMBRE]] -> Todos los animales de un titular concreto.
+
+Reglas estrictas:
+1. Cuando el usuario pida mostrar o listar registros (propietarios, microchips, crotales, etc.) y haya M\xC1S DE 15 FILAS en esa consulta, NO transcribas decenas o cientos de filas a mano en texto (tardar\xEDa demasiado y agotar\xEDa tiempo de servidor): responde con 1-2 frases de resumen con las cifras exactas y coloca la etiqueta [[TABLA:...]] correspondiente en su propia l\xEDnea (sin comillas invertidas).
+2. Todos los datos disponibles para responder ya est\xE1n en "=== DATOS ACTUALES DE LA VISTA PIGGAN ===". Si pide algo puntual (pocas filas <= 15, c\xE1lculos, res\xFAmenes o redacci\xF3n de avisos/cartas), resp\xF3ndelo directamente en Markdown claro.
+3. NUNCA inventes nombres, DNI/CIF, microchips, crotales, plazas ni cifras.
+4. Usa exactamente los totales de las estad\xEDsticas y tablas adjuntas. Responde en espa\xF1ol claro y profesional.
+
+=== DATOS ACTUALES DE LA VISTA PIGGAN ===
+${String(contextText || "").slice(0, 14e4)}`;
+  const reply = await callAiProvider(config, systemPrompt, lastMessage.content, [], {
+    jsonMode: false,
+    temperature: 0.2,
+    maxOutputTokens: 1800,
+    history
+  });
+  return {
+    reply,
+    provider: config.provider,
+    model: config.model
   };
 }
 
@@ -119039,6 +119112,23 @@ app.post("/api/piggan/extract-batch", requireAdmin, async (req, res) => {
     console.error("Error extrayendo lote PIGGAN con IA:", error3);
     const isTimeout = error3?.name === "TimeoutError" || /timeout/i.test(error3?.message || "");
     res.status(isTimeout ? 504 : 400).json({ error: error3.message || "Error al analizar el lote con la IA." });
+  }
+});
+app.post("/api/piggan/chat", requireAdmin, async (req, res) => {
+  try {
+    const { contextText, messages } = req.body || {};
+    if (!contextText || typeof contextText !== "string") {
+      return res.status(400).json({ error: "Falta el contexto de datos PIGGAN para realizar la consulta." });
+    }
+    if (!Array.isArray(messages) || messages.length === 0) {
+      return res.status(400).json({ error: "Debe enviar al menos una pregunta." });
+    }
+    const result = await chatWithPigganAi({ contextText, messages });
+    res.json(result);
+  } catch (error3) {
+    console.error("Error en chat IA PIGGAN:", error3);
+    const isTimeout = error3?.name === "TimeoutError" || /timeout/i.test(error3?.message || "");
+    res.status(isTimeout ? 504 : 400).json({ error: error3.message || "Error al consultar al asistente IA." });
   }
 });
 app.get("/api/piggan/data", requireAdmin, async (_req, res) => {
