@@ -876,6 +876,13 @@ export const ApiService = {
     return apiClient.request('/api/piggan/data');
   },
 
+  async getPigganLookupRecords(especie: AnimalType): Promise<{
+    meta: Pick<PigganImportMeta, 'especie' | 'archivoNombre' | 'fechaImportacion' | 'fechaDocumento' | 'totalRegistros'> | null;
+    animals: PigganAnimalRecord[];
+  }> {
+    return apiClient.request(`/api/piggan/records?especie=${encodeURIComponent(especie)}`);
+  },
+
   async savePigganSnapshot(
     meta: Partial<PigganImportMeta> & { especie: AnimalType; archivoNombre: string },
     animals: PigganAnimalRecord[]

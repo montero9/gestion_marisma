@@ -1927,6 +1927,83 @@ export const dataAdapter = {
     }
   },
 
+  async getPigganLookupRecords(especie: AnimalType): Promise<{
+    meta: Pick<PigganImportMeta, 'especie' | 'archivoNombre' | 'fechaImportacion' | 'fechaDocumento' | 'totalRegistros'> | null;
+    animals: Array<
+      Pick<
+        PigganAnimalRecord,
+        | 'id'
+        | 'especie'
+        | 'numeroFila'
+        | 'paginaPdf'
+        | 'identificadorPrincipal'
+        | 'identificadorSecundario'
+        | 'nombre'
+        | 'sexo'
+        | 'fechaNacimiento'
+        | 'capa'
+        | 'propietarioDniCif'
+        | 'propietarioNombre'
+      >
+    >;
+  }> {
+    const { data: importRow, error: importErr } = await supabase
+      .from('piggan_imports')
+      .select('especie, archivo_nombre, fecha_importacion, fecha_documento, total_registros')
+      .eq('especie', especie)
+      .maybeSingle();
+
+    if (importErr) throw importErr;
+    if (!importRow) {
+      return { meta: null, animals: [] };
+    }
+
+    const allRows: any[] = [];
+    const pageSize = 1000;
+    let from = 0;
+    while (true) {
+      const { data, error } = await supabase
+        .from('piggan_animals')
+        .select(
+          'id, especie, numero_fila, pagina_pdf, identificador_principal, identificador_secundario, nombre, sexo, fecha_nacimiento, capa, propietario_dni_cif, propietario_nombre'
+        )
+        .eq('especie', especie)
+        .order('pagina_pdf', { ascending: true })
+        .order('numero_fila', { ascending: true })
+        .range(from, from + pageSize - 1);
+
+      if (error) throw error;
+      if (!data || data.length === 0) break;
+      allRows.push(...data);
+      if (data.length < pageSize) break;
+      from += pageSize;
+    }
+
+    return {
+      meta: {
+        especie: importRow.especie as AnimalType,
+        archivoNombre: importRow.archivo_nombre,
+        fechaImportacion: importRow.fecha_importacion,
+        fechaDocumento: importRow.fecha_documento || undefined,
+        totalRegistros: Number(importRow.total_registros) || allRows.length,
+      },
+      animals: allRows.map((row: any) => ({
+        id: row.id,
+        especie: row.especie as AnimalType,
+        numeroFila: Number(row.numero_fila) || 0,
+        paginaPdf: Number(row.pagina_pdf) || 1,
+        identificadorPrincipal: row.identificador_principal || '',
+        identificadorSecundario: row.identificador_secundario || '',
+        nombre: row.nombre || '',
+        sexo: (row.sexo || '') as 'H' | 'M' | '',
+        fechaNacimiento: row.fecha_nacimiento || undefined,
+        capa: row.capa || undefined,
+        propietarioDniCif: row.propietario_dni_cif || '',
+        propietarioNombre: row.propietario_nombre || '',
+      })),
+    };
+  },
+
   async clearPigganSnapshot(especie: AnimalType): Promise<void> {
     const { error } = await supabase.from('piggan_imports').delete().eq('especie', especie);
     if (error) throw error;

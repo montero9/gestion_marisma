@@ -503,7 +503,76 @@ export const OwnersView: React.FC<OwnersViewProps> = ({
               ) : (
                 paginatedOwners.map((owner) => {
                   const currentCampaignAnimals = getOwnerAnimals(owner);
+                  const equinoAnimals = currentCampaignAnimals.filter((a) => a.tipo === 'EQUINO');
+                  const bovinoAnimals = currentCampaignAnimals.filter((a) => a.tipo === 'BOVINO');
                   const isExpanded = expandedOwnerId === owner.id;
+
+                  const renderAnimalCard = (ani: Animal) => {
+                    const isBovino = ani.tipo === 'BOVINO';
+                    const primaryLabel = isBovino
+                      ? ani.identificacion1 || 'Sin Crotal'
+                      : ani.nombreAnimal || 'Sin Nombre';
+                    const subtitle = isBovino
+                      ? `BOVINO · ${ani.capa || 'Capa no def.'}`
+                      : `EQUINO · ${ani.capa || 'Capa no def.'} · ${ani.identificacion1 || 'Sin Chip'}`;
+
+                    return (
+                      <div
+                        key={ani.id}
+                        className={`p-2.5 rounded-lg border transition flex items-center justify-between text-xs ${
+                          isBovino
+                            ? 'border-amber-200 bg-amber-50/30 hover:bg-amber-50/70 hover:border-amber-400'
+                            : 'border-emerald-200/80 bg-emerald-50/20 hover:bg-emerald-50/60 hover:border-emerald-400'
+                        }`}
+                      >
+                        <div className="min-w-0 pr-2">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`font-mono font-black px-1.5 py-0.5 rounded text-[11px] shrink-0 ${
+                                isBovino
+                                  ? 'text-amber-950 bg-amber-100'
+                                  : 'text-emerald-900 bg-emerald-100'
+                              }`}
+                            >
+                              {ani.plazaNumero}
+                            </span>
+                            <span
+                              className={`font-bold truncate ${
+                                isBovino
+                                  ? ani.identificacion1
+                                    ? 'font-mono text-gray-900'
+                                    : 'italic text-gray-500'
+                                  : 'text-gray-900'
+                              }`}
+                            >
+                              {primaryLabel}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-gray-500 mt-1 truncate">
+                            {subtitle}
+                          </div>
+                          {ani.rastra && (
+                            <span className="inline-block mt-1 bg-amber-100 text-amber-900 text-[10px] font-bold px-1.5 py-0.2 rounded border border-amber-300">
+                              🍼 Rastra: {ani.rastra.nombre || ani.rastra.rastrasChip}
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onViewAnimal(ani)}
+                          className={`px-2.5 py-1.5 bg-white border rounded-lg text-xs font-bold transition flex items-center gap-1 shrink-0 cursor-pointer shadow-2xs ${
+                            isBovino
+                              ? 'hover:bg-amber-600 hover:text-white text-amber-800 border-amber-300'
+                              : 'hover:bg-emerald-700 hover:text-white text-emerald-700 border-emerald-300'
+                          }`}
+                          title="Ver ficha completa del animal"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Ficha</span>
+                        </button>
+                      </div>
+                    );
+                  };
 
                   return (
                     <React.Fragment key={owner.id}>
@@ -554,29 +623,45 @@ export const OwnersView: React.FC<OwnersViewProps> = ({
 
                         {/* 3. Ganado Asignado */}
                         <td className="py-3 px-3 text-center whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => setExpandedOwnerId(isExpanded ? null : owner.id)}
-                            aria-expanded={isExpanded}
-                            aria-label={isExpanded ? `Ocultar ${currentCampaignAnimals.length} animales de ${owner.nombreCompleto}` : `Ver ${currentCampaignAnimals.length} animales de ${owner.nombreCompleto}`}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
-                              currentCampaignAnimals.length > 0
-                                ? 'bg-emerald-100 text-emerald-900 border border-emerald-300 hover:bg-emerald-200 shadow-2xs'
-                                : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
-                            }`}
-                            title="Haz clic para ver/ocultar los animales asignados a este titular"
-                          >
-                            <span>{currentCampaignAnimals.length}</span>
-                            <span className="text-[10px] font-normal uppercase">
-                              {currentCampaignAnimals.length === 1 ? 'animal' : 'animales'}
-                            </span>
-                            <ChevronDown
-                              className={`w-3 h-3 transition-transform duration-200 ${
-                                isExpanded ? 'rotate-180' : ''
+                          <div className="inline-flex flex-col items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setExpandedOwnerId(isExpanded ? null : owner.id)}
+                              aria-expanded={isExpanded}
+                              aria-label={isExpanded ? `Ocultar ${currentCampaignAnimals.length} animales de ${owner.nombreCompleto}` : `Ver ${currentCampaignAnimals.length} animales de ${owner.nombreCompleto}`}
+                              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                                currentCampaignAnimals.length > 0
+                                  ? 'bg-emerald-100 text-emerald-900 border border-emerald-300 hover:bg-emerald-200 shadow-2xs'
+                                  : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
                               }`}
-                              aria-hidden="true"
-                            />
-                          </button>
+                              title="Haz clic para ver/ocultar los animales asignados a este titular"
+                            >
+                              <span>{currentCampaignAnimals.length}</span>
+                              <span className="text-[10px] font-normal uppercase">
+                                {currentCampaignAnimals.length === 1 ? 'animal' : 'animales'}
+                              </span>
+                              <ChevronDown
+                                className={`w-3 h-3 transition-transform duration-200 ${
+                                  isExpanded ? 'rotate-180' : ''
+                                }`}
+                                aria-hidden="true"
+                              />
+                            </button>
+                            {currentCampaignAnimals.length > 0 && (
+                              <div className="flex items-center justify-center gap-1 text-[10px] font-semibold">
+                                {equinoAnimals.length > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                    {equinoAnimals.length} {equinoAnimals.length === 1 ? 'Equino' : 'Equinos'}
+                                  </span>
+                                )}
+                                {bovinoAnimals.length > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200">
+                                    {bovinoAnimals.length} {bovinoAnimals.length === 1 ? 'Bovino' : 'Bovinos'}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         </td>
 
                         {/* 4. Acciones */}
@@ -613,14 +698,24 @@ export const OwnersView: React.FC<OwnersViewProps> = ({
                             <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-xs">
                               <div className="pb-2.5 mb-2.5 border-b border-gray-100">
                                 <div className="flex items-center justify-between">
-                                  <div className="flex items-center gap-2">
-                                    <span className="text-xs font-bold text-gray-800">
-                                      Animales censados de {owner.nombreCompleto} ({activeCampaign})
-                                    </span>
-                                    <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                                      Total: {currentCampaignAnimals.length}
-                                    </span>
-                                  </div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="text-xs font-bold text-gray-800">
+                                        Animales censados de {owner.nombreCompleto} ({activeCampaign})
+                                      </span>
+                                      <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                                        Total: {currentCampaignAnimals.length}
+                                      </span>
+                                      {equinoAnimals.length > 0 && (
+                                        <span className="text-[11px] font-semibold text-emerald-900 bg-emerald-100/70 px-2 py-0.5 rounded border border-emerald-200">
+                                          🐎 {equinoAnimals.length} {equinoAnimals.length === 1 ? 'Equino' : 'Equinos'}
+                                        </span>
+                                      )}
+                                      {bovinoAnimals.length > 0 && (
+                                        <span className="text-[11px] font-semibold text-amber-950 bg-amber-100/80 px-2 py-0.5 rounded border border-amber-300">
+                                          🐂 {bovinoAnimals.length} {bovinoAnimals.length === 1 ? 'Bovino' : 'Bovinos'}
+                                        </span>
+                                      )}
+                                    </div>
                                   <button
                                     type="button"
                                     onClick={() => setExpandedOwnerId(null)}
@@ -668,41 +763,34 @@ export const OwnersView: React.FC<OwnersViewProps> = ({
                                   Este titular no tiene animales censados en la campaña activa {activeCampaign}.
                                 </p>
                               ) : (
-                                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 pt-1">
-                                  {currentCampaignAnimals.map((ani) => (
-                                    <div
-                                      key={ani.id}
-                                      className="p-2.5 rounded-lg border border-gray-200 bg-gray-50/60 hover:bg-emerald-50/40 hover:border-emerald-300 transition flex items-center justify-between text-xs"
-                                    >
-                                      <div className="min-w-0 pr-2">
-                                        <div className="flex items-center gap-1.5">
-                                          <span className="font-mono font-black text-emerald-900 bg-emerald-100 px-1.5 py-0.5 rounded text-[11px]">
-                                            {ani.plazaNumero}
-                                          </span>
-                                          <span className="font-bold text-gray-900 truncate">
-                                            {ani.nombreAnimal || 'Sin Nombre'}
-                                          </span>
-                                        </div>
-                                        <div className="text-[10px] text-gray-500 mt-1 truncate">
-                                          {ani.tipo} · {ani.capa || 'Capa no def.'} · {ani.identificacion1 || 'Sin Chip'}
-                                        </div>
-                                        {ani.rastra && (
-                                          <span className="inline-block mt-1 bg-amber-100 text-amber-900 text-[10px] font-bold px-1.5 py-0.2 rounded border border-amber-300">
-                                            🍼 Rastra: {ani.rastra.nombre || ani.rastra.rastrasChip}
-                                          </span>
-                                        )}
+                                <div className="space-y-4 pt-1">
+                                  {equinoAnimals.length > 0 && (
+                                    <div className="space-y-2">
+                                      <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200">
+                                        <span className="text-sm leading-none" aria-hidden="true">🐎</span>
+                                        <span className="text-[11px] font-extrabold uppercase tracking-wide text-emerald-900">
+                                          Equinos ({equinoAnimals.length})
+                                        </span>
                                       </div>
-                                      <button
-                                        type="button"
-                                        onClick={() => onViewAnimal(ani)}
-                                        className="px-2.5 py-1.5 bg-white hover:bg-emerald-700 hover:text-white text-emerald-700 border border-emerald-300 rounded-lg text-xs font-bold transition flex items-center gap-1 shrink-0 cursor-pointer shadow-2xs"
-                                        title="Ver ficha completa del animal"
-                                      >
-                                        <Eye className="w-3.5 h-3.5" />
-                                        <span>Ficha</span>
-                                      </button>
+                                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                                        {equinoAnimals.map(renderAnimalCard)}
+                                      </div>
                                     </div>
-                                  ))}
+                                  )}
+
+                                  {bovinoAnimals.length > 0 && (
+                                    <div className="space-y-2">
+                                      <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200">
+                                        <span className="text-sm leading-none" aria-hidden="true">🐂</span>
+                                        <span className="text-[11px] font-extrabold uppercase tracking-wide text-amber-950">
+                                          Bovinos ({bovinoAnimals.length})
+                                        </span>
+                                      </div>
+                                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                                        {bovinoAnimals.map(renderAnimalCard)}
+                                      </div>
+                                    </div>
+                                  )}
                                 </div>
                               )}
                             </div>

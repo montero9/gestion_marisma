@@ -411,13 +411,13 @@ export function computePigganComparison(params: {
       capa: a.capa,
     });
 
-    if (especie === 'EQUINO' && options.incluirRastras && a.rastra) {
+    if (options.incluirRastras && a.rastra) {
       const rOwnerInfo = resolveAppOwnerInfo(a.rastra.propietarioRastra || a.propietario);
       marismaUnits.push({
         id: `${a.id}_rastra_${a.rastra.id}`,
         fuente: 'RASTRA',
-        tipo: 'EQUINO',
-        plazaNumero: `${a.plazaNumero} (Rastra)`,
+        tipo: a.tipo,
+        plazaNumero: `${a.plazaNumero} (${a.tipo === 'BOVINO' ? 'Cría' : 'Rastra'})`,
         identificacion1: normalizeIdentifier(a.rastra.rastrasChip),
         identificacion2: normalizeIdentifier(a.rastra.ueln),
         nombre: a.rastra.nombre || '',

@@ -3135,6 +3135,20 @@ app.get('/api/piggan/data', requireAdmin, async (_req: AuthenticatedRequest, res
   }
 });
 
+app.get('/api/piggan/records', requireAdmin, async (req: AuthenticatedRequest, res) => {
+  try {
+    const especie = String(req.query.especie || '').toUpperCase();
+    if (especie !== 'EQUINO' && especie !== 'BOVINO') {
+      return res.status(400).json({ error: 'Parámetro especie inválido. Use EQUINO o BOVINO.' });
+    }
+    const result = await dataAdapter.getPigganLookupRecords(especie as AnimalType);
+    res.json(result);
+  } catch (error: any) {
+    console.error('Error consultando registros PIGGAN para autorrelleno:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
 app.post('/api/piggan/save', requireAdmin, async (req: AuthenticatedRequest, res) => {
   try {
     const { meta, animals } = req.body || {};

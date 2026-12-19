@@ -82,6 +82,64 @@ const OWNER_STATUS_BADGES: Record<OwnerComparisonStatus, { label: string; badgeC
   },
 };
 
+const formatSexLabel = (sex: string | undefined, isRastra: boolean, especie: AnimalType): string => {
+  const s = (sex || '').trim().toUpperCase();
+  if (isRastra) {
+    const prefix = especie === 'EQUINO' ? 'RASTRA' : 'CRIA';
+    return s === 'H' || s === 'M' ? `${prefix} (${s})` : prefix;
+  }
+  return s === 'H' || s === 'M' ? s : '';
+};
+
+const groupOwnerItems = (items: PigganMatchedItem[], especie: AnimalType) => {
+  const hembras: PigganMatchedItem[] = [];
+  const machos: PigganMatchedItem[] = [];
+  const crias: PigganMatchedItem[] = [];
+  const sinSexo: PigganMatchedItem[] = [];
+
+  for (const it of items) {
+    if (it.marisma?.fuente === 'RASTRA') {
+      crias.push(it);
+      continue;
+    }
+    const sex = (it.piggan?.sexo || it.marisma?.sexo || '').trim().toUpperCase();
+    if (sex === 'H') hembras.push(it);
+    else if (sex === 'M') machos.push(it);
+    else sinSexo.push(it);
+  }
+
+  return [
+    {
+      key: 'HEMBRAS',
+      label: 'Hembras',
+      headerClass: 'bg-pink-50/90 text-pink-900 border-pink-200',
+      rowClass: 'bg-pink-50/35 hover:bg-pink-50/75',
+      items: hembras,
+    },
+    {
+      key: 'MACHOS',
+      label: 'Machos',
+      headerClass: 'bg-sky-50/90 text-sky-900 border-sky-200',
+      rowClass: 'bg-sky-50/35 hover:bg-sky-50/75',
+      items: machos,
+    },
+    {
+      key: 'CRIAS',
+      label: especie === 'EQUINO' ? 'Rastras' : 'Crías',
+      headerClass: 'bg-amber-50/90 text-amber-950 border-amber-200',
+      rowClass: 'bg-amber-50/40 hover:bg-amber-50/80',
+      items: crias,
+    },
+    {
+      key: 'SIN_SEXO',
+      label: 'Sin sexo especificado',
+      headerClass: 'bg-gray-100 text-gray-700 border-gray-200',
+      rowClass: 'bg-gray-50/40 hover:bg-gray-100/60',
+      items: sinSexo,
+    },
+  ].filter((g) => g.items.length > 0);
+};
+
 export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
   especie,
   pigganAnimals,
@@ -101,7 +159,7 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
   const selectedCampaign = activeCampaign || _campaigns[0] || '2025-2026';
   const [internalSoloDentro, setInternalSoloDentro] = useState<boolean>(false);
   const [internalIncluirSementales, setInternalIncluirSementales] = useState<boolean>(true);
-  const [internalIncluirRastras, setInternalIncluirRastras] = useState<boolean>(false);
+  const [internalIncluirRastras, setInternalIncluirRastras] = useState<boolean>(true);
 
   const soloDentro = controlledSoloDentro ?? internalSoloDentro;
   const setSoloDentro = (val: boolean) => {
@@ -204,7 +262,7 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
       'Estado Cruce',
       'ID Principal (Chip/Crotal)',
       'ID Secundario (TS Equina/UELN)',
-      'Nombre Animal',
+      ...(especie === 'BOVINO' ? ['Fecha Nacimiento', 'Sexo'] : ['Nombre Animal', 'Fecha Nacimiento', 'Sexo']),
       'Titular PIGGAN',
       'DNI/CIF PIGGAN',
       'Plaza Marisma',
@@ -217,7 +275,16 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
       CATEGORY_BADGES[it.category].label,
       it.piggan?.identificadorPrincipal || it.marisma?.identificacion1 || '',
       it.piggan?.identificadorSecundario || it.marisma?.identificacion2 || '',
-      it.piggan?.nombre || it.marisma?.nombre || '',
+      ...(especie === 'BOVINO'
+        ? [
+            it.piggan?.fechaNacimiento || it.marisma?.fechaNacimiento || '',
+            formatSexLabel(it.piggan?.sexo || it.marisma?.sexo, it.marisma?.fuente === 'RASTRA', especie),
+          ]
+        : [
+            it.piggan?.nombre || it.marisma?.nombre || '',
+            it.piggan?.fechaNacimiento || it.marisma?.fechaNacimiento || '',
+            formatSexLabel(it.piggan?.sexo || it.marisma?.sexo, it.marisma?.fuente === 'RASTRA', especie),
+          ]),
       it.piggan?.propietarioNombre || '',
       it.piggan?.propietarioDniCif || '',
       it.marisma?.plazaNumero || '',
@@ -350,17 +417,15 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
               <span>Incluir Sementales</span>
             </label>
 
-            {especie === 'EQUINO' && (
-              <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-200 bg-gray-50 cursor-pointer text-[11px] font-semibold text-gray-700 hover:bg-gray-100 whitespace-nowrap">
-                <input
-                  type="checkbox"
-                  checked={incluirRastras}
-                  onChange={(e) => setIncluirRastras(e.target.checked)}
-                  className="rounded text-[#008744] focus:ring-[#008744]"
-                />
-                <span>Incluir Rastras / Crías</span>
-              </label>
-            )}
+            <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-200 bg-gray-50 cursor-pointer text-[11px] font-semibold text-gray-700 hover:bg-gray-100 whitespace-nowrap">
+              <input
+                type="checkbox"
+                checked={incluirRastras}
+                onChange={(e) => setIncluirRastras(e.target.checked)}
+                className="rounded text-[#008744] focus:ring-[#008744]"
+              />
+              <span>Incluir Rastras / Crías</span>
+            </label>
           </div>
 
           <div className="relative w-full xl:w-80 shrink-0">
@@ -542,14 +607,35 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
                                       <th className="py-1.5 px-2.5">Resultado</th>
                                       <th className="py-1.5 px-2.5">Chip / Crotal</th>
                                       <th className="py-1.5 px-2.5">T.S.Equina / UELN</th>
-                                      <th className="py-1.5 px-2.5">Nombre</th>
+                                      {especie === 'EQUINO' && (
+                                        <th className="py-1.5 px-2.5">Nombre</th>
+                                      )}
+                                      <th className="py-1.5 px-2.5">Fecha Nacimiento</th>
+                                      <th className="py-1.5 px-2.5 text-center">Sexo</th>
                                       <th className="py-1.5 px-2.5">Plaza Marisma</th>
                                       <th className="py-1.5 px-2.5">Observación de cruce</th>
                                     </tr>
                                   </thead>
                                   <tbody className="divide-y divide-gray-100">
-                                    {owner.items.map((it, idx) => (
-                                      <AnimalMatchRow key={idx} item={it} />
+                                    {groupOwnerItems(owner.items, especie).map((group) => (
+                                      <React.Fragment key={group.key}>
+                                        <tr className={`border-y ${group.headerClass}`}>
+                                          <td
+                                            colSpan={especie === 'EQUINO' ? 8 : 7}
+                                            className="py-1.5 px-2.5 text-[10px] font-extrabold uppercase tracking-wider"
+                                          >
+                                            {group.label} ({group.items.length})
+                                          </td>
+                                        </tr>
+                                        {group.items.map((it, idx) => (
+                                          <AnimalMatchRow
+                                            key={`${group.key}-${idx}`}
+                                            item={it}
+                                            especie={especie}
+                                            rowClassName={group.rowClass}
+                                          />
+                                        ))}
+                                      </React.Fragment>
                                     ))}
                                   </tbody>
                                 </table>
@@ -630,7 +716,11 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
                   <th className="py-2.5 px-3 border-b">Estado Cruce</th>
                   <th className="py-2.5 px-3 border-b">Chip / Crotal</th>
                   <th className="py-2.5 px-3 border-b">T.S.Equina / UELN</th>
-                  <th className="py-2.5 px-3 border-b">Nombre</th>
+                  {especie === 'EQUINO' && (
+                    <th className="py-2.5 px-3 border-b">Nombre</th>
+                  )}
+                  <th className="py-2.5 px-3 border-b">Fecha Nacimiento</th>
+                  <th className="py-2.5 px-3 border-b text-center">Sexo</th>
                   <th className="py-2.5 px-3 border-b">Titular en PIGGAN</th>
                   <th className="py-2.5 px-3 border-b">Plaza Marisma</th>
                   <th className="py-2.5 px-3 border-b">Titular en Marisma</th>
@@ -639,8 +729,17 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
               <tbody className="divide-y divide-gray-100">
                 {paginatedItems.map((it, idx) => {
                   const cat = CATEGORY_BADGES[it.category];
+                  const isRastra = it.marisma?.fuente === 'RASTRA';
+                  const itemSex = (it.piggan?.sexo || it.marisma?.sexo || '').trim().toUpperCase();
+                  const rowTint = isRastra
+                    ? 'bg-amber-50/35 hover:bg-amber-50/75'
+                    : itemSex === 'H'
+                    ? 'bg-pink-50/30 hover:bg-pink-50/70'
+                    : itemSex === 'M'
+                    ? 'bg-sky-50/30 hover:bg-sky-50/70'
+                    : 'hover:bg-gray-50';
                   return (
-                    <tr key={idx} className="hover:bg-gray-50">
+                    <tr key={idx} className={rowTint}>
                       <td className="py-2 px-3">
                         <span className={`inline-block px-2 py-0.5 rounded-full border text-[10px] font-bold ${cat.badgeClass}`}>
                           {cat.label}
@@ -652,8 +751,20 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
                       <td className="py-2 px-3 font-mono text-gray-600">
                         {it.piggan?.identificadorSecundario || it.marisma?.identificacion2 || '—'}
                       </td>
-                      <td className="py-2 px-3 font-medium text-gray-800">
-                        {it.piggan?.nombre || it.marisma?.nombre || '—'}
+                      {especie === 'EQUINO' && (
+                        <td className="py-2 px-3 font-medium text-gray-800">
+                          {it.piggan?.nombre || it.marisma?.nombre || '—'}
+                        </td>
+                      )}
+                      <td className="py-2 px-3 font-mono text-gray-700 whitespace-nowrap">
+                        {it.piggan?.fechaNacimiento || it.marisma?.fechaNacimiento || '—'}
+                      </td>
+                      <td className="py-2 px-3 text-center whitespace-nowrap">
+                        <SexBadge
+                          sex={it.piggan?.sexo || it.marisma?.sexo}
+                          isRastra={it.marisma?.fuente === 'RASTRA'}
+                          especie={especie}
+                        />
                       </td>
                       <td className="py-2 px-3">
                         {it.piggan ? (
@@ -692,7 +803,7 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
                 })}
                 {filteredItems.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-gray-400">
+                    <td colSpan={especie === 'EQUINO' ? 9 : 8} className="py-8 text-center text-gray-400">
                       No hay animales que coincidan con el filtro.
                     </td>
                   </tr>
@@ -762,10 +873,62 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
   );
 };
 
-const AnimalMatchRow: React.FC<{ item: PigganMatchedItem }> = ({ item }) => {
+const SexBadge: React.FC<{ sex?: string; isRastra?: boolean; especie?: AnimalType }> = ({
+  sex,
+  isRastra = false,
+  especie = 'EQUINO',
+}) => {
+  const s = (sex || '').trim().toUpperCase();
+  if (isRastra) {
+    const label = formatSexLabel(s, true, especie);
+    return (
+      <span
+        className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-950 border border-amber-300 whitespace-nowrap"
+        title={
+          s === 'H'
+            ? `${especie === 'EQUINO' ? 'Rastra' : 'Cría'} hembra`
+            : s === 'M'
+            ? `${especie === 'EQUINO' ? 'Rastra' : 'Cría'} macho`
+            : especie === 'EQUINO'
+            ? 'Rastra'
+            : 'Cría'
+        }
+      >
+        {label}
+      </span>
+    );
+  }
+  if (s === 'H') {
+    return (
+      <span
+        className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-pink-100 text-pink-800 border border-pink-200"
+        title="Hembra"
+      >
+        H
+      </span>
+    );
+  }
+  if (s === 'M') {
+    return (
+      <span
+        className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-100 text-sky-800 border border-sky-200"
+        title="Macho"
+      >
+        M
+      </span>
+    );
+  }
+  return <span className="text-gray-400">—</span>;
+};
+
+const AnimalMatchRow: React.FC<{
+  item: PigganMatchedItem;
+  especie: AnimalType;
+  rowClassName?: string;
+}> = ({ item, especie, rowClassName = 'hover:bg-gray-50' }) => {
   const cat = CATEGORY_BADGES[item.category];
   return (
-    <tr className="hover:bg-gray-50">
+    <tr className={rowClassName}>
       <td className="py-1.5 px-2.5">
         <span className={`inline-block px-2 py-0.5 rounded-full border text-[10px] font-bold ${cat.badgeClass}`}>
           {cat.label}
@@ -777,7 +940,21 @@ const AnimalMatchRow: React.FC<{ item: PigganMatchedItem }> = ({ item }) => {
       <td className="py-1.5 px-2.5 font-mono text-gray-600">
         {item.piggan?.identificadorSecundario || item.marisma?.identificacion2 || '—'}
       </td>
-      <td className="py-1.5 px-2.5 text-gray-800">{item.piggan?.nombre || item.marisma?.nombre || '—'}</td>
+      {especie === 'EQUINO' && (
+        <td className="py-1.5 px-2.5 text-gray-800">
+          {item.piggan?.nombre || item.marisma?.nombre || '—'}
+        </td>
+      )}
+      <td className="py-1.5 px-2.5 font-mono text-gray-700 whitespace-nowrap">
+        {item.piggan?.fechaNacimiento || item.marisma?.fechaNacimiento || '—'}
+      </td>
+      <td className="py-1.5 px-2.5 text-center whitespace-nowrap">
+        <SexBadge
+          sex={item.piggan?.sexo || item.marisma?.sexo}
+          isRastra={item.marisma?.fuente === 'RASTRA'}
+          especie={especie}
+        />
+      </td>
       <td className="py-1.5 px-2.5 font-bold text-[#008744]">
         {item.marisma ? `${item.marisma.plazaNumero} (${item.marisma.estadoPresencia || ''})` : 'Sin plaza'}
       </td>

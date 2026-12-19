@@ -1,11 +1,35 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Animal, AnimalType, Owner, Rastra, AnimalDocument, Annotation, User, PresenceStatus, Movement } from '../types/marisma';
+import {
+  Animal,
+  AnimalType,
+  Association,
+  Owner,
+  Rastra,
+  AnimalDocument,
+  Annotation,
+  User,
+  PresenceStatus,
+  Movement,
+  PigganAnimalRecord,
+  PigganImportMeta,
+} from '../types/marisma';
 import { apiClient } from '../services/apiClient';
 import { ApiService } from '../services/apiService';
 import { dialogService } from '../services/dialogService';
 import { formatDateDDMMYYYY, formatDateDDMMYY } from '../utils/dateUtils';
 import { acquireBodyScrollLock } from '../utils/scrollLock';
 import { DocumentViewerModal, DocumentToView } from './DocumentViewerModal';
+import { PigganSearchModal } from './PigganSearchModal';
+import { PigganQuickOwnerModal } from './PigganQuickOwnerModal';
+import {
+  findCurrentCampaignAnimalByIdentifier,
+  findHistoricalAnimalByIdentifier,
+  findMatchingOwnerForPiggan,
+  findPigganMatchByIdentifiers,
+  findPigganPartialMatches,
+  getCorePigganFields,
+} from '../utils/pigganAutofill';
+import { normalizeIdentifier, normalizeName } from '../utils/pigganComparison';
 import {
   CAPAS_PELAJES,
   getNextPlazaNumber,
@@ -41,6 +65,8 @@ import {
   ArrowLeftRight,
   Link2,
   RotateCcw,
+  FileSpreadsheet,
+  Search,
 } from 'lucide-react';
 import { OwnerSearchSelect } from './OwnerSearchSelect';
 
@@ -72,6 +98,7 @@ interface AnimalModalProps {
   defaultTipo: AnimalType;
   defaultCampana: string;
   owners: Owner[];
+  associations?: Association[];
   currentUser: User;
   movements?: Movement[];
   initialTab?: AnimalModalTab;
@@ -80,6 +107,7 @@ interface AnimalModalProps {
   onUpdateMovement?: (movement: Movement) => Promise<void>;
   onDeleteMovement?: (movementId: string) => Promise<void>;
   onLinkDocumentToOthers?: (doc: AnimalDocument, ownerName: string, animalId: string) => void;
+  onQuickCreateOwner?: (owner: Owner) => Promise<Owner>;
 }
 
 export const AnimalModal: React.FC<AnimalModalProps> = ({
@@ -93,6 +121,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
   defaultTipo,
   defaultCampana,
   owners,
+  associations = [],
   currentUser,
   movements = [],
   initialTab = 'DATOS',
@@ -101,6 +130,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
   onUpdateMovement,
   onDeleteMovement,
   onLinkDocumentToOthers,
+  onQuickCreateOwner,
 }) => {
   useEffect(() => {
     if (!isOpen) return;
@@ -364,6 +394,49 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
   const [editingNoteCategoria, setEditingNoteCategoria] = useState<Annotation['categoria']>('REVISION');
 
   const lastOpenedKeyRef = useRef<string | null>(null);
+  const lastAutoFilledPigganIdRef = useRef<string | null>(null);
+  const lastAutoFilledOwnerRef = useRef<string>('');
+
+  // PIGGAN Lookup State (solo en modo creación y para administradores)
+  const canUsePigganLookup = !isEditing && currentUser.rol === 'ADMINISTRADOR';
+  const [pigganMeta, setPigganMeta] = useState<
+    Pick<PigganImportMeta, 'especie' | 'archivoNombre' | 'fechaImportacion' | 'fechaDocumento' | 'totalRegistros'> | null
+  >(null);
+  const [pigganRecords, setPigganRecords] = useState<PigganAnimalRecord[]>([]);
+  const [isLoadingPiggan, setIsLoadingPiggan] = useState(false);
+  const [pigganLoadError, setPigganLoadError] = useState('');
+  const [isPigganSearchOpen, setIsPigganSearchOpen] = useState(false);
+  const [isQuickOwnerOpen, setIsQuickOwnerOpen] = useState(false);
+  const [quickOwnerSeed, setQuickOwnerSeed] = useState<{
+    nombre: string;
+    dniCif: string;
+    historicalOwner: Owner | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isOpen || !canUsePigganLookup) return;
+    let cancelled = false;
+    setIsLoadingPiggan(true);
+    setPigganLoadError('');
+    ApiService.getPigganLookupRecords(tipo)
+      .then((res) => {
+        if (cancelled) return;
+        setPigganMeta(res.meta);
+        setPigganRecords(res.animals || []);
+      })
+      .catch((err: any) => {
+        if (cancelled) return;
+        setPigganLoadError(err?.message || 'Error al cargar registros de PIGGAN.');
+        setPigganMeta(null);
+        setPigganRecords([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingPiggan(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, canUsePigganLookup, tipo]);
 
   // Sync state whenever modal opens or initialAnimal changes
   useEffect(() => {
@@ -530,6 +603,11 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
       setIsOwnerDropdownOpen(false);
       setIsReserveOwnerDropdownOpen(false);
       setIsReservingPlazas(false);
+      setIsPigganSearchOpen(false);
+      setIsQuickOwnerOpen(false);
+      setQuickOwnerSeed(null);
+      lastAutoFilledPigganIdRef.current = null;
+      lastAutoFilledOwnerRef.current = '';
       setCreationMode('ANIMAL');
       setReserveOwner('');
       setReserveCount(1);
@@ -559,31 +637,143 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
   const isChipValid = cleanId1.length >= 4;
 
   // Duplicado en la campaña activa actual
-  const duplicateAnimalInCurrentCampaign = useMemo(() => {
-    if (!cleanId1 || cleanId1.length < 4) return null;
-    return existingAnimals.find((a) => {
-      if (initialAnimal && a.id === initialAnimal.id) return false;
-      if (a.esPlazaVacante) return false;
-      if (a.campana !== campana) return false;
-      const aChip = (a.identificacion1 || '').trim().toUpperCase();
-      return aChip && aChip === cleanId1;
-    }) || null;
-  }, [existingAnimals, cleanId1, campana, initialAnimal]);
+  const duplicateAnimalInCurrentCampaign = useMemo(
+    () => findCurrentCampaignAnimalByIdentifier(existingAnimals, campana, cleanId1, initialAnimal?.id),
+    [existingAnimals, cleanId1, campana, initialAnimal]
+  );
 
   // Coincidencia histórica en otras campañas
   const historicalAnimalMatch = useMemo(() => {
-    if (!cleanId1 || cleanId1.length < 4) return null;
     if (duplicateAnimalInCurrentCampaign) return null;
-    return existingAnimals.find((a) => {
-      if (initialAnimal && a.id === initialAnimal.id) return false;
-      if (a.esPlazaVacante) return false;
-      if (a.campana === campana) return false;
-      const aChip = (a.identificacion1 || '').trim().toUpperCase();
-      return aChip && aChip === cleanId1;
-    }) || null;
+    return findHistoricalAnimalByIdentifier(existingAnimals, campana, cleanId1, initialAnimal?.id);
   }, [existingAnimals, cleanId1, campana, duplicateAnimalInCurrentCampaign, initialAnimal]);
 
+  // Coincidencia en PIGGAN (solo en modo creación y cuando no hay duplicado)
+  const pigganMatch = useMemo(() => {
+    if (!canUsePigganLookup || duplicateAnimalInCurrentCampaign || pigganRecords.length === 0) {
+      return null;
+    }
+    return findPigganMatchByIdentifiers(pigganRecords, tipo, identificacion1, identificacion2);
+  }, [canUsePigganLookup, duplicateAnimalInCurrentCampaign, pigganRecords, tipo, identificacion1, identificacion2]);
+
+  const currentCampaignChipSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const a of existingAnimals) {
+      if (a.esPlazaVacante || a.campana !== campana) continue;
+      const chip = normalizeIdentifier(a.identificacion1);
+      if (chip) set.add(chip);
+    }
+    return set;
+  }, [existingAnimals, campana]);
+
+  const pigganPartialSuggestions = useMemo(() => {
+    if (
+      !canUsePigganLookup ||
+      duplicateAnimalInCurrentCampaign ||
+      historicalAnimalMatch ||
+      pigganMatch ||
+      pigganRecords.length === 0
+    ) {
+      return { items: [] as PigganAnimalRecord[], totalCount: 0, query: '' };
+    }
+    return findPigganPartialMatches(
+      pigganRecords,
+      tipo,
+      identificacion1,
+      identificacion2,
+      currentCampaignChipSet,
+      6
+    );
+  }, [
+    canUsePigganLookup,
+    duplicateAnimalInCurrentCampaign,
+    historicalAnimalMatch,
+    pigganMatch,
+    pigganRecords,
+    tipo,
+    identificacion1,
+    identificacion2,
+    currentCampaignChipSet,
+  ]);
+
+  const otherCampaignOwners = useMemo(
+    () => owners.filter((o) => o.campana && o.campana !== campana),
+    [owners, campana]
+  );
+
+  const pigganMatchedOwner = useMemo(() => {
+    if (!pigganMatch) return null;
+    return findMatchingOwnerForPiggan(pigganMatch, campaignOwners);
+  }, [pigganMatch, campaignOwners]);
+
+  const pigganHistoricalOwner = useMemo(() => {
+    if (!pigganMatch || pigganMatchedOwner) return null;
+    return findMatchingOwnerForPiggan(pigganMatch, otherCampaignOwners);
+  }, [pigganMatch, pigganMatchedOwner, otherCampaignOwners]);
+
   const isAnimalFormUnlocked = Boolean(isEditing || (isChipValid && !duplicateAnimalInCurrentCampaign));
+
+  const handleLoadPigganAnimal = (record: PigganAnimalRecord, forceReload = false) => {
+    const core = getCorePigganFields(record, tipo);
+    if (core.identificacion1 && (forceReload || !identificacion1.trim())) {
+      setIdentificacion1(core.identificacion1);
+    }
+    if (tipo === 'EQUINO') {
+      if (core.identificacion2) setIdentificacion2(core.identificacion2);
+      if (core.nombreAnimal) setNombreAnimal(core.nombreAnimal);
+      if (core.capa) setCapa(core.capa);
+    }
+    if (core.sexo) setSexo(core.sexo);
+    if (core.fechaNacimiento) setFechaNacimiento(core.fechaNacimiento);
+
+    // Respetar el titular si se está ocupando una plaza vacante con propietario asignado
+    if (!plazaPrefill?.propietario) {
+      const matched = findMatchingOwnerForPiggan(record, campaignOwners);
+      if (matched) {
+        setPropietario(matched.nombreCompleto);
+        lastAutoFilledOwnerRef.current = matched.nombreCompleto;
+        if (!rastraPropietario || rastraOwnerMode === 'MISMO') {
+          setRastraPropietario(matched.nombreCompleto);
+        }
+      } else if (forceReload || !propietario || propietario === lastAutoFilledOwnerRef.current) {
+        setPropietario('');
+        lastAutoFilledOwnerRef.current = '';
+      }
+    }
+
+    lastAutoFilledPigganIdRef.current = record.id;
+  };
+
+  const handleSelectPigganFromPicker = (record: PigganAnimalRecord) => {
+    setIsPigganSearchOpen(false);
+    const chosenId1 = (record.identificadorPrincipal || '').trim().toUpperCase();
+    const histMatch = findHistoricalAnimalByIdentifier(
+      existingAnimals,
+      campana,
+      chosenId1,
+      initialAnimal?.id
+    );
+    if (chosenId1) setIdentificacion1(chosenId1);
+    lastAutoFilledPigganIdRef.current = record.id;
+
+    // Prioridad estricta: si ya existe en otra campaña, se cargan los datos de esa campaña
+    if (histMatch) {
+      handleLoadHistoricalAnimal(histMatch);
+      return;
+    }
+
+    handleLoadPigganAnimal(record, true);
+  };
+
+  const handleOpenQuickOwnerFromPiggan = () => {
+    if (!pigganMatch) return;
+    setQuickOwnerSeed({
+      nombre: pigganMatch.propietarioNombre || '',
+      dniCif: pigganMatch.propietarioDniCif || '',
+      historicalOwner: pigganHistoricalOwner,
+    });
+    setIsQuickOwnerOpen(true);
+  };
 
   const handleLoadHistoricalAnimal = (hist: Animal) => {
     if (tipo === 'EQUINO' && hist.nombreAnimal) setNombreAnimal(hist.nombreAnimal);
@@ -628,6 +818,20 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
       }
     }
   }, [historicalAnimalMatch, isChipValid, duplicateAnimalInCurrentCampaign, isEditing]);
+
+  // Autocarga desde PIGGAN solo si NO existe duplicado ni coincidencia histórica en otra campaña
+  useEffect(() => {
+    if (
+      !canUsePigganLookup ||
+      duplicateAnimalInCurrentCampaign ||
+      historicalAnimalMatch ||
+      !pigganMatch
+    ) {
+      return;
+    }
+    if (lastAutoFilledPigganIdRef.current === pigganMatch.id) return;
+    handleLoadPigganAnimal(pigganMatch, false);
+  }, [canUsePigganLookup, duplicateAnimalInCurrentCampaign, historicalAnimalMatch, pigganMatch]);
 
   if (!isOpen) return null;
 
@@ -1443,17 +1647,45 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
             <div className="space-y-4">
               {/* CAMPO 1 OBLIGATORIO: Nº PLAZA + IDENTIFICACIÓN 1 (MICROCHIP / CROTAL) + IDENTIFICACIÓN 2 (UELN / DIIA) */}
               <div className="p-4 bg-slate-50 border-2 border-emerald-500/30 rounded-xl shadow-xs space-y-2.5">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="block text-xs font-bold text-gray-800">
                     {tipo === 'BOVINO'
                       ? '1. Identificación Oficial (Plaza, Crotal y DIIA)'
                       : '1. Identificación Oficial (Plaza, Microchip y UELN)'}
                   </span>
-                  {!isEditing && (
-                    <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                      Paso 1: Identificador Obligatorio
-                    </span>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {canUsePigganLookup && (
+                      <button
+                        type="button"
+                        onClick={() => setIsPigganSearchOpen(true)}
+                        disabled={isLoadingPiggan && pigganRecords.length === 0}
+                        title={
+                          pigganRecords.length > 0
+                            ? `Buscar en ${pigganMeta?.archivoNombre || 'documento PIGGAN'}`
+                            : 'Abrir buscador de registros PIGGAN'
+                        }
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-700 hover:bg-sky-800 disabled:bg-sky-300 text-white transition shadow-xs cursor-pointer disabled:cursor-wait"
+                      >
+                        {isLoadingPiggan ? (
+                          <Search className="w-3.5 h-3.5 animate-pulse" />
+                        ) : (
+                          <FileSpreadsheet className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {isLoadingPiggan
+                            ? 'Cargando PIGGAN...'
+                            : pigganRecords.length > 0
+                            ? `Buscar en PIGGAN (${pigganRecords.length})`
+                            : 'Buscar en PIGGAN'}
+                        </span>
+                      </button>
+                    )}
+                    {!isEditing && (
+                      <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                        Paso 1: Identificador Obligatorio
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1658,7 +1890,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                       <button
                         type="button"
                         onClick={() => handleLoadHistoricalAnimal(historicalAnimalMatch)}
-                        className="text-[11px] font-bold px-2 py-0.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded transition shadow-xs"
+                        className="text-[11px] font-bold px-2 py-0.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded transition shadow-xs cursor-pointer"
                       >
                         Recargar Datos
                       </button>
@@ -1666,15 +1898,170 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                     <p className="text-[11px] text-emerald-800">
                       Datos recuperados: <strong>{historicalAnimalMatch.tipo === 'BOVINO' ? (historicalAnimalMatch.identificacion1 || `Plaza ${historicalAnimalMatch.plazaNumero}`) : (historicalAnimalMatch.nombreAnimal || 'Sin nombre')}</strong> ({historicalAnimalMatch.sexo === 'H' ? 'Hembra' : 'Macho'}, {historicalAnimalMatch.capa || 'Capa N/D'}). Propietario anterior: <em>{historicalAnimalMatch.propietario}</em>. El formulario ha sido activado para que pueda revisar o modificar los datos.
                     </p>
+                    {pigganMatch && (
+                      <p className="text-[11px] text-emerald-700/90 italic">
+                        También consta en PIGGAN; se han priorizado los datos de la campaña {historicalAnimalMatch.campana}.
+                      </p>
+                    )}
                   </div>
                 )}
 
-                {!duplicateAnimalInCurrentCampaign && !historicalAnimalMatch && isChipValid && (
-                  <p className="text-[11px] text-emerald-700 flex items-center gap-1.5 font-medium">
-                    <CheckCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    {tipo === 'BOVINO' ? 'Crotal' : 'Microchip'} nuevo sin duplicados · Formulario desbloqueado para nuevo registro.
-                  </p>
+                {!duplicateAnimalInCurrentCampaign && !historicalAnimalMatch && pigganMatch && (
+                  <div className="text-xs text-sky-950 bg-sky-50/90 p-3 rounded-lg border border-sky-300 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold flex items-center gap-1.5 text-sky-900">
+                        <FileSpreadsheet className="w-4 h-4 text-sky-700 shrink-0" />
+                        ¡Animal encontrado en PIGGAN{pigganMeta?.fechaDocumento ? ` (${pigganMeta.fechaDocumento})` : ''}!
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleLoadPigganAnimal(pigganMatch, true)}
+                        className="text-[11px] font-bold px-2.5 py-0.5 bg-sky-700 hover:bg-sky-800 text-white rounded transition shadow-xs cursor-pointer"
+                      >
+                        Recargar de PIGGAN
+                      </button>
+                    </div>
+
+                    <p className="text-[11px] text-sky-900">
+                      Campos autorrellenados:{' '}
+                      <strong>
+                        {tipo === 'EQUINO' ? (pigganMatch.nombre || 'Sin nombre') : pigganMatch.identificadorPrincipal}
+                      </strong>
+                      {` · ${pigganMatch.sexo === 'H' ? 'Hembra' : pigganMatch.sexo === 'M' ? 'Macho' : 'Sexo N/D'}`}
+                      {pigganMatch.fechaNacimiento ? ` · FN ${pigganMatch.fechaNacimiento}` : ''}
+                      {tipo === 'EQUINO' && pigganMatch.capa ? ` · Capa ${capa || pigganMatch.capa}` : ''}
+                      {tipo === 'EQUINO' && pigganMatch.identificadorSecundario ? ` · UELN ${pigganMatch.identificadorSecundario}` : ''}
+                      .
+                    </p>
+
+                    {plazaPrefill?.propietario &&
+                    (!pigganMatchedOwner ||
+                      normalizeName(plazaPrefill.propietario) !== normalizeName(pigganMatchedOwner.nombreCompleto)) ? (
+                      <div className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
+                        Se mantiene el titular de la plaza reservada (<strong>{plazaPrefill.propietario}</strong>). En PIGGAN figura: <strong>{pigganMatch.propietarioNombre || 'Sin nombre'}</strong>
+                        {pigganMatch.propietarioDniCif ? ` (${pigganMatch.propietarioDniCif})` : ''}.
+                      </div>
+                    ) : pigganMatchedOwner ? (
+                      <div className="text-[11px] text-emerald-800 flex items-center gap-1.5 font-semibold">
+                        <CheckCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>
+                          Ganadero vinculado en campaña {campana}: <strong>{pigganMatchedOwner.nombreCompleto}</strong>
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-amber-950 bg-amber-50 border border-amber-300 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="font-bold flex items-center gap-1.5 text-amber-900">
+                            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                            <span>El propietario de PIGGAN no está dado de alta en {campana}</span>
+                          </div>
+                          <div className="text-amber-900">
+                            {pigganMatch.propietarioNombre || 'Sin nombre'}
+                            {pigganMatch.propietarioDniCif ? ` · DNI/CIF: ${pigganMatch.propietarioDniCif}` : ''}
+                            {pigganHistoricalOwner && (
+                              <span className="text-emerald-800 font-semibold">
+                                {' '}· Existe en campaña {pigganHistoricalOwner.campana}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        {onQuickCreateOwner && (
+                          <button
+                            type="button"
+                            onClick={handleOpenQuickOwnerFromPiggan}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold shadow-xs transition cursor-pointer shrink-0"
+                          >
+                            <UserPlus className="w-3.5 h-3.5" />
+                            <span>Alta rápida de ganadero</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
+
+                {!duplicateAnimalInCurrentCampaign &&
+                  !historicalAnimalMatch &&
+                  !pigganMatch &&
+                  pigganPartialSuggestions.items.length > 0 && (
+                    <div className="text-xs text-sky-950 bg-sky-50/80 p-3 rounded-lg border border-sky-200 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold flex items-center gap-1.5 text-sky-900">
+                          <Search className="w-3.5 h-3.5 text-sky-700 shrink-0" />
+                          <span>
+                            Posibles coincidencias en PIGGAN ({pigganPartialSuggestions.totalCount})
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setIsPigganSearchOpen(true)}
+                          className="text-[11px] font-bold px-2.5 py-0.5 bg-sky-700 hover:bg-sky-800 text-white rounded transition shadow-xs cursor-pointer"
+                        >
+                          {pigganPartialSuggestions.totalCount > pigganPartialSuggestions.items.length
+                            ? `Ver las ${pigganPartialSuggestions.totalCount} en buscador`
+                            : 'Abrir en buscador'}
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-sky-800">
+                        Pulsa sobre un registro para cargar sus datos automáticamente:
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {pigganPartialSuggestions.items.map((rec) => {
+                          const normRecId = normalizeIdentifier(rec.identificadorPrincipal);
+                          const hasHist = Boolean(
+                            findHistoricalAnimalByIdentifier(
+                              existingAnimals,
+                              campana,
+                              normRecId,
+                              initialAnimal?.id
+                            )
+                          );
+                          return (
+                            <button
+                              key={rec.id}
+                              type="button"
+                              onClick={() => handleSelectPigganFromPicker(rec)}
+                              className="text-left px-2.5 py-2 rounded-lg bg-white border border-sky-200 hover:border-sky-500 hover:bg-sky-50 transition cursor-pointer flex items-start justify-between gap-2"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-mono font-bold text-gray-900 text-[11px] truncate">
+                                  {rec.identificadorPrincipal || rec.identificadorSecundario || '—'}
+                                </div>
+                                <div className="text-[10px] text-gray-600 truncate">
+                                  {tipo === 'EQUINO' && rec.nombre ? `${rec.nombre} · ` : ''}
+                                  {rec.sexo === 'H' ? 'Hembra' : rec.sexo === 'M' ? 'Macho' : 'Sexo N/D'}
+                                  {rec.fechaNacimiento ? ` · ${rec.fechaNacimiento}` : ''}
+                                </div>
+                                <div className="text-[10px] text-gray-500 truncate">
+                                  {rec.propietarioNombre || rec.propietarioDniCif || 'Sin titular'}
+                                </div>
+                              </div>
+                              <span
+                                className={`shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded-full border ${
+                                  hasHist
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    : 'bg-sky-100 text-sky-800 border-sky-200'
+                                }`}
+                              >
+                                {hasHist ? 'Histórico' : 'Elegir'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                {!duplicateAnimalInCurrentCampaign &&
+                  !historicalAnimalMatch &&
+                  !pigganMatch &&
+                  pigganPartialSuggestions.items.length === 0 &&
+                  isChipValid && (
+                    <p className="text-[11px] text-emerald-700 flex items-center gap-1.5 font-medium">
+                      <CheckCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      {tipo === 'BOVINO' ? 'Crotal' : 'Microchip'} nuevo sin duplicados · Formulario desbloqueado para nuevo registro.
+                    </p>
+                  )}
               </div>
 
               {/* RESTO DE CAMPOS DEL ANIMAL - BLOQUEADOS HASTA QUE SE VALIDE LA IDENTIFICACIÓN 1 */}
@@ -2893,6 +3280,55 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
         onClose={() => setViewingDoc(null)}
         document={viewingDoc}
       />
+
+      {/* Submodal: Buscador de animales en PIGGAN */}
+      {canUsePigganLookup && (
+        <PigganSearchModal
+          isOpen={isPigganSearchOpen}
+          onClose={() => setIsPigganSearchOpen(false)}
+          tipo={tipo}
+          campana={campana}
+          meta={pigganMeta}
+          records={pigganRecords}
+          isLoading={isLoadingPiggan}
+          loadError={pigganLoadError}
+          existingAnimals={existingAnimals}
+          campaignOwners={campaignOwners}
+          allOwners={owners}
+          initialSearch={
+            identificacion1.trim() || (tipo === 'EQUINO' ? identificacion2.trim() : '')
+          }
+          onSelectRecord={handleSelectPigganFromPicker}
+        />
+      )}
+
+      {/* Submodal: Alta rápida de ganadero desde PIGGAN */}
+      {onQuickCreateOwner && quickOwnerSeed && (
+        <PigganQuickOwnerModal
+          isOpen={isQuickOwnerOpen}
+          onClose={() => setIsQuickOwnerOpen(false)}
+          campana={campana}
+          initialNombre={quickOwnerSeed.nombre}
+          initialDniCif={quickOwnerSeed.dniCif}
+          historicalOwner={quickOwnerSeed.historicalOwner}
+          campaignOwners={campaignOwners}
+          associations={associations}
+          onCreateOwner={onQuickCreateOwner}
+          onCreated={(savedOwner) => {
+            setPropietario(savedOwner.nombreCompleto);
+            lastAutoFilledOwnerRef.current = savedOwner.nombreCompleto;
+            if (!rastraPropietario || rastraOwnerMode === 'MISMO') {
+              setRastraPropietario(savedOwner.nombreCompleto);
+            }
+            setIsQuickOwnerOpen(false);
+            setQuickOwnerSeed(null);
+            dialogService.showSuccess(
+              `Ganadero "${savedOwner.nombreCompleto}" dado de alta en la campaña ${campana} y asignado al animal.`,
+              'Ganadero Creado'
+            );
+          }}
+        />
+      )}
 
       {/* Submodal: Selector de Ganadero para la Rastra */}
       {showRastraOwnerPickerModal && (

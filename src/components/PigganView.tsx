@@ -135,7 +135,7 @@ export const PigganView: React.FC<PigganViewProps> = ({
 
   const [soloDentro, setSoloDentro] = useState<boolean>(false);
   const [incluirSementales, setIncluirSementales] = useState<boolean>(true);
-  const [incluirRastras, setIncluirRastras] = useState<boolean>(false);
+  const [incluirRastras, setIncluirRastras] = useState<boolean>(true);
   const [isChatOpen, setIsChatOpen] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);

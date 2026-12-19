@@ -115748,6 +115748,49 @@ var dataAdapter = {
       if (insErr) throw insErr;
     }
   },
+  async getPigganLookupRecords(especie) {
+    const { data: importRow, error: importErr } = await supabase.from("piggan_imports").select("especie, archivo_nombre, fecha_importacion, fecha_documento, total_registros").eq("especie", especie).maybeSingle();
+    if (importErr) throw importErr;
+    if (!importRow) {
+      return { meta: null, animals: [] };
+    }
+    const allRows = [];
+    const pageSize = 1e3;
+    let from = 0;
+    while (true) {
+      const { data, error: error3 } = await supabase.from("piggan_animals").select(
+        "id, especie, numero_fila, pagina_pdf, identificador_principal, identificador_secundario, nombre, sexo, fecha_nacimiento, capa, propietario_dni_cif, propietario_nombre"
+      ).eq("especie", especie).order("pagina_pdf", { ascending: true }).order("numero_fila", { ascending: true }).range(from, from + pageSize - 1);
+      if (error3) throw error3;
+      if (!data || data.length === 0) break;
+      allRows.push(...data);
+      if (data.length < pageSize) break;
+      from += pageSize;
+    }
+    return {
+      meta: {
+        especie: importRow.especie,
+        archivoNombre: importRow.archivo_nombre,
+        fechaImportacion: importRow.fecha_importacion,
+        fechaDocumento: importRow.fecha_documento || void 0,
+        totalRegistros: Number(importRow.total_registros) || allRows.length
+      },
+      animals: allRows.map((row) => ({
+        id: row.id,
+        especie: row.especie,
+        numeroFila: Number(row.numero_fila) || 0,
+        paginaPdf: Number(row.pagina_pdf) || 1,
+        identificadorPrincipal: row.identificador_principal || "",
+        identificadorSecundario: row.identificador_secundario || "",
+        nombre: row.nombre || "",
+        sexo: row.sexo || "",
+        fechaNacimiento: row.fecha_nacimiento || void 0,
+        capa: row.capa || void 0,
+        propietarioDniCif: row.propietario_dni_cif || "",
+        propietarioNombre: row.propietario_nombre || ""
+      }))
+    };
+  },
   async clearPigganSnapshot(especie) {
     const { error: error3 } = await supabase.from("piggan_imports").delete().eq("especie", especie);
     if (error3) throw error3;
@@ -119140,6 +119183,19 @@ app.get("/api/piggan/data", requireAdmin, async (_req, res) => {
     res.json({ equino, bovino });
   } catch (error3) {
     console.error("Error cargando datos PIGGAN:", error3);
+    res.status(500).json({ error: error3.message });
+  }
+});
+app.get("/api/piggan/records", requireAdmin, async (req, res) => {
+  try {
+    const especie = String(req.query.especie || "").toUpperCase();
+    if (especie !== "EQUINO" && especie !== "BOVINO") {
+      return res.status(400).json({ error: "Par\xE1metro especie inv\xE1lido. Use EQUINO o BOVINO." });
+    }
+    const result = await dataAdapter.getPigganLookupRecords(especie);
+    res.json(result);
+  } catch (error3) {
+    console.error("Error consultando registros PIGGAN para autorrelleno:", error3);
     res.status(500).json({ error: error3.message });
   }
 });

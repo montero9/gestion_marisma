@@ -617,6 +617,12 @@ export default function App() {
   };
 
   // Owner CRUD — Supabase como única fuente de verdad
+  const handleQuickCreateOwner = async (owner: Owner): Promise<Owner> => {
+    const saved = await ApiService.upsertOwner(owner);
+    setOwners((prev) => [...prev.filter((o) => o.id !== saved.id), saved]);
+    return saved;
+  };
+
   const handleSaveOwner = async (owner: Owner) => {
     try {
       await ApiService.upsertOwner(owner);
@@ -1202,9 +1208,11 @@ export default function App() {
           defaultTipo={currentTab === 'BOVINO' ? 'BOVINO' : 'EQUINO'}
           defaultCampana={activeCampaign}
           owners={owners}
+          associations={associations}
           currentUser={currentUser!}
           movements={movements}
           initialTab={animalModalInitialTab}
+          onQuickCreateOwner={handleQuickCreateOwner}
           onRegisterMovement={handleRegisterMovementClick}
           onReoccupyPlaza={(a) => {
             setIsAnimalModalOpen(false);
