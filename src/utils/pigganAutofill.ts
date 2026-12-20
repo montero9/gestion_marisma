@@ -252,6 +252,61 @@ export function findPigganPartialMatches(
   };
 }
 
+export interface ExistingAnimalPartialMatchResult {
+  items: Animal[];
+  totalCount: number;
+  query: string;
+}
+
+/**
+ * Busca coincidencias parciales en la campaña actual (misma especie),
+ * priorizando los que terminan por las cifras introducidas (≥ 4 caracteres).
+ */
+export function findCurrentCampaignPartialMatches(
+  existingAnimals: Animal[],
+  campana: string,
+  tipo: AnimalType,
+  identificacion1: string,
+  identificacion2?: string,
+  excludeId?: string,
+  limit = 6
+): ExistingAnimalPartialMatchResult {
+  const normId1 = normalizeIdentifier(identificacion1);
+  const normId2 = tipo === 'EQUINO' ? normalizeIdentifier(identificacion2) : '';
+  const query = normId1.length >= 4 ? normId1 : normId2.length >= 4 ? normId2 : '';
+
+  if (!query || existingAnimals.length === 0) {
+    return { items: [], totalCount: 0, query: '' };
+  }
+
+  const endsWithMatches: Animal[] = [];
+  const containsMatches: Animal[] = [];
+
+  for (const a of existingAnimals) {
+    if (excludeId && a.id === excludeId) continue;
+    if (a.esPlazaVacante || a.estadoPresencia === 'PLAZA_VACANTE') continue;
+    if (a.campana !== campana || a.tipo !== tipo) continue;
+
+    const p1 = normalizeIdentifier(a.identificacion1);
+    const p2 = tipo === 'EQUINO' ? normalizeIdentifier(a.identificacion2) : '';
+
+    if (p1.endsWith(query) || (p2.length > 0 && p2.endsWith(query))) {
+      endsWithMatches.push(a);
+      continue;
+    }
+    if (p1.includes(query) || (p2.length > 0 && p2.includes(query))) {
+      containsMatches.push(a);
+    }
+  }
+
+  const all = [...endsWithMatches, ...containsMatches];
+  return {
+    items: all.slice(0, limit),
+    totalCount: all.length,
+    query,
+  };
+}
+
 /**
  * Busca un animal en otra campaña distinta a `campana` por identificador principal normalizado.
  */

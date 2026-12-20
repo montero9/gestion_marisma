@@ -745,7 +745,9 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
                   <div>F.N. / SEXO</div>
                   <div className="text-[10px] text-gray-300 font-normal">NACIMIENTO</div>
                 </th>
-                <th className="py-2.5 px-1.5 whitespace-nowrap">CAPA</th>
+                {tipo === 'EQUINO' && (
+                  <th className="py-2.5 px-1.5 whitespace-nowrap">CAPA</th>
+                )}
                 <th className="py-2.5 px-2 whitespace-nowrap text-center">
                   <div>FECHA UL RV</div>
                   <div className="text-[10px] text-gray-300 font-normal">ESTADO</div>
@@ -761,7 +763,7 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
             <tbody className="divide-y divide-gray-200 bg-white">
               {filteredAnimals.length === 0 ? (
                 <tr>
-                  <td colSpan={tipo === 'BOVINO' ? 9 : 10} className="py-12 text-center text-gray-500">
+                  <td colSpan={tipo === 'BOVINO' ? 8 : 10} className="py-12 text-center text-gray-500">
                     <p className="text-base font-semibold text-gray-700">No se encontraron animales</p>
                     <p className="text-xs text-gray-500 mt-1">
                       {hasActiveFilters
@@ -833,9 +835,11 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
                         </td>
 
                         {/* Capa */}
-                        <td className="py-2.5 px-1.5 text-xs text-gray-400">
-                          -
-                        </td>
+                        {tipo === 'EQUINO' && (
+                          <td className="py-2.5 px-1.5 text-xs text-gray-400">
+                            -
+                          </td>
+                        )}
 
                         {/* Fecha Última Revisión / Estado: Libre */}
                         <td className="py-2.5 px-2 whitespace-nowrap text-center">
@@ -964,11 +968,13 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
                       </td>
 
                       {/* Capa */}
-                      <td className="py-2.5 px-1.5 whitespace-nowrap">
-                        <span className="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-900 border border-amber-200">
-                          {animal.capa}
-                        </span>
-                      </td>
+                      {tipo === 'EQUINO' && (
+                        <td className="py-2.5 px-1.5 whitespace-nowrap">
+                          <span className="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-900 border border-amber-200">
+                            {animal.capa}
+                          </span>
+                        </td>
+                      )}
 
                       {/* Fecha Ultima Revision / Estado en marisma: Rectángulo arriba, fecha dd/mm/yy abajo */}
                       <td className="py-2.5 px-2 whitespace-nowrap text-center">

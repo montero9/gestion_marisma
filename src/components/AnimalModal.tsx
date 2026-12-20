@@ -23,6 +23,7 @@ import { PigganSearchModal } from './PigganSearchModal';
 import { PigganQuickOwnerModal } from './PigganQuickOwnerModal';
 import {
   findCurrentCampaignAnimalByIdentifier,
+  findCurrentCampaignPartialMatches,
   findHistoricalAnimalByIdentifier,
   findMatchingOwnerForPiggan,
   findPigganMatchByIdentifiers,
@@ -665,6 +666,30 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
     }
     return set;
   }, [existingAnimals, campana]);
+
+  // Coincidencias parciales en la campaña actual (solo misma especie, no bloqueante)
+  const currentCampaignPartialMatches = useMemo(() => {
+    if (isEditing || duplicateAnimalInCurrentCampaign) {
+      return { items: [] as Animal[], totalCount: 0, query: '' };
+    }
+    return findCurrentCampaignPartialMatches(
+      existingAnimals,
+      campana,
+      tipo,
+      identificacion1,
+      identificacion2,
+      undefined,
+      6
+    );
+  }, [
+    isEditing,
+    duplicateAnimalInCurrentCampaign,
+    existingAnimals,
+    campana,
+    tipo,
+    identificacion1,
+    identificacion2,
+  ]);
 
   const pigganPartialSuggestions = useMemo(() => {
     if (
@@ -2052,10 +2077,64 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                     </div>
                   )}
 
+                {!isEditing &&
+                  !duplicateAnimalInCurrentCampaign &&
+                  currentCampaignPartialMatches.items.length > 0 && (
+                    <div className="text-xs text-amber-950 bg-amber-50/90 p-3 rounded-lg border border-amber-300 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold flex items-center gap-1.5 text-amber-900">
+                          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                          <span>
+                            Posibles coincidencias ya registradas en {campana} (
+                            {currentCampaignPartialMatches.totalCount})
+                          </span>
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-amber-800">
+                        Estas cifras coinciden con animales ya dados de alta en esta campaña. Comprueba que no se trate de un duplicado (puedes continuar si es otro animal):
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {currentCampaignPartialMatches.items.map((ani) => (
+                          <div
+                            key={ani.id}
+                            className="px-2.5 py-2 rounded-lg bg-white border border-amber-200 flex items-start justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-mono font-bold text-amber-950 bg-amber-100 px-1.5 py-0.5 rounded text-[10px] shrink-0">
+                                  {ani.plazaNumero}
+                                </span>
+                                <span className="font-mono font-bold text-gray-900 text-[11px] truncate">
+                                  {ani.identificacion1 || '—'}
+                                </span>
+                              </div>
+                              {tipo === 'EQUINO' && ani.nombreAnimal && (
+                                <div className="text-[10px] font-semibold text-gray-800 truncate mt-0.5">
+                                  {ani.nombreAnimal}
+                                </div>
+                              )}
+                              <div className="text-[10px] text-gray-600 truncate mt-0.5">
+                                {ani.propietario || 'Sin titular'}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      {currentCampaignPartialMatches.totalCount >
+                        currentCampaignPartialMatches.items.length && (
+                        <p className="text-[10px] text-amber-800 font-medium">
+                          Mostrando {currentCampaignPartialMatches.items.length} de{' '}
+                          {currentCampaignPartialMatches.totalCount} coincidencias. Escribe más dígitos para afinar.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
                 {!duplicateAnimalInCurrentCampaign &&
                   !historicalAnimalMatch &&
                   !pigganMatch &&
                   pigganPartialSuggestions.items.length === 0 &&
+                  currentCampaignPartialMatches.items.length === 0 &&
                   isChipValid && (
                     <p className="text-[11px] text-emerald-700 flex items-center gap-1.5 font-medium">
                       <CheckCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
