@@ -280,6 +280,49 @@ export interface PigganAiConfig {
   hasApiKey?: boolean;
 }
 
+export interface PigganDiffFieldChange {
+  field: string;
+  label: string;
+  before: string;
+  after: string;
+}
+
+export type PigganDiffCategory = 'ALTA' | 'BAJA' | 'CAMBIO_TITULAR' | 'OTRO_CAMBIO';
+
+export interface PigganDiffItem {
+  category: PigganDiffCategory;
+  identificadorPrincipal: string;
+  identificadorSecundario?: string;
+  nombre?: string;
+  sexo?: 'H' | 'M' | '';
+  fechaNacimiento?: string;
+  propietarioNombre?: string;
+  propietarioDniCif?: string;
+  estadoActual?: string;
+  changes: PigganDiffFieldChange[];
+}
+
+export interface PigganDiffSummary {
+  especie: AnimalType;
+  fechaComparacion: string;
+  archivoAnterior?: string;
+  fechaDocumentoAnterior?: string;
+  archivoNuevo?: string;
+  fechaDocumentoNuevo?: string;
+  esPrimeraCarga: boolean;
+  totalAnterior: number;
+  totalNuevo: number;
+  counts: {
+    altas: number;
+    bajas: number;
+    cambiosTitular: number;
+    otrosCambios: number;
+    sinCambios: number;
+  };
+  truncated?: boolean;
+  items: PigganDiffItem[];
+}
+
 export interface PigganImportMeta {
   especie: AnimalType;
   archivoNombre: string;
@@ -295,6 +338,7 @@ export interface PigganImportMeta {
     advertencias?: string[];
     paginasProcesadas?: number;
     lotesUsados?: number;
+    ultimoCambio?: PigganDiffSummary;
   };
   actualizadoEn: string;
 }

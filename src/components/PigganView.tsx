@@ -17,9 +17,16 @@ import {
   PigganExtractionCheckpoint,
   PigganExtractionMode,
   PigganPartialExtractionError,
+  inspectPigganPdfSpecies,
   processPigganPdfWithAi,
   resumePigganCheckpoint,
 } from '../utils/pigganPdfExtractor';
+import {
+  compactPigganDiffForStorage,
+  computePigganDiff,
+  detectExtractedRecordsSpeciesMismatch,
+  PigganSpeciesDetectionResult,
+} from '../utils/pigganDiff';
 import {
   computePigganComparison,
   computePigganPdfStats,
@@ -29,6 +36,8 @@ import { PigganAiConfigPanel } from './PigganAiConfigPanel';
 import { PigganStatsPanel } from './PigganStatsPanel';
 import { PigganComparisonPanel } from './PigganComparisonPanel';
 import { PigganChatModal } from './PigganChatModal';
+import { PigganSpeciesWarningModal } from './PigganSpeciesWarningModal';
+import { PigganDiffPanel } from './PigganDiffPanel';
 import {
   Bot,
   FileUp,
@@ -47,6 +56,8 @@ import {
   Save,
   RotateCw,
   MessageSquare,
+  GitCompare,
+  X,
 } from 'lucide-react';
 
 export type PigganTopTab = 'EQUINO' | 'BOVINO' | 'CONFIG_IA';
@@ -137,6 +148,12 @@ export const PigganView: React.FC<PigganViewProps> = ({
   const [incluirSementales, setIncluirSementales] = useState<boolean>(true);
   const [incluirRastras, setIncluirRastras] = useState<boolean>(true);
   const [isChatOpen, setIsChatOpen] = useState<boolean>(false);
+  const [isLastDiffOpen, setIsLastDiffOpen] = useState<boolean>(false);
+  const [speciesWarning, setSpeciesWarning] = useState<{
+    file: File;
+    targetSpecies: AnimalType;
+    detection: PigganSpeciesDetectionResult;
+  } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -186,6 +203,36 @@ export const PigganView: React.FC<PigganViewProps> = ({
   const currentSpecies: AnimalType = topTab === 'BOVINO' ? 'BOVINO' : 'EQUINO';
   const currentSnapshot = currentSpecies === 'EQUINO' ? equinoData : bovinoData;
   const targetCampaign = activeCampaign || campaigns[0] || '2025-2026';
+
+  const lastSavedDiff = currentSnapshot.meta?.resumen?.ultimoCambio || null;
+  const lastSavedDiffCount = lastSavedDiff
+    ? lastSavedDiff.counts.altas +
+      lastSavedDiff.counts.bajas +
+      lastSavedDiff.counts.cambiosTitular +
+      lastSavedDiff.counts.otrosCambios
+    : 0;
+
+  const pendingDiff = useMemo(() => {
+    if (!pendingPreview) return null;
+    const prevBundle = pendingPreview.especie === 'EQUINO' ? equinoData : bovinoData;
+    return computePigganDiff({
+      especie: pendingPreview.especie,
+      previousAnimals: prevBundle.animals,
+      nextAnimals: pendingPreview.extracted.animals,
+      archivoAnterior: prevBundle.meta?.archivoNombre,
+      fechaDocumentoAnterior: prevBundle.meta?.fechaDocumento,
+      archivoNuevo: pendingPreview.archivoNombre,
+      fechaDocumentoNuevo: pendingPreview.extracted.fechaDocumento,
+    });
+  }, [pendingPreview, equinoData, bovinoData]);
+
+  const pendingSpeciesMismatchWarning = useMemo(() => {
+    if (!pendingPreview) return null;
+    return detectExtractedRecordsSpeciesMismatch(
+      pendingPreview.especie,
+      pendingPreview.extracted.animals
+    );
+  }, [pendingPreview]);
 
   const currentPdfStats = useMemo(
     () =>
@@ -268,17 +315,7 @@ export const PigganView: React.FC<PigganViewProps> = ({
     fileInputRef.current?.click();
   };
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
-      dialogService.showWarning('Selecciona un archivo PDF válido exportado de PIGGAN.');
-      return;
-    }
-
-    const targetSpecies = currentSpecies;
+  const startPdfExtraction = async (file: File, targetSpecies: AnimalType) => {
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
@@ -311,10 +348,16 @@ export const PigganView: React.FC<PigganViewProps> = ({
         return;
       }
 
+      const mismatchMsg = detectExtractedRecordsSpeciesMismatch(targetSpecies, extracted.animals);
+      const advertencias =
+        mismatchMsg && !extracted.advertencias.includes(mismatchMsg)
+          ? [mismatchMsg, ...extracted.advertencias]
+          : extracted.advertencias;
+
       setPendingPreview({
         especie: targetSpecies,
         archivoNombre: file.name,
-        extracted,
+        extracted: { ...extracted, advertencias },
         provider: extracted.modeUsed.startsWith('Local') ? 'local' : aiConfig?.provider,
         model: extracted.modeUsed,
       });
@@ -339,6 +382,33 @@ export const PigganView: React.FC<PigganViewProps> = ({
       setProgress(null);
       abortControllerRef.current = null;
     }
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
+      dialogService.showWarning('Selecciona un archivo PDF válido exportado de PIGGAN.');
+      return;
+    }
+
+    const targetSpecies = currentSpecies;
+
+    // Verificar localmente (0 tokens) que el PDF corresponda a la especie activa
+    try {
+      const detection = await inspectPigganPdfSpecies(file);
+      if (detection.hasReadableText && detection.detected !== targetSpecies) {
+        setSpeciesWarning({ file, targetSpecies, detection });
+        return;
+      }
+    } catch (inspectErr: any) {
+      // Si falla la inspección previa, dejar que el flujo principal muestre el error real de lectura
+      console.warn('No se pudo inspeccionar la especie previamente:', inspectErr);
+    }
+
+    await startPdfExtraction(file, targetSpecies);
   };
 
   const handleResumeCheckpoint = async () => {
@@ -403,6 +473,17 @@ export const PigganView: React.FC<PigganViewProps> = ({
 
     setIsSavingSnapshot(true);
     try {
+      const prevBundle = especie === 'EQUINO' ? equinoData : bovinoData;
+      const diffToPersist = computePigganDiff({
+        especie,
+        previousAnimals: prevBundle.animals,
+        nextAnimals: extracted.animals,
+        archivoAnterior: prevBundle.meta?.archivoNombre,
+        fechaDocumentoAnterior: prevBundle.meta?.fechaDocumento,
+        archivoNuevo: archivoNombre,
+        fechaDocumentoNuevo: extracted.fechaDocumento,
+      });
+
       const res = await ApiService.savePigganSnapshot(
         {
           especie,
@@ -418,6 +499,7 @@ export const PigganView: React.FC<PigganViewProps> = ({
             advertencias: extracted.advertencias,
             paginasProcesadas: extracted.totalPages,
             lotesUsados: extracted.batchesUsed,
+            ultimoCambio: compactPigganDiffForStorage(diffToPersist),
           },
         },
         extracted.animals
@@ -658,6 +740,21 @@ export const PigganView: React.FC<PigganViewProps> = ({
                 </span>
               </button>
 
+              {lastSavedDiff && !isProcessing && (
+                <button
+                  type="button"
+                  onClick={() => setIsLastDiffOpen(true)}
+                  className="h-12 flex items-center gap-1.5 px-3.5 rounded-lg border border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100 text-xs font-bold transition cursor-pointer"
+                  title="Ver cambios detectados en la última subida de PDF"
+                >
+                  <GitCompare className="w-4 h-4 text-sky-700 shrink-0" />
+                  <span>
+                    Últimos cambios
+                    {!lastSavedDiff.esPrimeraCarga ? ` (${lastSavedDiffCount})` : ''}
+                  </span>
+                </button>
+              )}
+
               {currentSnapshot.meta && !isProcessing && (
                 <button
                   type="button"
@@ -788,6 +885,23 @@ export const PigganView: React.FC<PigganViewProps> = ({
                   </button>
                 </div>
               </div>
+
+              {pendingSpeciesMismatchWarning && (
+                <div className="bg-red-50 border-2 border-red-400 rounded-lg p-3 text-xs text-red-900 flex items-start gap-2.5">
+                  <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <p className="font-extrabold">
+                      Advertencia de posible especie equivocada
+                    </p>
+                    <p>{pendingSpeciesMismatchWarning}</p>
+                    <p className="font-semibold text-red-800">
+                      Si guardas este documento en {pendingPreview.especie}, podrías crear inconsistencias. Revisa bien antes de confirmar o pulsa &quot;Descartar borrador&quot;.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {pendingDiff && <PigganDiffPanel diff={pendingDiff} compact />}
 
               {pendingPreview.extracted.advertencias.length > 0 && (
                 <div className="bg-white/90 border border-amber-200 rounded-lg p-3 text-xs text-amber-900">
@@ -1113,6 +1227,63 @@ export const PigganView: React.FC<PigganViewProps> = ({
             incluirSementales={incluirSementales}
             incluirRastras={incluirRastras}
           />
+
+          <PigganSpeciesWarningModal
+            isOpen={Boolean(speciesWarning)}
+            fileName={speciesWarning?.file.name || ''}
+            targetSpecies={speciesWarning?.targetSpecies || currentSpecies}
+            detection={speciesWarning?.detection || null}
+            onCancel={() => setSpeciesWarning(null)}
+            onContinueAnyway={() => {
+              if (!speciesWarning) return;
+              const { file, targetSpecies } = speciesWarning;
+              setSpeciesWarning(null);
+              void startPdfExtraction(file, targetSpecies);
+            }}
+            onSwitchSpeciesAndAnalyze={(detectedSpecies) => {
+              if (!speciesWarning) return;
+              const { file } = speciesWarning;
+              setSpeciesWarning(null);
+              setTopTab(detectedSpecies);
+              void startPdfExtraction(file, detectedSpecies);
+            }}
+          />
+
+          {isLastDiffOpen && lastSavedDiff && (
+            <div
+              className="fixed inset-0 z-[65] flex items-center justify-center p-3 sm:p-5 bg-black/55 backdrop-blur-xs"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setIsLastDiffOpen(false);
+              }}
+            >
+              <div className="bg-slate-50 rounded-2xl shadow-2xl border border-gray-200 max-w-5xl w-full max-h-[88vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+                <div className="bg-[#0b5333] text-white px-5 py-3.5 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <GitCompare className="w-5 h-5 text-emerald-200" />
+                    <div>
+                      <h3 className="text-sm sm:text-base font-bold">
+                        Últimos cambios registrados ({currentSpecies})
+                      </h3>
+                      <p className="text-[11px] text-emerald-200">
+                        Comparativa guardada el{' '}
+                        {new Date(lastSavedDiff.fechaComparacion).toLocaleString('es-ES')}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsLastDiffOpen(false)}
+                    className="p-1.5 rounded-lg text-emerald-200 hover:text-white hover:bg-emerald-800 transition cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+                <div className="p-4 overflow-y-auto flex-1">
+                  <PigganDiffPanel diff={lastSavedDiff} />
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

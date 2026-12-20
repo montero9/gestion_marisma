@@ -9,6 +9,10 @@ import {
   stripBovinoSecondCopy,
   verifyLocalSampleMatchesAi,
 } from './pigganLocalParser';
+import {
+  detectPigganPdfSpecies,
+  PigganSpeciesDetectionResult,
+} from './pigganDiff';
 
 let workerConfigured = false;
 function ensurePdfWorker() {
@@ -350,6 +354,31 @@ export async function resumePigganCheckpoint(params: {
   signal?: AbortSignal;
 }): Promise<ExtractedPdfResult> {
   return runBatchesWithCheckpoint(params);
+}
+
+export async function inspectPigganPdfSpecies(
+  file: File,
+  maxPagesToInspect = 3
+): Promise<PigganSpeciesDetectionResult> {
+  ensurePdfWorker();
+  const arrayBuffer = await file.arrayBuffer();
+  const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) });
+  const pdfDoc = await loadingTask.promise;
+  const totalPages = pdfDoc.numPages;
+
+  if (totalPages === 0) {
+    throw new Error('El archivo PDF no contiene páginas.');
+  }
+
+  const pageCount = Math.min(totalPages, maxPagesToInspect);
+  const pageTexts: string[] = [];
+  for (let pageNum = 1; pageNum <= pageCount; pageNum++) {
+    const page = await pdfDoc.getPage(pageNum);
+    const textContent = await page.getTextContent();
+    pageTexts.push(reconstructPageText(textContent.items as any[]));
+  }
+
+  return detectPigganPdfSpecies(pageTexts);
 }
 
 export async function processPigganPdfWithAi(params: {
