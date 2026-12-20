@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Animal, AnimalDocument, AnimalType, Owner, Stallion, Movement, User, Association } from './types/marisma';
 import { StorageService } from './services/storageService';
 import { ApiService } from './services/apiService';
+import { notifyTabsDataChanged, subscribeToTabSync, TabSyncScope } from './utils/tabSync';
 import { Header, NavTab } from './components/Header';
 import { Footer } from './components/Footer';
 import { AnimalTable } from './components/AnimalTable';
@@ -240,6 +241,60 @@ export default function App() {
     }
   };
 
+  const pendingSyncScopesRef = React.useRef<Set<TabSyncScope>>(new Set());
+  const syncTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Sincronización instantánea entre pestañas del mismo navegador (sin cerrar modales ni perder filtros)
+  useEffect(() => {
+    if (!currentUser) return;
+    return subscribeToTabSync((scopes) => {
+      for (const s of scopes) {
+        pendingSyncScopesRef.current.add(s);
+      }
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = setTimeout(async () => {
+        const requested = new Set(pendingSyncScopesRef.current);
+        pendingSyncScopesRef.current.clear();
+        syncTimerRef.current = null;
+
+        if (!ApiService.getToken()) return;
+        try {
+          if (requested.has('all')) {
+            const b = await ApiService.getBootstrap();
+            setAnimals(b.animals);
+            setOwners(b.owners);
+            setAssociations(b.associations);
+            setStallions(b.stallions);
+            setMovements(b.movements);
+            setCampaigns(b.campaigns);
+            setUsers(b.users);
+            return;
+          }
+
+          const tasks: Promise<void>[] = [];
+          if (requested.has('animals')) {
+            tasks.push(ApiService.getAnimals().then(setAnimals));
+          }
+          if (requested.has('owners')) {
+            tasks.push(ApiService.getOwners().then(setOwners));
+          }
+          if (requested.has('stallions')) {
+            tasks.push(ApiService.getStallions().then(setStallions));
+          }
+          if (requested.has('movements')) {
+            tasks.push(ApiService.getMovements().then(setMovements));
+          }
+          if (requested.has('associations')) {
+            tasks.push(ApiService.getAssociations().then(setAssociations));
+          }
+          await Promise.all(tasks);
+        } catch (err) {
+          console.warn('Error sincronizando datos desde otra pestaña:', err);
+        }
+      }, 150);
+    });
+  }, [currentUser]);
+
   const handleAddCampaign = async (
     campana: string,
     cloneFrom?: string,
@@ -258,6 +313,7 @@ export default function App() {
       if (setActiveImmediately) {
         setActiveCampaign(campana);
       }
+      notifyTabsDataChanged(['all']);
     } catch (e: any) {
       console.warn('Error al registrar campaña en el servidor:', e);
       dialogService.showError(`Error al registrar campaña: ${e.message}`);
@@ -269,6 +325,7 @@ export default function App() {
     try {
       await ApiService.updateCampaign(oldName, newName);
       await loadAllData(false);
+      notifyTabsDataChanged(['all']);
     } catch (e: any) {
       console.warn('Error al actualizar campaña:', e);
       dialogService.showError(`Error al actualizar campaña: ${e.message}`);
@@ -300,6 +357,7 @@ export default function App() {
       }
 
       await loadAllData(false);
+      notifyTabsDataChanged(['all']);
       dialogService.showSuccess(
         `La campaña ganadera "${campana}" ha sido eliminada correctamente.`,
         'Campaña Eliminada'
@@ -334,6 +392,7 @@ export default function App() {
     try {
       await ApiService.deleteAnimal(animal.id);
       setAnimals((prev) => prev.filter((a) => a.id !== animal.id));
+      notifyTabsDataChanged(['animals']);
       dialogService.showSuccess(
         animal.esPlazaVacante
           ? `La plaza vacante ${animal.plazaNumero} ha sido retirada del censo municipal.`
@@ -353,6 +412,7 @@ export default function App() {
 
       const updatedList = await ApiService.getAnimals();
       setAnimals(updatedList);
+      notifyTabsDataChanged(['animals']);
 
       if (viewingAnimal?.id === saved.id) {
         setViewingAnimal(saved);
@@ -382,6 +442,7 @@ export default function App() {
       setAnimals(b.animals);
       setStallions(b.stallions);
       setMovements(b.movements);
+      notifyTabsDataChanged(['animals', 'stallions', 'movements']);
       if (editingAnimal) {
         const refreshed = b.animals.find((a) => a.id === editingAnimal.id);
         if (refreshed) setEditingAnimal(refreshed);
@@ -398,6 +459,7 @@ export default function App() {
       setAnimals(b.animals);
       setStallions(b.stallions);
       setMovements(b.movements);
+      notifyTabsDataChanged(['animals', 'stallions', 'movements']);
       if (editingAnimal) {
         const refreshed = b.animals.find((a) => a.id === editingAnimal.id);
         if (refreshed) setEditingAnimal(refreshed);
@@ -416,6 +478,7 @@ export default function App() {
       setAnimals(b.animals);
       setStallions(b.stallions);
       setMovements(b.movements);
+      notifyTabsDataChanged(['animals', 'stallions', 'movements']);
       if (editingAnimal) {
         const refreshed = b.animals.find((a) => a.id === editingAnimal.id);
         if (refreshed) setEditingAnimal(refreshed);
@@ -485,6 +548,7 @@ export default function App() {
       const b = await ApiService.getBootstrap();
       setAnimals(b.animals);
       setMovements(b.movements);
+      notifyTabsDataChanged(['animals', 'movements']);
     } catch (e: any) {
       console.warn('Error al reocupar plaza en backend:', e);
       dialogService.showError(e.message || 'No se pudo completar la reocupación de la plaza.', 'Error');
@@ -506,6 +570,7 @@ export default function App() {
       const b = await ApiService.getBootstrap();
       setAnimals(b.animals);
       setMovements(b.movements);
+      notifyTabsDataChanged(['animals', 'movements']);
     } catch (e) {
       console.warn('Error al restaurar animal en backend:', e);
     }
@@ -526,6 +591,7 @@ export default function App() {
       if (res.success) {
         const updatedList = await ApiService.getAnimals();
         setAnimals(updatedList);
+        notifyTabsDataChanged(['animals']);
       }
     } catch (e) {
       console.warn('Error al permutar plazas en el servidor:', e);
@@ -546,6 +612,7 @@ export default function App() {
       setAnimalModalPrefill(null);
       const updatedList = await ApiService.getAnimals();
       setAnimals(updatedList);
+      notifyTabsDataChanged(['animals']);
       const codes = res.reserved.map((a) => a.plazaNumero).join(', ');
       dialogService.showSuccess(
         `Se ${res.reserved.length === 1 ? 'ha reservado la plaza' : 'han reservado las plazas'} ${codes} como Libre a nombre de ${payload.propietario}.`,
@@ -574,6 +641,7 @@ export default function App() {
       });
       const updatedList = await ApiService.getAnimals();
       setAnimals(updatedList);
+      notifyTabsDataChanged(['animals']);
 
       if (payload.mode === 'OPEN' && payload.openCreateAfter) {
         setEditingAnimal(null);
@@ -620,6 +688,7 @@ export default function App() {
   const handleQuickCreateOwner = async (owner: Owner): Promise<Owner> => {
     const saved = await ApiService.upsertOwner(owner);
     setOwners((prev) => [...prev.filter((o) => o.id !== saved.id), saved]);
+    notifyTabsDataChanged(['owners']);
     return saved;
   };
 
@@ -637,6 +706,7 @@ export default function App() {
       setAnimals(updatedAnimals);
       setStallions(updatedStallions);
       setMovements(updatedMovements);
+      notifyTabsDataChanged(['owners', 'animals', 'stallions', 'movements']);
     } catch (e: any) {
       console.warn('Error al guardar propietario en backend:', e);
       try { setOwners(await ApiService.getOwners()); } catch {}
@@ -656,6 +726,7 @@ export default function App() {
       setOwners(updatedOwners);
       setAnimals(updatedAnimals);
       setStallions(updatedStallions);
+      notifyTabsDataChanged(['owners', 'animals', 'stallions']);
     } catch (e: any) {
       console.warn('Error al eliminar propietario en backend:', e);
       try { setOwners(await ApiService.getOwners()); } catch {}
@@ -678,6 +749,7 @@ export default function App() {
       ]);
       setAssociations(updatedAsocs);
       setOwners(updatedOwners);
+      notifyTabsDataChanged(['associations', 'owners']);
     } catch (e: any) {
       console.warn('Error al guardar asociación en backend:', e);
       dialogService.showError(`Error al guardar asociación: ${e.message}`);
@@ -699,6 +771,7 @@ export default function App() {
       ]);
       setAssociations(updatedAsocs);
       setOwners(updatedOwners);
+      notifyTabsDataChanged(['associations', 'owners']);
       dialogService.showSuccess(
         `La asociación "${asocToDelete?.nombre || 'seleccionada'}" ha sido eliminada correctamente.`,
         'Asociación Eliminada'
@@ -724,6 +797,7 @@ export default function App() {
       await ApiService.upsertStallion(stallion);
       const updated = await ApiService.getStallions();
       setStallions(updated);
+      notifyTabsDataChanged(['stallions']);
     } catch (e) {
       console.warn('Error al guardar semental en backend:', e);
       try { setStallions(await ApiService.getStallions()); } catch {}
@@ -735,6 +809,7 @@ export default function App() {
     setStallions((prev) => prev.filter((s) => s.id !== id));
     try {
       await ApiService.deleteStallion(id);
+      notifyTabsDataChanged(['stallions']);
       dialogService.showSuccess(
         `El semental "${stallionToDelete?.nombre || 'seleccionado'}" ha sido eliminado correctamente del registro.`,
         'Semental Eliminado'
@@ -1086,6 +1161,7 @@ export default function App() {
               try {
                 const updated = await ApiService.getAnimals();
                 setAnimals(updated);
+                notifyTabsDataChanged(['animals']);
               } catch {}
             }}
           />
@@ -1341,6 +1417,10 @@ export default function App() {
               const updatedStMap = new Map(updatedStallions.map((s) => [s.id, s]));
               setStallions((prev) => prev.map((s) => updatedStMap.get(s.id) || s));
             }
+            const scopesToSync: TabSyncScope[] = [];
+            if (updatedAnimals.length > 0) scopesToSync.push('animals');
+            if (updatedStallions.length > 0) scopesToSync.push('stallions');
+            if (scopesToSync.length > 0) notifyTabsDataChanged(scopesToSync);
           }}
         />
       )}

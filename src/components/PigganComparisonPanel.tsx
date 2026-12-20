@@ -82,6 +82,54 @@ const OWNER_STATUS_BADGES: Record<OwnerComparisonStatus, { label: string; badgeC
   },
 };
 
+const isBovinoUnderOneYear = (rawDate?: string): boolean => {
+  if (!rawDate) return false;
+  const s = rawDate.trim();
+  let day = 0;
+  let month = 0;
+  let year = 0;
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const parts = s.split('-');
+    year = parseInt(parts[0], 10);
+    month = parseInt(parts[1], 10);
+    day = parseInt(parts[2], 10);
+  } else {
+    const match = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
+    if (!match) return false;
+    day = parseInt(match[1], 10);
+    month = parseInt(match[2], 10);
+    year = parseInt(match[3], 10);
+    if (match[3].length === 2) {
+      year = year >= 50 ? 1900 + year : 2000 + year;
+    }
+  }
+
+  if (!year || month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const birth = new Date(year, month - 1, day);
+  if (
+    birth.getFullYear() !== year ||
+    birth.getMonth() !== month - 1 ||
+    birth.getDate() !== day
+  ) {
+    return false;
+  }
+
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const firstBirthday = new Date(year + 1, month - 1, day);
+  return birth <= today && firstBirthday > today;
+};
+
+const isItemCriaOrRastra = (it: PigganMatchedItem, especie: AnimalType): boolean => {
+  if (it.marisma?.fuente === 'RASTRA') return true;
+  if (especie === 'BOVINO') {
+    const fn = it.piggan?.fechaNacimiento || it.marisma?.fechaNacimiento;
+    return isBovinoUnderOneYear(fn);
+  }
+  return false;
+};
+
 const formatSexLabel = (sex: string | undefined, isRastra: boolean, especie: AnimalType): string => {
   const s = (sex || '').trim().toUpperCase();
   if (isRastra) {
@@ -98,7 +146,7 @@ const groupOwnerItems = (items: PigganMatchedItem[], especie: AnimalType) => {
   const sinSexo: PigganMatchedItem[] = [];
 
   for (const it of items) {
-    if (it.marisma?.fuente === 'RASTRA') {
+    if (isItemCriaOrRastra(it, especie)) {
       crias.push(it);
       continue;
     }
@@ -278,12 +326,12 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
       ...(especie === 'BOVINO'
         ? [
             it.piggan?.fechaNacimiento || it.marisma?.fechaNacimiento || '',
-            formatSexLabel(it.piggan?.sexo || it.marisma?.sexo, it.marisma?.fuente === 'RASTRA', especie),
+            formatSexLabel(it.piggan?.sexo || it.marisma?.sexo, isItemCriaOrRastra(it, especie), especie),
           ]
         : [
             it.piggan?.nombre || it.marisma?.nombre || '',
             it.piggan?.fechaNacimiento || it.marisma?.fechaNacimiento || '',
-            formatSexLabel(it.piggan?.sexo || it.marisma?.sexo, it.marisma?.fuente === 'RASTRA', especie),
+            formatSexLabel(it.piggan?.sexo || it.marisma?.sexo, isItemCriaOrRastra(it, especie), especie),
           ]),
       it.piggan?.propietarioNombre || '',
       it.piggan?.propietarioDniCif || '',
@@ -729,7 +777,7 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
               <tbody className="divide-y divide-gray-100">
                 {paginatedItems.map((it, idx) => {
                   const cat = CATEGORY_BADGES[it.category];
-                  const isRastra = it.marisma?.fuente === 'RASTRA';
+                  const isRastra = isItemCriaOrRastra(it, especie);
                   const itemSex = (it.piggan?.sexo || it.marisma?.sexo || '').trim().toUpperCase();
                   const rowTint = isRastra
                     ? 'bg-amber-50/35 hover:bg-amber-50/75'
@@ -762,7 +810,8 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
                       <td className="py-2 px-3 text-center whitespace-nowrap">
                         <SexBadge
                           sex={it.piggan?.sexo || it.marisma?.sexo}
-                          isRastra={it.marisma?.fuente === 'RASTRA'}
+                          isRastra={isRastra}
+                          isByAge={isRastra && it.marisma?.fuente !== 'RASTRA'}
                           especie={especie}
                         />
                       </td>
@@ -873,25 +922,25 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
   );
 };
 
-const SexBadge: React.FC<{ sex?: string; isRastra?: boolean; especie?: AnimalType }> = ({
-  sex,
-  isRastra = false,
-  especie = 'EQUINO',
-}) => {
+const SexBadge: React.FC<{
+  sex?: string;
+  isRastra?: boolean;
+  isByAge?: boolean;
+  especie?: AnimalType;
+}> = ({ sex, isRastra = false, isByAge = false, especie = 'EQUINO' }) => {
   const s = (sex || '').trim().toUpperCase();
   if (isRastra) {
     const label = formatSexLabel(s, true, especie);
+    const ageNote = isByAge ? ' (< 1 año)' : '';
     return (
       <span
         className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-950 border border-amber-300 whitespace-nowrap"
         title={
           s === 'H'
-            ? `${especie === 'EQUINO' ? 'Rastra' : 'Cría'} hembra`
+            ? `${especie === 'EQUINO' ? 'Rastra' : 'Cría'} hembra${ageNote}`
             : s === 'M'
-            ? `${especie === 'EQUINO' ? 'Rastra' : 'Cría'} macho`
-            : especie === 'EQUINO'
-            ? 'Rastra'
-            : 'Cría'
+            ? `${especie === 'EQUINO' ? 'Rastra' : 'Cría'} macho${ageNote}`
+            : `${especie === 'EQUINO' ? 'Rastra' : 'Cría'}${ageNote}`
         }
       >
         {label}
@@ -951,7 +1000,8 @@ const AnimalMatchRow: React.FC<{
       <td className="py-1.5 px-2.5 text-center whitespace-nowrap">
         <SexBadge
           sex={item.piggan?.sexo || item.marisma?.sexo}
-          isRastra={item.marisma?.fuente === 'RASTRA'}
+          isRastra={isItemCriaOrRastra(item, especie)}
+          isByAge={isItemCriaOrRastra(item, especie) && item.marisma?.fuente !== 'RASTRA'}
           especie={especie}
         />
       </td>

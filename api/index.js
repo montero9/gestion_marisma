@@ -91302,7 +91302,8 @@ function formatDate(dateStr, shortYear = false) {
   const trimmed = dateStr.trim();
   const slashMatch = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
   if (slashMatch) {
-    const y = shortYear ? slashMatch[3].slice(-2) : slashMatch[3];
+    const rawYear = slashMatch[3];
+    const y = shortYear ? rawYear.slice(-2) : rawYear.length === 2 ? parseInt(rawYear, 10) > 50 ? `19${rawYear}` : `20${rawYear}` : rawYear;
     return `${slashMatch[1].padStart(2, "0")}/${slashMatch[2].padStart(2, "0")}/${y}`;
   }
   const match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -91357,18 +91358,6 @@ function splitOwnerName(fullName) {
     nombre: words.slice(0, words.length - 2).join(" "),
     apellidos: words.slice(-2).join(" ")
   };
-}
-function extractYear(dateStr) {
-  if (!dateStr) return "";
-  const clean = dateStr.trim();
-  const m4 = clean.match(/\b(19\d\d|20\d\d)\b/);
-  if (m4) return m4[1];
-  const m22 = clean.match(/\/\d{1,2}\/(\d{2})$/);
-  if (m22) {
-    const yr = parseInt(m22[1], 10);
-    return yr > 50 ? `19${m22[1]}` : `20${m22[1]}`;
-  }
-  return clean;
 }
 function formatPlazaBovino(plaza) {
   if (!plaza) return "";
@@ -91599,7 +91588,7 @@ ${spreadsheetEndTag}`;
 `;
     out += `    <table:table-cell table:style-name="ce14" office:value-type="string"><text:p>SEXO</text:p></table:table-cell>
 `;
-    out += `    <table:table-cell table:style-name="ce14" office:value-type="string"><text:p>A\xD1O NACIMIENTO</text:p></table:table-cell>
+    out += `    <table:table-cell table:style-name="ce14" office:value-type="string"><text:p>FECHA NACIMIENTO</text:p></table:table-cell>
 `;
     out += `    <table:table-cell table:style-name="ce14" office:value-type="string"><text:p>N.\xBA CROTAL</text:p></table:table-cell>
 `;
@@ -91621,7 +91610,7 @@ ${spreadsheetEndTag}`;
         const isLast = idx === animalList.length - 1;
         const plazaFormatted = formatPlazaBovino(anim.plazaNumero);
         const sexo = isVacant ? "" : (anim.sexo || "H").toUpperCase().charAt(0);
-        const birthYear = isVacant ? "" : extractYear(anim.fechaNacimiento);
+        const birthDate = isVacant ? "" : formatDate(anim.fechaNacimiento);
         const crotal = isVacant ? "" : anim.identificacion1 || "";
         const revDate = isVacant ? "" : formatDate(anim.fechaUltimaRevision);
         out += `  <table:table-row table:style-name="ro2">
@@ -91643,7 +91632,7 @@ ${spreadsheetEndTag}`;
 `;
         out += `    <table:table-cell table:style-name="ce29" office:value-type="string"><text:p>${escapeXml(sexo)}</text:p></table:table-cell>
 `;
-        out += `    <table:table-cell table:style-name="ce15" office:value-type="string"><text:p>${escapeXml(birthYear)}</text:p></table:table-cell>
+        out += `    <table:table-cell table:style-name="ce15" office:value-type="string"><text:p>${escapeXml(birthDate)}</text:p></table:table-cell>
 `;
         out += `    <table:table-cell table:style-name="ce15" office:value-type="string"><text:p>${escapeXml(crotal)}</text:p></table:table-cell>
 `;
