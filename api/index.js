@@ -91389,43 +91389,49 @@ var CUSTOM_STYLES_XML = `
   <style:text-properties fo:font-size="11pt" fo:font-weight="bold" fo:color="#000000" style:font-name="Calibri"/>
 </style:style>
 
-<style:style style:name="marisma-cell-plaza" style:family="table-cell" style:parent-style-name="Default">
+<style:style style:name="marisma-cell-plaza" style:family="table-cell" style:parent-style-name="Default" style:data-style-name="N100">
   <style:table-cell-properties fo:background-color="#35539f" fo:border="0.74pt solid #000000" style:vertical-align="middle"/>
   <style:paragraph-properties fo:text-align="center"/>
   <style:text-properties fo:font-size="11pt" fo:font-weight="bold" fo:color="#ffffff" style:font-name="Calibri"/>
 </style:style>
 
-<style:style style:name="marisma-cell-finca" style:family="table-cell" style:parent-style-name="Default">
+<style:style style:name="marisma-cell-finca" style:family="table-cell" style:parent-style-name="Default" style:data-style-name="N100">
   <style:table-cell-properties fo:background-color="#ffe994" fo:border="0.74pt solid #000000" style:vertical-align="middle"/>
   <style:paragraph-properties fo:text-align="center"/>
   <style:text-properties fo:font-size="11pt" fo:color="#1b1b1b" style:font-name="Calibri"/>
 </style:style>
 
-<style:style style:name="marisma-cell-chip" style:family="table-cell" style:parent-style-name="Default">
+<style:style style:name="marisma-cell-chip" style:family="table-cell" style:parent-style-name="Default" style:data-style-name="N100">
   <style:table-cell-properties fo:background-color="#81d41a" fo:border="0.74pt solid #000000" style:vertical-align="middle"/>
   <style:paragraph-properties fo:text-align="center"/>
   <style:text-properties fo:font-size="11pt" fo:color="#1b1b1b" style:font-name="Calibri"/>
 </style:style>
 
-<style:style style:name="marisma-cell-center" style:family="table-cell" style:parent-style-name="Default">
+<style:style style:name="marisma-cell-center" style:family="table-cell" style:parent-style-name="Default" style:data-style-name="N100">
   <style:table-cell-properties fo:background-color="transparent" fo:border="0.74pt solid #000000" style:vertical-align="middle"/>
   <style:paragraph-properties fo:text-align="center"/>
   <style:text-properties fo:font-size="11pt" fo:color="#000000" style:font-name="Calibri"/>
 </style:style>
 
-<style:style style:name="marisma-cell-left" style:family="table-cell" style:parent-style-name="Default">
+<style:style style:name="marisma-cell-number" style:family="table-cell" style:parent-style-name="Default">
+  <style:table-cell-properties fo:background-color="transparent" fo:border="0.74pt solid #000000" style:vertical-align="middle"/>
+  <style:paragraph-properties fo:text-align="center"/>
+  <style:text-properties fo:font-size="11pt" fo:color="#000000" style:font-name="Calibri"/>
+</style:style>
+
+<style:style style:name="marisma-cell-left" style:family="table-cell" style:parent-style-name="Default" style:data-style-name="N100">
   <style:table-cell-properties fo:background-color="transparent" fo:border="0.74pt solid #000000" style:vertical-align="middle"/>
   <style:paragraph-properties fo:text-align="left" fo:margin-left="0.15cm"/>
   <style:text-properties fo:font-size="11pt" fo:color="#000000" style:font-name="Calibri"/>
 </style:style>
 
-<style:style style:name="marisma-mov-entrada" style:family="table-cell" style:parent-style-name="Default">
+<style:style style:name="marisma-mov-entrada" style:family="table-cell" style:parent-style-name="Default" style:data-style-name="N100">
   <style:table-cell-properties fo:background-color="#d1fae5" fo:border="0.74pt solid #000000" style:vertical-align="middle"/>
   <style:paragraph-properties fo:text-align="center"/>
   <style:text-properties fo:font-size="11pt" fo:font-weight="bold" fo:color="#065f46" style:font-name="Calibri"/>
 </style:style>
 
-<style:style style:name="marisma-mov-salida" style:family="table-cell" style:parent-style-name="Default">
+<style:style style:name="marisma-mov-salida" style:family="table-cell" style:parent-style-name="Default" style:data-style-name="N100">
   <style:table-cell-properties fo:background-color="#fee2e2" fo:border="0.74pt solid #000000" style:vertical-align="middle"/>
   <style:paragraph-properties fo:text-align="center"/>
   <style:text-properties fo:font-size="11pt" fo:font-weight="bold" fo:color="#991b1b" style:font-name="Calibri"/>
@@ -91515,6 +91521,10 @@ var OdsExportService = class _OdsExportService {
     const templateBuffer = getBovinoTemplateBuffer();
     const zip = await import_jszip.default.loadAsync(templateBuffer);
     let contentXml = await zip.file("content.xml").async("string");
+    contentXml = contentXml.replace(
+      /(<style:style\b[^>]*style:name="(?:ce2|ce15|ce29)"[^>]*style:data-style-name=")N0(")/g,
+      "$1N100$2"
+    );
     const spreadsheetStartTag = "<office:spreadsheet>";
     const spreadsheetEndTag = "</office:spreadsheet>";
     const ssStartIdx = contentXml.indexOf(spreadsheetStartTag);
@@ -92100,13 +92110,13 @@ ${spreadsheetEndTag}`;
 `;
       out += `    <table:table-cell table:style-name="marisma-cell-plaza" office:value-type="string"><text:p>${escapeXml(rec.latestPlaza)}</text:p></table:table-cell>
 `;
-      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="float" office:value="${rec.movementsCount}"><text:p>${rec.movementsCount}</text:p></table:table-cell>
+      out += `    <table:table-cell table:style-name="marisma-cell-number" office:value-type="float" office:value="${rec.movementsCount}"><text:p>${rec.movementsCount}</text:p></table:table-cell>
 `;
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(campanasStr)}</text:p></table:table-cell>
 `;
       out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="string"><text:p>${escapeXml(rastraStr)}</text:p></table:table-cell>
 `;
-      out += `    <table:table-cell table:style-name="marisma-cell-center" office:value-type="float" office:value="${rec.documentsCount}"><text:p>${rec.documentsCount}</text:p></table:table-cell>
+      out += `    <table:table-cell table:style-name="marisma-cell-number" office:value-type="float" office:value="${rec.documentsCount}"><text:p>${rec.documentsCount}</text:p></table:table-cell>
 `;
       out += `    <table:table-cell table:style-name="marisma-cell-left" office:value-type="string"><text:p>${escapeXml(rec.annotationsText)}</text:p></table:table-cell>
 `;
