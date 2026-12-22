@@ -30,7 +30,7 @@ import {
 import {
   computePigganComparison,
   computePigganPdfStats,
-  downloadPigganCsv,
+  downloadPigganExcel,
 } from '../utils/pigganComparison';
 import { PigganAiConfigPanel } from './PigganAiConfigPanel';
 import { PigganStatsPanel } from './PigganStatsPanel';
@@ -564,8 +564,8 @@ export const PigganView: React.FC<PigganViewProps> = ({
 
   const handleExportListCsv = () => {
     if (currentSpecies === 'EQUINO') {
-      downloadPigganCsv(
-        `listado_piggan_equino.csv`,
+      void downloadPigganExcel(
+        `listado_piggan_equino.xlsx`,
         [
           'Fila',
           'Pág',
@@ -601,11 +601,12 @@ export const PigganView: React.FC<PigganViewProps> = ({
           r.propietarioDniCif,
           r.propietarioNombre,
           (r.alertas || []).join(' | '),
-        ])
+        ]),
+        'Listado Equino'
       );
     } else {
-      downloadPigganCsv(
-        `listado_piggan_bovino.csv`,
+      void downloadPigganExcel(
+        `listado_piggan_bovino.xlsx`,
         [
           'Pág',
           'Crotal Oficial',
@@ -637,7 +638,8 @@ export const PigganView: React.FC<PigganViewProps> = ({
           r.bajaAnimal,
           r.fechaExpedicionDib,
           (r.alertas || []).join(' | '),
-        ])
+        ]),
+        'Listado Bovino'
       );
     }
   };
@@ -667,6 +669,132 @@ export const PigganView: React.FC<PigganViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Cabecera Principal del Módulo PIGGAN */}
+      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-5 sm:p-6">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="w-12 h-12 rounded-xl bg-emerald-50 border border-emerald-200 text-[#008744] flex items-center justify-center shrink-0">
+              <Bot className="w-6 h-6" />
+            </div>
+            <div>
+              <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">
+                PIGGAN
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center bg-gray-100 p-1 rounded-xl border border-gray-200 text-xs sm:text-sm font-bold">
+              <button
+                type="button"
+                onClick={() => setTopTab('EQUINO')}
+                className={`flex items-center gap-2 px-3.5 py-2 rounded-lg transition cursor-pointer ${
+                  topTab === 'EQUINO'
+                    ? 'bg-[#008744] text-white shadow-sm'
+                    : 'text-gray-700 hover:bg-white/70'
+                }`}
+              >
+                <span aria-hidden="true">🐎</span>
+                <span>Equino</span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                    topTab === 'EQUINO'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-gray-200 text-gray-700'
+                  }`}
+                >
+                  {equinoData.animals.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTopTab('BOVINO')}
+                className={`flex items-center gap-2 px-3.5 py-2 rounded-lg transition cursor-pointer ${
+                  topTab === 'BOVINO'
+                    ? 'bg-[#008744] text-white shadow-sm'
+                    : 'text-gray-700 hover:bg-white/70'
+                }`}
+              >
+                <span aria-hidden="true">🐂</span>
+                <span>Bovino</span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                    topTab === 'BOVINO'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-gray-200 text-gray-700'
+                  }`}
+                >
+                  {bovinoData.animals.length}
+                </span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setTopTab('CONFIG_IA')}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
+                topTab === 'CONFIG_IA'
+                  ? 'bg-gray-900 text-white shadow-sm'
+                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+              }`}
+            >
+              <Bot className="w-4 h-4 shrink-0" />
+              <span>Configuración IA</span>
+              {!hasAiKey && aiConfig?.provider !== 'openai_compatible' && (
+                <span
+                  className="w-2 h-2 rounded-full bg-amber-500 shrink-0"
+                  title="Falta configurar API Key"
+                />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {topTab !== 'CONFIG_IA' && (
+          <div className="mt-5 pt-4 border-t border-gray-200 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setSubTab('COMPARATIVA')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer ${
+                subTab === 'COMPARATIVA'
+                  ? 'bg-[#008744] text-white shadow-sm'
+                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+              }`}
+            >
+              <ArrowLeftRight className="w-4 h-4 shrink-0" />
+              <span>Comparativa con Censo Marisma</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSubTab('ESTADISTICAS_PDF')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer ${
+                subTab === 'ESTADISTICAS_PDF'
+                  ? 'bg-[#008744] text-white shadow-sm'
+                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+              }`}
+            >
+              <BarChart2 className="w-4 h-4 shrink-0" />
+              <span>Estadísticas del PDF PIGGAN</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSubTab('LISTADO')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer ${
+                subTab === 'LISTADO'
+                  ? 'bg-[#008744] text-white shadow-sm'
+                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+              }`}
+            >
+              <Table2 className="w-4 h-4 shrink-0" />
+              <span>Listado completo PIGGAN ({currentSnapshot.animals.length})</span>
+            </button>
+          </div>
+        )}
+      </div>
+
       {/* PANEL CONFIGURACIÓN DE IA */}
       {topTab === 'CONFIG_IA' && (
         <PigganAiConfigPanel
@@ -690,15 +818,22 @@ export const PigganView: React.FC<PigganViewProps> = ({
 
           {/* Barra de estado del último PDF importado + botón de subida */}
           <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-            <div className="space-y-0.5">
-              <h3 className="text-sm font-bold text-gray-800">
-                {subTab === 'COMPARATIVA'
-                  ? 'Comparativa con Censo Marisma'
-                  : subTab === 'ESTADISTICAS_PDF'
-                  ? 'Estadísticas del PDF PIGGAN'
-                  : `Listado completo PIGGAN (${currentSnapshot.animals.length})`}
-              </h3>
-              {!currentSnapshot.meta && (
+            <div className="space-y-0.5 min-w-0">
+              <div className="flex items-center gap-2">
+                <FileText className="w-4 h-4 text-[#008744] shrink-0" />
+                <h3 className="text-sm font-bold text-gray-800 truncate">
+                  {currentSnapshot.meta
+                    ? currentSnapshot.meta.archivoNombre
+                    : `Sin PDF cargado (${currentSpecies === 'EQUINO' ? 'Equino' : 'Bovino'})`}
+                </h3>
+              </div>
+              {currentSnapshot.meta ? (
+                <p className="text-xs text-gray-500">
+                  {currentSnapshot.animals.length} registros · {currentSnapshot.meta.totalPaginas} págs.
+                  {currentSnapshot.meta.fechaDocumento ? ` · Fecha PDF: ${currentSnapshot.meta.fechaDocumento}` : ''}
+                  {currentSnapshot.meta.explotacionCodigo ? ` · Explotación: ${currentSnapshot.meta.explotacionCodigo}` : ''}
+                </p>
+              ) : (
                 <p className="text-xs text-gray-500">
                   No hay datos guardados todavía para {currentSpecies}. Sube un PDF de PIGGAN para extraerlo con IA.
                 </p>
@@ -1041,7 +1176,7 @@ export const PigganView: React.FC<PigganViewProps> = ({
                     className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-xs font-bold transition disabled:opacity-50"
                   >
                     <Download className="w-4 h-4" />
-                    <span>Exportar Excel/CSV ({filteredListRecords.length})</span>
+                    <span>Exportar Excel ({filteredListRecords.length})</span>
                   </button>
                 </div>
               </div>

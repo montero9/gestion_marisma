@@ -3,7 +3,7 @@ import {
   PigganDiffCategory,
   PigganDiffSummary,
 } from '../types/marisma';
-import { downloadPigganCsv } from '../utils/pigganComparison';
+import { downloadPigganExcel } from '../utils/pigganComparison';
 import {
   PlusCircle,
   MinusCircle,
@@ -101,10 +101,11 @@ export const PigganDiffPanel: React.FC<PigganDiffPanelProps> = ({ diff, compact 
       it.propietarioNombre || '',
       it.changes.map((c) => `${c.label}: ${c.before} -> ${c.after}`).join(' | '),
     ]);
-    downloadPigganCsv(
-      `cambios_piggan_${diff.especie.toLowerCase()}_${new Date().toISOString().slice(0, 10)}.csv`,
+    void downloadPigganExcel(
+      `cambios_piggan_${diff.especie.toLowerCase()}_${new Date().toISOString().slice(0, 10)}.xlsx`,
       headers,
-      rows
+      rows,
+      `Cambios ${diff.especie}`
     );
   };
 
@@ -154,7 +155,7 @@ export const PigganDiffPanel: React.FC<PigganDiffPanelProps> = ({ diff, compact 
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-xs font-bold transition shrink-0 cursor-pointer self-start sm:self-center"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Exportar cambios (CSV)</span>
+            <span>Exportar cambios (Excel)</span>
           </button>
         )}
       </div>

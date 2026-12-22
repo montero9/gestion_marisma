@@ -9,7 +9,7 @@ import {
 } from '../types/marisma';
 import {
   computePigganComparison,
-  downloadPigganCsv,
+  downloadPigganExcel,
   MatchCategory,
   OwnerComparisonStatus,
   PigganMatchedItem,
@@ -305,7 +305,43 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
     });
   }, [comparison.items, categoryFilter, normalizedSearch]);
 
-  const handleExportComparisonCsv = () => {
+  const handleExportComparisonExcel = () => {
+    const campaignSlug = selectedCampaign.replace(/[^a-zA-Z0-9-_]/g, '_');
+
+    if (viewMode === 'POR_TITULAR') {
+      const filterSuffix = ownerFilter === 'TODOS' ? '' : `_${ownerFilter.toLowerCase()}`;
+      const headers = [
+        'Titular / Propietario',
+        'DNI / CIF',
+        'Estado',
+        'PIGGAN',
+        'Marisma',
+        'Coinciden',
+        'Dist. Titular',
+        'Solo PIGGAN',
+        'Solo Marisma',
+      ];
+      const rows = filteredOwners.map((owner) => [
+        owner.nombreDisplay,
+        owner.dniCif || '',
+        OWNER_STATUS_BADGES[owner.status].label,
+        owner.totalPiggan,
+        owner.totalMarisma,
+        owner.coincidentesExactos,
+        owner.distintoTitular,
+        owner.soloPiggan,
+        owner.soloMarisma,
+      ]);
+      void downloadPigganExcel(
+        `comparativa_piggan_${especie.toLowerCase()}_${campaignSlug}_titulares${filterSuffix}.xlsx`,
+        headers,
+        rows,
+        ownerFilter === 'TODOS' ? `Titulares ${especie}` : OWNER_STATUS_BADGES[ownerFilter].label
+      );
+      return;
+    }
+
+    const filterSuffix = categoryFilter === 'TODOS' ? '' : `_${categoryFilter.toLowerCase()}`;
     const headers = [
       'Estado Cruce',
       'ID Principal (Chip/Crotal)',
@@ -341,10 +377,11 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
       it.marisma?.propietarioNombre || '',
       it.marisma?.propietarioDniCif || '',
     ]);
-    downloadPigganCsv(
-      `comparativa_piggan_${especie.toLowerCase()}_${selectedCampaign}.csv`,
+    void downloadPigganExcel(
+      `comparativa_piggan_${especie.toLowerCase()}_${campaignSlug}_animales${filterSuffix}.xlsx`,
       headers,
-      rows
+      rows,
+      categoryFilter === 'TODOS' ? `Animales ${especie}` : CATEGORY_BADGES[categoryFilter].label
     );
   };
 
@@ -557,11 +594,14 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
 
           <button
             type="button"
-            onClick={handleExportComparisonCsv}
-            className="flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-xs font-bold transition shrink-0 cursor-pointer"
+            disabled={(viewMode === 'POR_TITULAR' ? filteredOwners.length : filteredItems.length) === 0}
+            onClick={handleExportComparisonExcel}
+            className="flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-xs font-bold transition shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Exportar Comparativa (Excel/CSV)</span>
+            <span>
+              Exportar Comparativa (Excel) ({viewMode === 'POR_TITULAR' ? filteredOwners.length : filteredItems.length})
+            </span>
           </button>
         </div>
       </div>

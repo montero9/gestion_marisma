@@ -92240,6 +92240,71 @@ var import_jszip2 = __toESM(require_lib7(), 1);
 import fs2 from "node:fs";
 import path2 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
+
+// src/utils/entradaFormatting.ts
+var MIXED_FAENA = "RECOGER_SOLTAR";
+function getPersonaAnimalesByFaena(persona) {
+  const list2 = persona.animales || [];
+  if (list2.length === 0) {
+    return { recoger: [], soltar: [] };
+  }
+  const baseFaena = (persona.faena || "").trim().toUpperCase();
+  if (baseFaena === "RECOGER") {
+    return { recoger: list2, soltar: [] };
+  }
+  if (baseFaena === "SOLTAR") {
+    return { recoger: [], soltar: list2 };
+  }
+  const recoger = list2.filter((a5) => (a5.faena || "").trim().toUpperCase() === "RECOGER");
+  const soltar = list2.filter((a5) => (a5.faena || "").trim().toUpperCase() !== "RECOGER");
+  return { recoger, soltar };
+}
+function formatGroupedAnimalValues(persona, getter) {
+  if (!persona.esTitular || !persona.animales || persona.animales.length === 0) {
+    return "";
+  }
+  const { recoger, soltar } = getPersonaAnimalesByFaena(persona);
+  const lines = [];
+  if (recoger.length > 0) {
+    const line = recoger.map(getter).filter(Boolean).join(" ");
+    if (line) lines.push(line);
+  }
+  if (soltar.length > 0) {
+    const line = soltar.map(getter).filter(Boolean).join(" ");
+    if (line) lines.push(line);
+  }
+  return lines.join("\n");
+}
+function formatFaenaXlsx(persona) {
+  if (!persona.esTitular) {
+    return "ACOMPA\xD1ANDO";
+  }
+  const baseFaena = (persona.faena || "REPASAR").trim().toUpperCase();
+  if (baseFaena === MIXED_FAENA) {
+    const { recoger, soltar } = getPersonaAnimalesByFaena(persona);
+    const lines = [];
+    if (recoger.length > 0) lines.push(`RECOGER ${recoger.length}`);
+    if (soltar.length > 0) lines.push(`SOLTAR ${soltar.length}`);
+    return lines.length > 0 ? lines.join("\n") : "RECOGER Y SOLTAR";
+  }
+  const count = persona.animales?.length || 0;
+  if ((baseFaena === "RECOGER" || baseFaena === "SOLTAR") && count > 0) {
+    return `${baseFaena} ${count}`;
+  }
+  return baseFaena;
+}
+function formatPlazasXlsx(persona) {
+  return formatGroupedAnimalValues(persona, (a5) => (a5.plazaNumero || "").trim().toUpperCase());
+}
+function formatChipsXlsx(persona) {
+  return formatGroupedAnimalValues(persona, (a5) => (a5.identificacionChip || "").trim());
+}
+function countWrappedLines(value, charsPerLine) {
+  if (!value) return 1;
+  return value.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / charsPerLine)), 0);
+}
+
+// server/services/xlsxEntradasService.ts
 var __filename2 = fileURLToPath2(import.meta.url);
 var __dirname2 = path2.dirname(__filename2);
 var TEMPLATE_FILENAME = "MODELO SOLICITUD PERMISOS ENTRADA GANADEROS AYTO HINOJOS 26-27.xlsx";
@@ -92285,29 +92350,6 @@ function getDiaSemanaFromDate(dateStr) {
   const [y, m3, d5] = dateStr.split("-").map(Number);
   const dt = new Date(Date.UTC(y, m3 - 1, d5, 12, 0, 0));
   return WEEKDAY_NAMES_UPPER[dt.getUTCDay()] || "";
-}
-function formatFaenaXlsx(persona) {
-  if (!persona.esTitular) {
-    return "ACOMPA\xD1ANDO";
-  }
-  const baseFaena = (persona.faena || "REPASAR").trim().toUpperCase();
-  const count = persona.animales?.length || 0;
-  if ((baseFaena === "RECOGER" || baseFaena === "SOLTAR") && count > 0) {
-    return `${baseFaena} ${count}`;
-  }
-  return baseFaena;
-}
-function formatPlazasXlsx(persona) {
-  if (!persona.esTitular || !persona.animales || persona.animales.length === 0) {
-    return "";
-  }
-  return persona.animales.map((a5) => (a5.plazaNumero || "").trim().toUpperCase()).filter(Boolean).join(" ");
-}
-function formatChipsXlsx(persona) {
-  if (!persona.esTitular || !persona.animales || persona.animales.length === 0) {
-    return "";
-  }
-  return persona.animales.map((a5) => (a5.identificacionChip || "").trim()).filter(Boolean).join(" ");
 }
 function formatObservacionesXlsx(persona) {
   if (!persona.esTitular) {
@@ -92413,11 +92455,18 @@ async function generateEntradaXlsx(remesa, ownerDniById) {
       const chipVal = persona ? formatChipsXlsx(persona) : "";
       const fincaVal = "MARISMA DE HINOJOS";
       const obsVal = persona ? formatObservacionesXlsx(persona) : "";
-      const approxChipLines = chipVal ? Math.max(1, Math.ceil(chipVal.length / 20)) : 1;
-      const approxPlazaLines = plazaVal ? Math.max(1, Math.ceil(plazaVal.length / 10)) : 1;
-      const approxNameLines = nombreVal ? Math.max(1, Math.ceil(nombreVal.length / 36)) : 1;
-      const approxObsLines = obsVal ? Math.max(1, Math.ceil(obsVal.length / 55)) : 1;
-      const maxLines = Math.max(approxChipLines, approxPlazaLines, approxNameLines, approxObsLines);
+      const approxFaenaLines = countWrappedLines(faenaVal, 18);
+      const approxChipLines = countWrappedLines(chipVal, 18);
+      const approxPlazaLines = countWrappedLines(plazaVal, 10);
+      const approxNameLines = countWrappedLines(nombreVal, 36);
+      const approxObsLines = countWrappedLines(obsVal, 55);
+      const maxLines = Math.max(
+        approxFaenaLines,
+        approxChipLines,
+        approxPlazaLines,
+        approxNameLines,
+        approxObsLines
+      );
       const rowHeight = maxLines > 1 ? Math.max(18 * maxLines, 26) : 15;
       const customHeightAttr = maxLines > 1 ? "true" : "false";
       const cellsXml = [
@@ -114484,7 +114533,7 @@ var dataAdapter = {
     const { nombre, cloneFromCampaign, selectedOwners, selectedAnimals, setActiveImmediately } = params;
     await this.saveCampaign(nombre, setActiveImmediately !== false ? 1 : 0);
     let ownersToInsert = [];
-    if (Array.isArray(selectedOwners) && selectedOwners.length > 0) {
+    if (Array.isArray(selectedOwners)) {
       ownersToInsert = selectedOwners.map((ow) => ({
         id: `own-${Date.now()}-${Math.round(Math.random() * 1e6)}`,
         campana: nombre,
@@ -114522,7 +114571,7 @@ var dataAdapter = {
       }
     }
     let animalsToProcess = [];
-    if (Array.isArray(selectedAnimals) && selectedAnimals.length > 0) {
+    if (Array.isArray(selectedAnimals)) {
       animalsToProcess = selectedAnimals;
     } else if (cloneFromCampaign) {
       animalsToProcess = await this.getAnimals(cloneFromCampaign);

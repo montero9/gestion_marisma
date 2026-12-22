@@ -14,6 +14,15 @@ import { EnviandoEmailModal } from './EnviandoEmailModal';
 import { DocumentViewerModal, DocumentToView } from './DocumentViewerModal';
 import { acquireBodyScrollLock } from '../utils/scrollLock';
 import {
+  MIXED_FAENA,
+  isMixedFaena,
+  requiresAnimalsFaena,
+  getPersonaAnimalesByFaena,
+  formatFaenaXlsx,
+  formatPlazasXlsx,
+  formatChipsXlsx,
+} from '../utils/entradaFormatting';
+import {
   X,
   Plus,
   Trash2,
@@ -289,6 +298,23 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
   const [showManualEquinoForm, setShowManualEquinoForm] = useState(false);
   const [manualEquinoPlaza, setManualEquinoPlaza] = useState('HI');
   const [manualEquinoChip, setManualEquinoChip] = useState('');
+  const [soltarManualPlaza, setSoltarManualPlaza] = useState('HI');
+  const [soltarManualChip, setSoltarManualChip] = useState('');
+  const [showSoltarCensusSearch, setShowSoltarCensusSearch] = useState(false);
+  const [soltarAnimalSearchQuery, setSoltarAnimalSearchQuery] = useState('');
+
+  const resetAnimalPickerStates = () => {
+    setAnimalSearchQuery('');
+    setOwnAnimalSearchQuery('');
+    setShowOtherEquinos(false);
+    setShowManualEquinoForm(false);
+    setManualEquinoPlaza('HI');
+    setManualEquinoChip('');
+    setSoltarManualPlaza('HI');
+    setSoltarManualChip('');
+    setShowSoltarCensusSearch(false);
+    setSoltarAnimalSearchQuery('');
+  };
 
   // Estado del formulario
   const [formData, setFormData] = useState<EntradaRemesa>({
@@ -397,14 +423,10 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
         setWizardStep(1);
       }
       setActiveTab(readOnly ? 'PREVIEW' : 'DATOS');
-      setAnimalSearchQuery('');
       setIsTitularDropdownOpen(false);
       setIsAcompDropdownOpen(false);
       setAcompananteQuery('');
-      setShowOtherEquinos(false);
-      setShowManualEquinoForm(false);
-      setManualEquinoPlaza('HI');
-      setManualEquinoChip('');
+      resetAnimalPickerStates();
     }
   }, [isOpen, remesa]);
 
@@ -665,8 +687,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
       personas: [...(prev.personas || []), newPersona],
     }));
     setActiveTitularId(newPersona.id);
-    setShowOtherEquinos(false);
-    setShowManualEquinoForm(false);
+    resetAnimalPickerStates();
     setAcompananteQuery('');
     setIsAcompDropdownOpen(false);
     if (switchToStep2) {
@@ -682,8 +703,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
     setIsTitularDropdownOpen(false);
     setIsAcompDropdownOpen(false);
     setAcompananteQuery('');
-    setShowOtherEquinos(false);
-    setShowManualEquinoForm(false);
+    resetAnimalPickerStates();
 
     if (!targetDay) return;
     const titularesOnDay = (formData.personas || []).filter(
@@ -766,7 +786,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
       }
       if (!activeTitular.faena || !activeTitular.faena.trim()) {
         dialogService.showWarning(
-          'Por favor, seleccione un Tipo de Faena (Repasar, Soltar, Recoger, Saneamiento u Otra Faena) antes de continuar.',
+          'Por favor, seleccione un Tipo de Faena (Repasar, Soltar, Recoger, Recoger y Soltar, Saneamiento u Otra Faena) antes de continuar.',
           'Tipo de Faena Obligatorio'
         );
         setWizardStep(2);
@@ -910,6 +930,15 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
           const updated = { ...p, ...updates };
           if (updates.faena === 'REPASAR') {
             updated.animales = [];
+          } else if (
+            (updates.faena === 'RECOGER' || updates.faena === 'SOLTAR') &&
+            updated.animales &&
+            updated.animales.length > 0
+          ) {
+            updated.animales = updated.animales.map((a) => ({
+              ...a,
+              faena: updates.faena as 'SOLTAR' | 'RECOGER',
+            }));
           }
           return updated;
         }
@@ -1004,14 +1033,79 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
     // NOTA: Para acompañantes, NO cerramos el buscador para permitir seguir añadiendo más acompañantes seguidos
   };
 
+  // Comprueba si una plaza existe en la campaña activa (ya sea vacante u ocupada)
+  const plazaExistsInCampaign = (plazaNumero: string): boolean => {
+    const normPlaza = normalizeText(plazaNumero);
+    if (!normPlaza) return false;
+    const targetCamp = remesa?.campana || activeCampaign;
+    return animals.some(
+      (a) =>
+        (!a.campana || a.campana === targetCamp) &&
+        normalizeText(a.plazaNumero) === normPlaza
+    );
+  };
+
+  // Comprueba si la plaza destino de un SOLTAR ya está ocupada por otro animal en la campaña actual
+  // (permitida solo si esa misma plaza se está recogiendo en la misma entrada o si es el mismo animal reingresando)
+  const findOccupiedPlazaConflict = (
+    persona: EntradaPersona,
+    plazaNumero: string,
+    candidateAnimalId?: string | null
+  ): Animal | null => {
+    const normPlaza = normalizeText(plazaNumero);
+    if (!normPlaza) return null;
+
+    const isPickedUpInSameEntry = (persona.animales || []).some(
+      (a) =>
+        (a.faena || '').trim().toUpperCase() === 'RECOGER' &&
+        normalizeText(a.plazaNumero) === normPlaza
+    );
+    if (isPickedUpInSameEntry) return null;
+
+    const targetCamp = remesa?.campana || activeCampaign;
+    const occupant = animals.find((a) => {
+      if (a.campana && a.campana !== targetCamp) return false;
+      if (a.esPlazaVacante || a.estadoPresencia === 'PLAZA_VACANTE') return false;
+      if (candidateAnimalId && a.id === candidateAnimalId) return false;
+      return normalizeText(a.plazaNumero) === normPlaza;
+    });
+
+    return occupant || null;
+  };
+
+  const formatOccupiedPlazaMessage = (plaza: string, occupant: Animal): string => {
+    const nombre = occupant.nombreAnimal?.trim() || 'Animal sin nombre';
+    const chip = occupant.identificacion1?.trim() || 'sin microchip/crotal';
+    const titular = occupant.propietario?.trim() || 'sin titular';
+    return `La plaza ${plaza.trim().toUpperCase()} ya está ocupada por ${nombre} (${chip}, titular: ${titular}) y no figura entre los animales a RECOGER de esta entrada.\n\nSolo se permite soltar en una plaza ocupada si se va a recoger el animal de esa misma plaza en esta misma entrada.`;
+  };
+
   // Añadir Equino a una persona
-  const handleAddAnimalToPersona = (personaId: string, animal: Animal) => {
+  const handleAddAnimalToPersona = (
+    personaId: string,
+    animal: Animal,
+    targetFaena?: 'SOLTAR' | 'RECOGER'
+  ) => {
     const persona = (formData.personas || []).find((p) => p.id === personaId);
     if (!persona) return;
 
     // Evitar duplicar el mismo animal en la misma persona
     if (persona.animales?.some((a) => a.animalId === animal.id)) {
       return;
+    }
+
+    const entryFaena: 'SOLTAR' | 'RECOGER' =
+      targetFaena ?? (persona.faena === 'RECOGER' ? 'RECOGER' : 'SOLTAR');
+
+    if (entryFaena === 'SOLTAR') {
+      const occupant = findOccupiedPlazaConflict(persona, animal.plazaNumero, animal.id);
+      if (occupant) {
+        void dialogService.showWarning(
+          formatOccupiedPlazaMessage(animal.plazaNumero, occupant),
+          'Plaza Ocupada'
+        );
+        return;
+      }
     }
 
     const newAnimal: EntradaAnimal = {
@@ -1024,23 +1118,36 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
       identificacionChip: animal.identificacion1,
       nombreAnimal: animal.nombreAnimal,
       propietarioNombre: animal.propietario,
-      faena: persona.faena === 'RECOGER' ? 'RECOGER' : 'SOLTAR',
+      faena: entryFaena,
     };
 
     handleUpdatePersona(personaId, {
       animales: [...(persona.animales || []), newAnimal],
     });
 
-    // Si es RECOGER, mantenemos abierto para marcar varios seguidos; si es SOLTAR cerramos buscador extra
-    if (persona.faena !== 'RECOGER') {
-      setAnimalSearchQuery('');
+    // Si es RECOGER, mantenemos abierto para marcar varios seguidos; si es SOLTAR limpiamos buscador
+    if (entryFaena === 'SOLTAR') {
+      if (isMixedFaena(persona.faena)) {
+        setSoltarAnimalSearchQuery('');
+      } else {
+        setAnimalSearchQuery('');
+      }
     }
   };
 
   // Añadir Equino Manual (no censado / excepcional) desde formulario inline
-  const handleAddManualAnimal = (personaId: string) => {
-    const plaza = manualEquinoPlaza.trim().toUpperCase();
-    const chip = manualEquinoChip.trim();
+  const handleAddManualAnimal = (
+    personaId: string,
+    targetFaena?: 'SOLTAR' | 'RECOGER',
+    options?: { plaza?: string; chip?: string; fromSoltarForm?: boolean }
+  ) => {
+    const isSoltarInlineForm = Boolean(options?.fromSoltarForm);
+    const plaza = (options?.plaza ?? (isSoltarInlineForm ? soltarManualPlaza : manualEquinoPlaza))
+      .trim()
+      .toUpperCase();
+    const chip = (options?.chip ?? (isSoltarInlineForm ? soltarManualChip : manualEquinoChip))
+      .trim()
+      .toUpperCase();
     if (!plaza || !chip) {
       dialogService.showWarning(
         'Indique tanto la plaza (ej. HI999) como el número de microchip oficial.',
@@ -1052,6 +1159,42 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
     const persona = (formData.personas || []).find((p) => p.id === personaId);
     if (!persona) return;
 
+    const entryFaena: 'SOLTAR' | 'RECOGER' =
+      targetFaena ?? (persona.faena === 'RECOGER' ? 'RECOGER' : 'SOLTAR');
+
+    const isDuplicateEntry = (persona.animales || []).some(
+      (a) =>
+        a.faena === entryFaena &&
+        normalizeText(a.plazaNumero) === normalizeText(plaza) &&
+        normalizeText(a.identificacionChip) === normalizeText(chip)
+    );
+    if (isDuplicateEntry) {
+      dialogService.showWarning(
+        `El animal con plaza ${plaza} y microchip ${chip} ya está añadido en ${entryFaena}.`,
+        'Animal Duplicado'
+      );
+      return;
+    }
+
+    if (entryFaena === 'SOLTAR') {
+      if (!plazaExistsInCampaign(plaza)) {
+        const targetCamp = remesa?.campana || activeCampaign;
+        void dialogService.showWarning(
+          `La plaza ${plaza} no existe en la campaña ${targetCamp}. Introduce una plaza registrada en la campaña actual.`,
+          'Plaza Inexistente'
+        );
+        return;
+      }
+      const occupant = findOccupiedPlazaConflict(persona, plaza, null);
+      if (occupant) {
+        void dialogService.showWarning(
+          formatOccupiedPlazaMessage(plaza, occupant),
+          'Plaza Ocupada'
+        );
+        return;
+      }
+    }
+
     const newAnimal: EntradaAnimal = {
       id: `ani-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       remesaId: formData.id,
@@ -1061,15 +1204,20 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
       plazaNumero: plaza,
       identificacionChip: chip,
       nombreAnimal: 'No censado',
-      faena: persona.faena === 'RECOGER' ? 'RECOGER' : 'SOLTAR',
+      faena: entryFaena,
     };
 
     handleUpdatePersona(personaId, {
       animales: [...(persona.animales || []), newAnimal],
     });
-    setManualEquinoPlaza('HI');
-    setManualEquinoChip('');
-    setShowManualEquinoForm(false);
+    if (isSoltarInlineForm) {
+      setSoltarManualPlaza('HI');
+      setSoltarManualChip('');
+    } else {
+      setManualEquinoPlaza('HI');
+      setManualEquinoChip('');
+      setShowManualEquinoForm(false);
+    }
   };
 
   // Eliminar equino de la persona
@@ -1217,17 +1365,27 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
       return null;
     }
 
-    const missingAnimalsTitular = validPersonas.find(
-      (p) =>
-        p.esTitular &&
-        (p.faena === 'SOLTAR' || p.faena === 'RECOGER') &&
-        (!p.animales || p.animales.length === 0)
-    );
+    const missingAnimalsTitular = validPersonas.find((p) => {
+      if (!p.esTitular || !requiresAnimalsFaena(p.faena)) return false;
+      if (isMixedFaena(p.faena)) {
+        const { recoger, soltar } = getPersonaAnimalesByFaena(p);
+        return recoger.length === 0 || soltar.length === 0;
+      }
+      return !p.animales || p.animales.length === 0;
+    });
     if (missingAnimalsTitular) {
-      await dialogService.showWarning(
-        `El titular "${missingAnimalsTitular.nombreApellidos}" tiene la faena ${missingAnimalsTitular.faena}, por lo que debe añadir al menos 1 animal en el Paso 4 ("Ganado y Guías") antes de guardar o descargar el documento.`,
-        'Animales Obligatorios'
-      );
+      let msg = `El titular "${missingAnimalsTitular.nombreApellidos}" tiene la faena ${missingAnimalsTitular.faena}, por lo que debe añadir al menos 1 animal en el Paso 4 ("Ganado y Guías") antes de guardar o descargar el documento.`;
+      if (isMixedFaena(missingAnimalsTitular.faena)) {
+        const { recoger, soltar } = getPersonaAnimalesByFaena(missingAnimalsTitular);
+        if (recoger.length === 0 && soltar.length === 0) {
+          msg = `El titular "${missingAnimalsTitular.nombreApellidos}" tiene la faena RECOGER Y SOLTAR, por lo que debe añadir al menos 1 animal a RECOGER y 1 animal a SOLTAR en el Paso 4 ("Ganado y Guías").`;
+        } else if (recoger.length === 0) {
+          msg = `El titular "${missingAnimalsTitular.nombreApellidos}" tiene la faena RECOGER Y SOLTAR y falta añadir al menos 1 animal a RECOGER en el Paso 4 ("Ganado y Guías").`;
+        } else {
+          msg = `El titular "${missingAnimalsTitular.nombreApellidos}" tiene la faena RECOGER Y SOLTAR y falta añadir al menos 1 animal a SOLTAR en el Paso 4 ("Ganado y Guías").`;
+        }
+      }
+      await dialogService.showWarning(msg, 'Animales Obligatorios');
       const dayIdx = activeDays.findIndex((d) => d.fecha === missingAnimalsTitular.fecha);
       if (dayIdx >= 0) setSelectedDayIndex(dayIdx);
       setActiveTitularId(missingAnimalsTitular.id);
@@ -1237,6 +1395,27 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
     }
 
     if (!validateDuplicates()) return null;
+
+    for (const p of validPersonas) {
+      if (!p.esTitular) continue;
+      const { soltar } = getPersonaAnimalesByFaena(p);
+      for (const ani of soltar) {
+        const occupant = findOccupiedPlazaConflict(p, ani.plazaNumero, ani.animalId);
+        if (occupant) {
+          await dialogService.showWarning(
+            formatOccupiedPlazaMessage(ani.plazaNumero, occupant),
+            'Plaza Ocupada'
+          );
+          const dayIdx = activeDays.findIndex((d) => d.fecha === p.fecha);
+          if (dayIdx >= 0) setSelectedDayIndex(dayIdx);
+          setActiveTitularId(p.id);
+          setWizardStep(4);
+          setActiveTab('DATOS');
+          return null;
+        }
+      }
+    }
+
     return validPersonas;
   };
 
@@ -1330,6 +1509,18 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
           `Esta solicitud ya fue ${isManual ? 'marcada manualmente como enviada' : 'enviada por correo electrónico'}` +
           `${fechaStr ? ` (${fechaStr})` : ''}.\n\nSe guardarán los cambios actuales y se enviará un nuevo correo oficial a Doñana.\n\n¿Deseas continuar con el reenvío?`,
         confirmText: 'Sí, Reenviar Correo',
+        cancelText: 'Cancelar',
+      });
+      if (!confirmed) return;
+    } else {
+      const confirmed = await dialogService.confirm({
+        title: 'Confirmar Envío a Doñana',
+        type: 'question',
+        message:
+          `¿Deseas guardar y enviar por correo electrónico oficial a Doñana la solicitud "${formData.tituloOficial}"?` +
+          (formData.diasTexto ? `\n\nJornada: ${formData.diasTexto}` : '') +
+          '\n\nSe enviará la hoja oficial .XLSX y las guías sanitarias adjuntas a los destinatarios configurados.',
+        confirmText: 'Sí, Enviar Correo',
         cancelText: 'Cancelar',
       });
       if (!confirmed) return;
@@ -1464,6 +1655,25 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
       )
       .slice(0, 10);
   }, [equinos, animalSearchQuery, animalesYaAsignados]);
+
+  // Filtrado de equinos para añadir a SOLTAR en modo mixto (permite otra res en la misma plaza que se recoge)
+  const filteredSoltarEquinos = useMemo(() => {
+    const disponibles = equinos.filter((a) => !animalesYaAsignados.idSet.has(a.id));
+
+    if (!soltarAnimalSearchQuery.trim()) {
+      return disponibles.slice(0, 10);
+    }
+    const q = soltarAnimalSearchQuery.toLowerCase().trim();
+    return disponibles
+      .filter(
+        (a) =>
+          a.plazaNumero.toLowerCase().includes(q) ||
+          a.identificacion1.toLowerCase().includes(q) ||
+          a.nombreAnimal.toLowerCase().includes(q) ||
+          a.propietario.toLowerCase().includes(q)
+      )
+      .slice(0, 10);
+  }, [equinos, soltarAnimalSearchQuery, animalesYaAsignados]);
 
   // Helper compartido para filtrar ganaderos censados disponibles en el día actual
   const filterOwnersByQuery = (query: string, includeExactName?: string) => {
@@ -1993,8 +2203,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                 setActiveTitularId(t.id);
                                 setIsTitularDropdownOpen(false);
                                 setIsAcompDropdownOpen(false);
-                                setShowOtherEquinos(false);
-                                setShowManualEquinoForm(false);
+                                resetAnimalPickerStates();
                               }}
                               className={`px-2.5 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
                                 isSelected
@@ -2223,11 +2432,16 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                             <span className="block text-xs font-bold text-gray-700">
                               Tipo de Faena <span className="text-rose-600">*</span>
                             </span>
-                            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
                               {[
                                 { value: 'REPASAR', label: 'Repasar' },
                                 { value: 'SOLTAR', label: 'Soltar (Entrada)' },
                                 { value: 'RECOGER', label: 'Recoger (Salida)' },
+                                {
+                                  value: MIXED_FAENA,
+                                  label: 'Recoger y Soltar',
+                                  title: 'Sustitución en la misma plaza o recoger de una plaza y soltar en otra',
+                                },
                                 { value: 'SANEAMIENTO', label: 'Saneamiento' },
                                 { value: 'OTRO', label: 'Otra Faena' },
                               ].map((fOption) => {
@@ -2236,6 +2450,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                   <button
                                     key={fOption.value}
                                     type="button"
+                                    title={fOption.title}
                                     disabled={readOnly}
                                     onClick={() => handleUpdatePersona(activeTitular.id, { faena: fOption.value })}
                                     className={`px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer disabled:cursor-default ${
@@ -2475,12 +2690,26 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
 
                       {/* ================= PASO 4: GANADO Y GUÍAS SANITARIAS ================= */}
                       {wizardStep === 4 && (() => {
-                        const requiresAnimals =
-                          activeTitular.faena === 'SOLTAR' || activeTitular.faena === 'RECOGER';
+                        const isMixed = isMixedFaena(activeTitular.faena);
+                        const requiresAnimals = requiresAnimalsFaena(activeTitular.faena);
+                        const { recoger: recogerAnimales, soltar: soltarAnimales } =
+                          getPersonaAnimalesByFaena(activeTitular);
+                        const uniqueRecogerPlazas = Array.from(
+                          new Set(
+                            recogerAnimales
+                              .map((a) => (a.plazaNumero || '').trim().toUpperCase())
+                              .filter(Boolean)
+                          )
+                        );
                         const ownAnimalIds = new Set(titularOwnEquinos.map((e) => e.id));
-                        const extraSelectedAnimals = (activeTitular.animales || []).filter(
+                        const baseAnimalsForRecogerSection = isMixed
+                          ? recogerAnimales
+                          : activeTitular.animales || [];
+                        const extraSelectedAnimals = baseAnimalsForRecogerSection.filter(
                           (ani) => !ani.animalId || !ownAnimalIds.has(ani.animalId)
                         );
+                        const primaryTargetFaena: 'SOLTAR' | 'RECOGER' =
+                          isMixed || activeTitular.faena === 'RECOGER' ? 'RECOGER' : 'SOLTAR';
 
                         const renderGuiaActions = (ani: EntradaAnimal) => (
                           <div className="flex items-center gap-1.5 flex-wrap">
@@ -2553,7 +2782,9 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                 <h3 className="text-sm sm:text-base font-black text-gray-900 flex items-center gap-2">
                                   <span aria-hidden="true">🐎</span>
                                   <span>
-                                    {requiresAnimals
+                                    {isMixed
+                                      ? 'Animales a Recoger y Soltar y Guías Sanitarias'
+                                      : requiresAnimals
                                       ? `Animales a ${activeTitular.faena === 'RECOGER' ? 'Recoger' : 'Soltar'} y Guías Sanitarias`
                                       : `Resumen de Faena (${activeTitular.faena})`}
                                   </span>
@@ -2577,10 +2808,30 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                 </div>
                               ) : (
                                 <div className="space-y-4">
+                                  <div
+                                    className={
+                                      isMixed
+                                        ? 'p-3.5 sm:p-4 rounded-xl border border-amber-200 bg-amber-50/30 space-y-4'
+                                        : 'space-y-4'
+                                    }
+                                  >
+                                    {isMixed && (
+                                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200/80 pb-2">
+                                        <h4 className="text-xs sm:text-sm font-black text-amber-950 uppercase tracking-wide">
+                                          1. Animales a Recoger (Salida)
+                                        </h4>
+                                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+                                          {recogerAnimales.length} seleccionado(s)
+                                        </span>
+                                      </div>
+                                    )}
+
                                   {/* Equinos sugeridos automáticamente del Titular */}
                                   <div className="space-y-2">
                                     <p className="text-xs font-bold text-gray-700">
-                                      Animales censados de {activeTitular.nombreApellidos} (marca al menos 1 si la faena es {activeTitular.faena}):
+                                      {isMixed
+                                        ? `Animales censados de ${activeTitular.nombreApellidos} (marca los que va a RECOGER):`
+                                        : `Animales censados de ${activeTitular.nombreApellidos} (marca al menos 1 si la faena es ${activeTitular.faena}):`}
                                     </p>
 
                                     {titularOwnEquinos.length === 0 ? (
@@ -2634,10 +2885,12 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                           ) : (
                                             <div className="space-y-2 max-h-72 overflow-y-auto pr-0.5">
                                               {filteredOwnAnimals.map((eq) => {
-                                                const selectedEntry = (activeTitular.animales || []).find(
+                                                const selectedEntry = baseAnimalsForRecogerSection.find(
                                                   (a) =>
                                                     a.animalId === eq.id ||
-                                                    (a.plazaNumero && normalizeText(a.plazaNumero) === normalizeText(eq.plazaNumero))
+                                                    (!a.esManual &&
+                                                      a.plazaNumero &&
+                                                      normalizeText(a.plazaNumero) === normalizeText(eq.plazaNumero))
                                                 );
                                                 const isChecked = Boolean(selectedEntry);
 
@@ -2646,7 +2899,9 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                                     key={eq.id}
                                                     className={`p-3 rounded-xl border transition flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
                                                       isChecked
-                                                        ? 'bg-emerald-50/60 border-emerald-300'
+                                                        ? isMixed
+                                                          ? 'bg-amber-50/70 border-amber-300'
+                                                          : 'bg-emerald-50/60 border-emerald-300'
                                                         : 'bg-white border-gray-200 hover:bg-gray-50'
                                                     }`}
                                                   >
@@ -2659,7 +2914,11 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                                           if (isChecked && selectedEntry) {
                                                             void handleRemoveAnimal(activeTitular.id, selectedEntry.id);
                                                           } else {
-                                                            handleAddAnimalToPersona(activeTitular.id, eq);
+                                                            handleAddAnimalToPersona(
+                                                              activeTitular.id,
+                                                              eq,
+                                                              primaryTargetFaena
+                                                            );
                                                           }
                                                         }}
                                                         className="w-4 h-4 rounded text-[#008744] border-gray-300 focus:ring-emerald-500"
@@ -2690,13 +2949,19 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                   {extraSelectedAnimals.length > 0 && (
                                     <div className="space-y-2 pt-2 border-t border-gray-100">
                                       <p className="text-xs font-bold text-gray-700">
-                                        Otros equinos añadidos a este vehículo ({extraSelectedAnimals.length}):
+                                        {isMixed
+                                          ? `Otros animales añadidos a RECOGER (${extraSelectedAnimals.length}):`
+                                          : `Otros equinos añadidos a este vehículo (${extraSelectedAnimals.length}):`}
                                       </p>
                                       <div className="space-y-2">
                                         {extraSelectedAnimals.map((ani) => (
                                           <div
                                             key={ani.id}
-                                            className="p-3 bg-emerald-50/50 border border-emerald-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                                            className={`p-3 border rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                                              isMixed
+                                                ? 'bg-amber-50/60 border-amber-200'
+                                                : 'bg-emerald-50/50 border-emerald-200'
+                                            }`}
                                           >
                                             <div className="min-w-0">
                                               <p className="text-xs sm:text-sm font-bold text-gray-900 truncate">
@@ -2742,6 +3007,8 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                         <span>
                                           {showOtherEquinos
                                             ? 'Ocultar buscador de otros equinos'
+                                            : isMixed
+                                            ? 'Añadir otro animal o no censado a RECOGER'
                                             : 'Añadir equino de otro propietario o no censado'}
                                         </span>
                                       </button>
@@ -2750,7 +3017,9 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                         <div className="mt-2.5 p-3.5 bg-gray-50 border border-gray-200 rounded-xl space-y-3">
                                           <div className="flex flex-wrap items-center justify-between gap-2">
                                             <span className="text-xs font-bold text-gray-800">
-                                              Buscar en todo el censo equino
+                                              {isMixed
+                                                ? 'Buscar en todo el censo para RECOGER'
+                                                : 'Buscar en todo el censo equino'}
                                             </span>
                                             <button
                                               type="button"
@@ -2790,10 +3059,12 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                               <div className="sm:col-span-3">
                                                 <button
                                                   type="button"
-                                                  onClick={() => handleAddManualAnimal(activeTitular.id)}
+                                                  onClick={() =>
+                                                    handleAddManualAnimal(activeTitular.id, primaryTargetFaena)
+                                                  }
                                                   className="w-full py-1.5 px-3 bg-[#008744] hover:bg-[#00743a] text-white text-xs font-bold rounded-lg transition cursor-pointer"
                                                 >
-                                                  Añadir Animal
+                                                  {isMixed ? 'Añadir a Recoger' : 'Añadir Animal'}
                                                 </button>
                                               </div>
                                             </div>
@@ -2822,7 +3093,13 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                                     <button
                                                       key={eq.id}
                                                       type="button"
-                                                      onClick={() => handleAddAnimalToPersona(activeTitular.id, eq)}
+                                                      onClick={() =>
+                                                        handleAddAnimalToPersona(
+                                                          activeTitular.id,
+                                                          eq,
+                                                          primaryTargetFaena
+                                                        )
+                                                      }
                                                       className="p-2 bg-white hover:bg-emerald-50 border border-gray-200 hover:border-emerald-300 rounded-lg text-left transition flex items-center justify-between cursor-pointer"
                                                     >
                                                       <div className="min-w-0">
@@ -2844,6 +3121,316 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                               )}
                                             </>
                                           )}
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+                                  </div>
+
+                                  {isMixed && (
+                                    <div className="p-3.5 sm:p-4 rounded-xl border border-emerald-200 bg-emerald-50/30 space-y-3.5">
+                                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200/80 pb-2">
+                                        <h4 className="text-xs sm:text-sm font-black text-emerald-950 uppercase tracking-wide">
+                                          2. Animales a Soltar (Entrada)
+                                        </h4>
+                                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300">
+                                          {soltarAnimales.length} añadido(s)
+                                        </span>
+                                      </div>
+
+                                      {soltarAnimales.length > 0 && (
+                                        <div className="space-y-2">
+                                          {soltarAnimales.map((ani) => (
+                                            <div
+                                              key={ani.id}
+                                              className="p-3 bg-white border border-emerald-300 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                                            >
+                                              <div className="min-w-0">
+                                                <p className="text-xs sm:text-sm font-bold text-gray-900 truncate">
+                                                  {ani.nombreAnimal || 'Equino'} · Plaza {ani.plazaNumero}
+                                                  {ani.propietarioNombre ? ` (${ani.propietarioNombre})` : ''}
+                                                </p>
+                                                <p className="text-[11px] text-gray-500 font-mono">
+                                                  Chip/Crotal {ani.identificacionChip}
+                                                </p>
+                                              </div>
+
+                                              <div className="flex items-center gap-2 shrink-0">
+                                                {renderGuiaActions(ani)}
+                                                {!readOnly && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => handleRemoveAnimal(activeTitular.id, ani.id)}
+                                                    className="p-1.5 text-gray-400 hover:text-rose-600 rounded-lg transition cursor-pointer"
+                                                    title="Quitar animal a soltar"
+                                                  >
+                                                    <X className="w-4 h-4" aria-hidden="true" />
+                                                  </button>
+                                                )}
+                                              </div>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+
+                                      {!readOnly && (
+                                        <div className="space-y-3">
+                                          <div className="p-3 bg-white border border-emerald-200 rounded-xl space-y-2.5">
+                                            {uniqueRecogerPlazas.length > 0 && (
+                                              <div className="flex flex-wrap items-center gap-1.5">
+                                                <span className="text-[11px] font-bold text-gray-600">
+                                                  Sustitución rápida:
+                                                </span>
+                                                {uniqueRecogerPlazas.map((plazaCode) => {
+                                                  const isSelectedPlaza =
+                                                    soltarManualPlaza.trim().toUpperCase() === plazaCode;
+                                                  return (
+                                                    <button
+                                                      key={plazaCode}
+                                                      type="button"
+                                                      onClick={() => setSoltarManualPlaza(plazaCode)}
+                                                      className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border transition cursor-pointer ${
+                                                        isSelectedPlaza
+                                                          ? 'bg-emerald-700 text-white border-emerald-700'
+                                                          : 'bg-emerald-50 text-emerald-900 border-emerald-300 hover:bg-emerald-100'
+                                                      }`}
+                                                    >
+                                                      Usar misma plaza: {plazaCode}
+                                                    </button>
+                                                  );
+                                                })}
+                                              </div>
+                                            )}
+
+                                            {(() => {
+                                              const targetCamp = remesa?.campana || activeCampaign;
+                                              const soltarPlazaTrimmed = soltarManualPlaza.trim().toUpperCase();
+                                              const hasPlazaNumber = /\d/.test(soltarPlazaTrimmed);
+                                              const existsInCampaign = hasPlazaNumber
+                                                ? plazaExistsInCampaign(soltarPlazaTrimmed)
+                                                : false;
+                                              const isSubstitutionPlaza =
+                                                existsInCampaign &&
+                                                uniqueRecogerPlazas.includes(soltarPlazaTrimmed);
+                                              const soltarPlazaConflict = existsInCampaign
+                                                ? findOccupiedPlazaConflict(
+                                                    activeTitular,
+                                                    soltarPlazaTrimmed,
+                                                    null
+                                                  )
+                                                : null;
+                                              const isMissingInCampaign =
+                                                hasPlazaNumber && !existsInCampaign;
+                                              const isSoltarPlazaValid =
+                                                existsInCampaign && !soltarPlazaConflict;
+                                              const isChipLocked = !isSoltarPlazaValid;
+                                              const canSubmitSoltar =
+                                                isSoltarPlazaValid &&
+                                                Boolean(soltarManualChip.trim());
+
+                                              return (
+                                                <>
+                                                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                                                    <div className="sm:col-span-4">
+                                                      <label className="block text-[11px] font-bold text-gray-600 mb-1">
+                                                        Nº Plaza destino (ej. HI079)
+                                                      </label>
+                                                      <input
+                                                        type="text"
+                                                        value={soltarManualPlaza}
+                                                        onChange={(e) =>
+                                                          setSoltarManualPlaza(
+                                                            e.target.value.toUpperCase()
+                                                          )
+                                                        }
+                                                        placeholder="HI079"
+                                                        className={`w-full text-xs px-2.5 py-1.5 border rounded-lg uppercase placeholder:normal-case focus:ring-2 focus:outline-none ${
+                                                          soltarPlazaConflict || isMissingInCampaign
+                                                            ? 'border-rose-400 bg-rose-50/40 text-rose-900 focus:ring-rose-500'
+                                                            : isSoltarPlazaValid
+                                                            ? 'border-emerald-400 bg-emerald-50/30 focus:ring-emerald-600'
+                                                            : 'border-gray-300 focus:ring-emerald-600'
+                                                        }`}
+                                                      />
+                                                    </div>
+                                                    <div className="sm:col-span-5">
+                                                      <label
+                                                        className={`block text-[11px] font-bold mb-1 ${
+                                                          isChipLocked
+                                                            ? 'text-gray-400'
+                                                            : 'text-gray-600'
+                                                        }`}
+                                                      >
+                                                        Microchip / Crotal del animal a soltar
+                                                      </label>
+                                                      <input
+                                                        type="text"
+                                                        disabled={isChipLocked}
+                                                        value={soltarManualChip}
+                                                        onChange={(e) =>
+                                                          setSoltarManualChip(
+                                                            e.target.value.toUpperCase()
+                                                          )
+                                                        }
+                                                        placeholder={
+                                                          isChipLocked
+                                                            ? 'Indica una plaza válida primero...'
+                                                            : '724010...'
+                                                        }
+                                                        className={`w-full text-xs px-2.5 py-1.5 border rounded-lg font-mono uppercase placeholder:normal-case focus:ring-2 focus:ring-emerald-600 focus:outline-none ${
+                                                          isChipLocked
+                                                            ? 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed'
+                                                            : 'bg-white border-gray-300'
+                                                        }`}
+                                                      />
+                                                    </div>
+                                                    <div className="sm:col-span-3">
+                                                      <button
+                                                        type="button"
+                                                        disabled={!canSubmitSoltar}
+                                                        onClick={() =>
+                                                          handleAddManualAnimal(
+                                                            activeTitular.id,
+                                                            'SOLTAR',
+                                                            { fromSoltarForm: true }
+                                                          )
+                                                        }
+                                                        className="w-full py-1.5 px-3 bg-[#008744] hover:bg-[#00743a] disabled:bg-gray-300 disabled:text-gray-500 disabled:cursor-not-allowed text-white text-xs font-bold rounded-lg transition cursor-pointer"
+                                                      >
+                                                        Añadir a Soltar
+                                                      </button>
+                                                    </div>
+                                                  </div>
+
+                                                  {isMissingInCampaign ? (
+                                                    <p className="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5 flex items-start gap-1.5">
+                                                      <AlertCircle
+                                                        className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5"
+                                                        aria-hidden="true"
+                                                      />
+                                                      <span>
+                                                        La plaza <strong>{soltarPlazaTrimmed}</strong> no existe en la campaña <strong>{targetCamp}</strong>.
+                                                      </span>
+                                                    </p>
+                                                  ) : soltarPlazaConflict ? (
+                                                    <p className="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5 flex items-start gap-1.5">
+                                                      <AlertCircle
+                                                        className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5"
+                                                        aria-hidden="true"
+                                                      />
+                                                      <span>
+                                                        Plaza <strong>{soltarPlazaTrimmed}</strong> ocupada por{' '}
+                                                        <strong>
+                                                          {soltarPlazaConflict.nombreAnimal?.trim() ||
+                                                            'Sin nombre'}
+                                                        </strong>{' '}
+                                                        ({soltarPlazaConflict.identificacion1 || 'sin chip'},
+                                                        titular:{' '}
+                                                        {soltarPlazaConflict.propietario?.trim() ||
+                                                          'sin titular'}
+                                                        ). Solo se permite si se recoge en esta misma entrada.
+                                                      </span>
+                                                    </p>
+                                                  ) : isSoltarPlazaValid ? (
+                                                    <p className="text-[11px] font-semibold text-emerald-800 flex items-center gap-1.5">
+                                                      <CheckCircle
+                                                        className="w-3.5 h-3.5 text-emerald-600 shrink-0"
+                                                        aria-hidden="true"
+                                                      />
+                                                      <span>
+                                                        Plaza <strong>{soltarPlazaTrimmed}</strong>{' '}
+                                                        {isSubstitutionPlaza
+                                                          ? 'válida (sustitución en la misma plaza). Ya puedes introducir el microchip.'
+                                                          : 'disponible en la campaña. Ya puedes introducir el microchip.'}
+                                                      </span>
+                                                    </p>
+                                                  ) : (
+                                                    <p className="text-[11px] text-gray-500">
+                                                      Introduce primero una plaza libre de la campaña o pulsa «Usar misma plaza» para desbloquear el campo microchip.
+                                                    </p>
+                                                  )}
+                                                </>
+                                              );
+                                            })()}
+                                          </div>
+
+                                          <div>
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setShowSoltarCensusSearch((prev) => !prev);
+                                                setSoltarAnimalSearchQuery('');
+                                              }}
+                                              className="text-xs font-bold text-[#008744] hover:text-emerald-900 inline-flex items-center gap-1 cursor-pointer"
+                                            >
+                                              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                                              <span>
+                                                {showSoltarCensusSearch
+                                                  ? 'Ocultar buscador del censo para soltar'
+                                                  : 'Buscar animal ya censado para soltar'}
+                                              </span>
+                                            </button>
+
+                                            {showSoltarCensusSearch && (
+                                              <div className="mt-2 p-3 bg-white border border-emerald-200 rounded-xl space-y-2.5">
+                                                <div className="relative">
+                                                  <Search
+                                                    className="w-4 h-4 text-emerald-700 absolute left-3 top-2"
+                                                    aria-hidden="true"
+                                                  />
+                                                  <input
+                                                    type="text"
+                                                    id={`fld-${autofillNonce}-soltar-ani-s`}
+                                                    name={`fld-${autofillNonce}-soltar-ani-s`}
+                                                    autoComplete="one-time-code"
+                                                    data-lpignore="true"
+                                                    data-form-type="other"
+                                                    spellCheck={false}
+                                                    value={soltarAnimalSearchQuery}
+                                                    onChange={(e) => setSoltarAnimalSearchQuery(e.target.value)}
+                                                    placeholder="Buscar por Plaza, Microchip/Crotal, Nombre o Propietario..."
+                                                    className="w-full text-xs pl-9 pr-3 py-1.5 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-600"
+                                                  />
+                                                </div>
+
+                                                {filteredSoltarEquinos.length > 0 ? (
+                                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto">
+                                                    {filteredSoltarEquinos.map((eq) => (
+                                                      <button
+                                                        key={eq.id}
+                                                        type="button"
+                                                        onClick={() =>
+                                                          handleAddAnimalToPersona(
+                                                            activeTitular.id,
+                                                            eq,
+                                                            'SOLTAR'
+                                                          )
+                                                        }
+                                                        className="p-2 bg-gray-50 hover:bg-emerald-50 border border-gray-200 hover:border-emerald-300 rounded-lg text-left transition flex items-center justify-between cursor-pointer"
+                                                      >
+                                                        <div className="min-w-0">
+                                                          <p className="text-xs font-bold text-gray-900 truncate">
+                                                            {eq.plazaNumero} · {eq.nombreAnimal || 'Sin nombre'}
+                                                          </p>
+                                                          <p className="text-[10px] text-gray-500 font-mono truncate">
+                                                            {eq.identificacion1} · {eq.propietario}
+                                                          </p>
+                                                        </div>
+                                                        <Plus
+                                                          className="w-4 h-4 text-emerald-700 shrink-0"
+                                                          aria-hidden="true"
+                                                        />
+                                                      </button>
+                                                    ))}
+                                                  </div>
+                                                ) : (
+                                                  <p className="text-xs text-gray-500 italic">
+                                                    No hay animales disponibles con ese criterio.
+                                                  </p>
+                                                )}
+                                              </div>
+                                            )}
+                                          </div>
                                         </div>
                                       )}
                                     </div>
@@ -2895,13 +3482,18 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
           ) : (
             /* Vista Previa Oficial XLSX */
             <div className="space-y-4">
-              {cleanedPersonasForPreview.some(
-                (p) => p.esTitular && (p.faena === 'SOLTAR' || p.faena === 'RECOGER') && (!p.animales || p.animales.length === 0)
-              ) && (
+              {cleanedPersonasForPreview.some((p) => {
+                if (!p.esTitular || !requiresAnimalsFaena(p.faena)) return false;
+                if (isMixedFaena(p.faena)) {
+                  const { recoger, soltar } = getPersonaAnimalesByFaena(p);
+                  return recoger.length === 0 || soltar.length === 0;
+                }
+                return !p.animales || p.animales.length === 0;
+              }) && (
                 <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-900 font-semibold flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
                   <span>
-                    Hay titulares con faena SOLTAR o RECOGER sin animales asignados. Añade al menos 1 animal en el Paso 4 para que aparezca el conteo y sus plazas/chips antes de guardar o descargar.
+                    Hay titulares con faena SOLTAR, RECOGER o RECOGER Y SOLTAR sin todos los animales asignados. Completa el Paso 4 para que aparezca el conteo y sus plazas/chips antes de guardar o descargar.
                   </span>
                 </div>
               )}
@@ -2972,23 +3564,9 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                               : '';
                             const dniStr = p ? (p.dni || ownerDni).toUpperCase() : '';
                             const nombreStr = p ? (p.nombreApellidos || '').toUpperCase() : '';
-                            const baseFaena = p ? (p.faena || 'REPASAR').toUpperCase() : '';
-                            const animalCount = p?.animales?.length || 0;
-                            const faenaStr = !p
-                              ? ''
-                              : p.esTitular
-                              ? (baseFaena === 'RECOGER' || baseFaena === 'SOLTAR') && animalCount > 0
-                                ? `${baseFaena} ${animalCount}`
-                                : baseFaena
-                              : 'ACOMPAÑANDO';
-                            const plazasStr =
-                              p && p.esTitular && p.animales?.length
-                                ? p.animales.map((a) => (a.plazaNumero || '').toUpperCase()).filter(Boolean).join(' ')
-                                : '';
-                            const chipsStr =
-                              p && p.esTitular && p.animales?.length
-                                ? p.animales.map((a) => a.identificacionChip || '').filter(Boolean).join(' ')
-                                : '';
+                            const faenaStr = p ? formatFaenaXlsx(p) : '';
+                            const plazasStr = p ? formatPlazasXlsx(p) : '';
+                            const chipsStr = p ? formatChipsXlsx(p) : '';
                             const rawMat = p ? (p.matriculas || '').trim().toUpperCase() : '';
                             const matFormatted = rawMat
                               ? rawMat.startsWith('MATRICULA')
@@ -3010,9 +3588,9 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                                 <td className="p-2 border-r-2 border-gray-800">{group.diaLabel}</td>
                                 <td className="p-2 border-r-2 border-gray-800 font-mono text-[11px]">{dniStr}</td>
                                 <td className="p-2 border-r-2 border-gray-800 font-medium">{nombreStr}</td>
-                                <td className="p-2 border-r-2 border-gray-800 font-medium">{faenaStr}</td>
-                                <td className="p-2 border-r-2 border-gray-800 font-mono text-[11px]">{plazasStr}</td>
-                                <td className="p-2 border-r-2 border-gray-800 font-mono text-[11px]">{chipsStr}</td>
+                                <td className="p-2 border-r-2 border-gray-800 font-medium whitespace-pre-line align-middle">{faenaStr}</td>
+                                <td className="p-2 border-r-2 border-gray-800 font-mono text-[11px] whitespace-pre-line align-middle">{plazasStr}</td>
+                                <td className="p-2 border-r-2 border-gray-800 font-mono text-[11px] whitespace-pre-line align-middle">{chipsStr}</td>
                                 <td className="p-2 border-r-2 border-gray-800">MARISMA DE HINOJOS</td>
                                 <td className="p-2 text-center font-bold text-[11px] text-gray-800">{obsStr}</td>
                               </tr>

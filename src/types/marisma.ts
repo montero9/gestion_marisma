@@ -226,7 +226,7 @@ export interface EntradaPersona {
   dni?: string;
   nombreApellidos: string;
   ownerId?: string | null;
-  faena: string; // 'REPASAR' | 'SOLTAR' | 'RECOGER' | custom
+  faena: string; // 'REPASAR' | 'SOLTAR' | 'RECOGER' | 'RECOGER_SOLTAR' | custom
   finca: string; // 'MARISMA DE HINOJOS'
   matriculas?: string;
   telefono?: string;

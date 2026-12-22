@@ -176,6 +176,7 @@ export const EntradaConsultaPersonaModal: React.FC<EntradaConsultaPersonaModalPr
     let repasoCount = 0;
     let soltarCount = 0;
     let recogerCount = 0;
+    let mixtaCount = 0;
     const animalesMovilizados: {
       plaza: string;
       chip: string;
@@ -191,6 +192,7 @@ export const EntradaConsultaPersonaModal: React.FC<EntradaConsultaPersonaModalPr
       if (item.persona.faena === 'REPASAR') repasoCount++;
       else if (item.persona.faena === 'SOLTAR') soltarCount++;
       else if (item.persona.faena === 'RECOGER') recogerCount++;
+      else if (item.persona.faena === 'RECOGER_SOLTAR') mixtaCount++;
 
       if (item.persona.animales) {
         for (const ani of item.persona.animales) {
@@ -212,6 +214,7 @@ export const EntradaConsultaPersonaModal: React.FC<EntradaConsultaPersonaModalPr
       repasoCount,
       soltarCount,
       recogerCount,
+      mixtaCount,
       animalesCount: animalesMovilizados.length,
       animalesMovilizados,
     };
@@ -427,6 +430,7 @@ export const EntradaConsultaPersonaModal: React.FC<EntradaConsultaPersonaModalPr
                   <option value="REPASAR">Solo Repasar (Revisión)</option>
                   <option value="SOLTAR">Solo Sueltas</option>
                   <option value="RECOGER">Solo Recogidas</option>
+                  <option value="RECOGER_SOLTAR">Recoger y Soltar</option>
                 </select>
               </div>
 
@@ -519,6 +523,11 @@ export const EntradaConsultaPersonaModal: React.FC<EntradaConsultaPersonaModalPr
                   <span className="text-amber-700">
                     Recogidas: <strong>{metrics.recogerCount}</strong>
                   </span>
+                  {metrics.mixtaCount > 0 && (
+                    <span className="text-indigo-700">
+                      Recoger y Soltar: <strong>{metrics.mixtaCount}</strong>
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -579,10 +588,12 @@ export const EntradaConsultaPersonaModal: React.FC<EntradaConsultaPersonaModalPr
                                     ? 'text-emerald-700'
                                     : p.faena === 'RECOGER'
                                     ? 'text-amber-700'
+                                    : p.faena === 'RECOGER_SOLTAR'
+                                    ? 'text-indigo-700'
                                     : 'text-gray-700'
                                 }`}
                               >
-                                {p.faena}
+                                {p.faena === 'RECOGER_SOLTAR' ? 'RECOGER Y SOLTAR' : p.faena}
                               </span>
                             </td>
                             <td className="p-2.5 print:py-2 print:px-1.5 align-middle break-words">
@@ -591,8 +602,15 @@ export const EntradaConsultaPersonaModal: React.FC<EntradaConsultaPersonaModalPr
                                   {p.animales.map((ani) => (
                                     <span
                                       key={ani.id}
-                                      className="inline-block text-[10px] print:text-[9px] bg-emerald-50 text-emerald-950 border border-emerald-200 px-1.5 py-0.5 rounded mr-1 mb-0.5"
+                                      className={`inline-block text-[10px] print:text-[9px] border px-1.5 py-0.5 rounded mr-1 mb-0.5 ${
+                                        p.faena === 'RECOGER_SOLTAR' && ani.faena === 'RECOGER'
+                                          ? 'bg-amber-50 text-amber-950 border-amber-200'
+                                          : 'bg-emerald-50 text-emerald-950 border-emerald-200'
+                                      }`}
                                     >
+                                      {p.faena === 'RECOGER_SOLTAR'
+                                        ? `${ani.faena === 'RECOGER' ? 'R' : 'S'}: `
+                                        : ''}
                                       {ani.plazaNumero} ({ani.identificacionChip})
                                     </span>
                                   ))}

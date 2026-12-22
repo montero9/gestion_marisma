@@ -3,7 +3,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
 import { EntradaRemesa, EntradaPersona } from '../../src/types/marisma.js';
+import {
+  formatFaenaXlsx,
+  formatPlazasXlsx,
+  formatChipsXlsx,
+  countWrappedLines,
+} from '../../src/utils/entradaFormatting.js';
 import { PLANTILLA_ENTRADAS_XLSX_BASE64 } from '../templates/embeddedTemplates.js';
+
+export { formatFaenaXlsx, formatPlazasXlsx, formatChipsXlsx };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -65,38 +73,6 @@ function getDiaSemanaFromDate(dateStr: string): string {
   const [y, m, d] = dateStr.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
   return WEEKDAY_NAMES_UPPER[dt.getUTCDay()] || '';
-}
-
-export function formatFaenaXlsx(persona: EntradaPersona): string {
-  if (!persona.esTitular) {
-    return 'ACOMPAÑANDO';
-  }
-  const baseFaena = (persona.faena || 'REPASAR').trim().toUpperCase();
-  const count = persona.animales?.length || 0;
-  if ((baseFaena === 'RECOGER' || baseFaena === 'SOLTAR') && count > 0) {
-    return `${baseFaena} ${count}`;
-  }
-  return baseFaena;
-}
-
-export function formatPlazasXlsx(persona: EntradaPersona): string {
-  if (!persona.esTitular || !persona.animales || persona.animales.length === 0) {
-    return '';
-  }
-  return persona.animales
-    .map((a) => (a.plazaNumero || '').trim().toUpperCase())
-    .filter(Boolean)
-    .join(' ');
-}
-
-export function formatChipsXlsx(persona: EntradaPersona): string {
-  if (!persona.esTitular || !persona.animales || persona.animales.length === 0) {
-    return '';
-  }
-  return persona.animales
-    .map((a) => (a.identificacionChip || '').trim())
-    .filter(Boolean)
-    .join(' ');
 }
 
 export function formatObservacionesXlsx(persona: EntradaPersona): string {
@@ -249,12 +225,19 @@ export async function generateEntradaXlsx(
       const fincaVal = 'MARISMA DE HINOJOS';
       const obsVal = persona ? formatObservacionesXlsx(persona) : '';
 
-      // Ajustar alto de fila cuando hay múltiples microchips, plazas o texto largo
-      const approxChipLines = chipVal ? Math.max(1, Math.ceil(chipVal.length / 20)) : 1;
-      const approxPlazaLines = plazaVal ? Math.max(1, Math.ceil(plazaVal.length / 10)) : 1;
-      const approxNameLines = nombreVal ? Math.max(1, Math.ceil(nombreVal.length / 36)) : 1;
-      const approxObsLines = obsVal ? Math.max(1, Math.ceil(obsVal.length / 55)) : 1;
-      const maxLines = Math.max(approxChipLines, approxPlazaLines, approxNameLines, approxObsLines);
+      // Ajustar alto de fila cuando hay múltiples microchips, plazas, faena mixta o texto largo (respetando saltos de línea \n)
+      const approxFaenaLines = countWrappedLines(faenaVal, 18);
+      const approxChipLines = countWrappedLines(chipVal, 18);
+      const approxPlazaLines = countWrappedLines(plazaVal, 10);
+      const approxNameLines = countWrappedLines(nombreVal, 36);
+      const approxObsLines = countWrappedLines(obsVal, 55);
+      const maxLines = Math.max(
+        approxFaenaLines,
+        approxChipLines,
+        approxPlazaLines,
+        approxNameLines,
+        approxObsLines
+      );
       const rowHeight = maxLines > 1 ? Math.max(18 * maxLines, 26) : 15;
       const customHeightAttr = maxLines > 1 ? 'true' : 'false';
 

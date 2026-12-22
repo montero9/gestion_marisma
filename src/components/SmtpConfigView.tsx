@@ -80,17 +80,29 @@ export const SmtpConfigView: React.FC = () => {
   };
 
   const handleTestConnection = async () => {
+    const recipient = testRecipient.trim();
+    if (recipient) {
+      const confirmed = await dialogService.confirm({
+        title: 'Confirmar Envío de Correo de Prueba',
+        type: 'question',
+        message: `¿Deseas verificar la conexión SMTP y enviar un correo de prueba a "${recipient}"?`,
+        confirmText: 'Sí, Enviar Prueba',
+        cancelText: 'Cancelar',
+      });
+      if (!confirmed) return;
+    }
+
     setIsTesting(true);
     setTestResult(null);
     try {
       const result = await ApiService.testSmtpConfig({
         ...config,
-        testRecipient: testRecipient.trim() || undefined,
+        testRecipient: recipient || undefined,
       });
       setTestResult({
         success: true,
-        message: testRecipient.trim()
-          ? `Conexión verificada con éxito y correo de prueba enviado a ${testRecipient.trim()}`
+        message: recipient
+          ? `Conexión verificada con éxito y correo de prueba enviado a ${recipient}`
           : 'Conexión con el servidor SMTP establecida correctamente.',
       });
     } catch (err: any) {

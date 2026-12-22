@@ -187,8 +187,10 @@ export const dataAdapter = {
     await this.saveCampaign(nombre, setActiveImmediately !== false ? 1 : 0);
 
     // 2. Traspasar propietarios / ganaderos
+    // Si se recibe un array explícito (aunque esté vacío []), se respeta tal cual
+    // para permitir crear campañas limpias sin hacer fallback al clonado completo.
     let ownersToInsert: any[] = [];
-    if (Array.isArray(selectedOwners) && selectedOwners.length > 0) {
+    if (Array.isArray(selectedOwners)) {
       ownersToInsert = selectedOwners.map((ow) => ({
         id: `own-${Date.now()}-${Math.round(Math.random() * 1000000)}`,
         campana: nombre,
@@ -228,8 +230,9 @@ export const dataAdapter = {
     }
 
     // 3. Traspasar animales
+    // Si se recibe un array explícito (aunque esté vacío []), se respeta tal cual.
     let animalsToProcess: any[] = [];
-    if (Array.isArray(selectedAnimals) && selectedAnimals.length > 0) {
+    if (Array.isArray(selectedAnimals)) {
       animalsToProcess = selectedAnimals;
     } else if (cloneFromCampaign) {
       animalsToProcess = await this.getAnimals(cloneFromCampaign);

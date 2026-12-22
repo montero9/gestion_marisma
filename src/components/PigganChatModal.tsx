@@ -235,7 +235,7 @@ const HydratedChatTableView: React.FC<{
             className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#008744] hover:bg-emerald-700 text-[10px] font-bold text-white transition"
           >
             <Download className="w-3 h-3" />
-            <span>Excel/CSV</span>
+            <span>Excel</span>
           </button>
         </div>
       </div>

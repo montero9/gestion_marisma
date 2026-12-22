@@ -15,6 +15,7 @@ import { OwnersView } from './components/OwnersView';
 import { StallionsView } from './components/StallionsView';
 import { HistoryMovementsView } from './components/HistoryMovementsView';
 import { EntradasView } from './components/EntradasView';
+import { PigganView, PigganTopTab, PigganSpeciesSubTab } from './components/PigganView';
 import { SettingsView, SettingsSection } from './components/SettingsView';
 import { LoginModal } from './components/LoginModal';
 import { AssignPlazaModal } from './components/AssignPlazaModal';
@@ -45,6 +46,12 @@ export default function App() {
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(
     initialRoute.tab === 'AJUSTES' ? (initialRoute.settingsSection || 'ESTADISTICAS') : 'ESTADISTICAS'
   );
+  const [pigganTab, setPigganTab] = useState<PigganTopTab>(
+    initialRoute.tab === 'PIGGAN' ? (initialRoute.pigganTab || 'EQUINO') : 'EQUINO'
+  );
+  const [pigganSubTab, setPigganSubTab] = useState<PigganSpeciesSubTab>(
+    initialRoute.tab === 'PIGGAN' ? (initialRoute.pigganSubTab || 'COMPARATIVA') : 'COMPARATIVA'
+  );
 
   // Escuchar flechas Atrás y Adelante del navegador (popstate)
   useEffect(() => {
@@ -55,6 +62,11 @@ export default function App() {
         setEquinoSubView(state.subView || 'TABLA');
       } else if (state.tab === 'BOVINO') {
         setBovinoSubView(state.subView || 'TABLA');
+      } else if (state.tab === 'PIGGAN') {
+        setPigganTab(state.pigganTab || 'EQUINO');
+        if (state.pigganSubTab) {
+          setPigganSubTab(state.pigganSubTab);
+        }
       } else if (state.tab === 'AJUSTES') {
         setSettingsSection(state.settingsSection || 'ESTADISTICAS');
       }
@@ -71,12 +83,17 @@ export default function App() {
         tab: currentTab,
         subView: currentTab === 'EQUINO' ? equinoSubView : currentTab === 'BOVINO' ? bovinoSubView : undefined,
         settingsSection: currentTab === 'AJUSTES' ? settingsSection : undefined,
+        pigganTab: currentTab === 'PIGGAN' ? pigganTab : undefined,
+        pigganSubTab: currentTab === 'PIGGAN' && pigganTab !== 'CONFIG_IA' ? pigganSubTab : undefined,
       },
       true
     );
   }, []);
 
   const handleSelectTab = (tab: NavTab) => {
+    if (tab === 'PIGGAN' && currentUser && currentUser.rol !== 'ADMINISTRADOR') {
+      return;
+    }
     setCurrentTab(tab);
     let subView: SubView = 'TABLA';
     let sec = settingsSection;
@@ -93,6 +110,8 @@ export default function App() {
       tab,
       subView: (tab === 'EQUINO' || tab === 'BOVINO') ? subView : undefined,
       settingsSection: tab === 'AJUSTES' ? sec : undefined,
+      pigganTab: tab === 'PIGGAN' ? pigganTab : undefined,
+      pigganSubTab: tab === 'PIGGAN' && pigganTab !== 'CONFIG_IA' ? pigganSubTab : undefined,
     });
   };
 
@@ -101,6 +120,24 @@ export default function App() {
     updateBrowserUrl({
       tab: 'AJUSTES',
       settingsSection: sec,
+    });
+  };
+
+  const handleSelectPigganTab = (nextTab: PigganTopTab) => {
+    setPigganTab(nextTab);
+    updateBrowserUrl({
+      tab: 'PIGGAN',
+      pigganTab: nextTab,
+      pigganSubTab: nextTab !== 'CONFIG_IA' ? pigganSubTab : undefined,
+    });
+  };
+
+  const handleSelectPigganSubTab = (nextSubTab: PigganSpeciesSubTab) => {
+    setPigganSubTab(nextSubTab);
+    updateBrowserUrl({
+      tab: 'PIGGAN',
+      pigganTab,
+      pigganSubTab: pigganTab !== 'CONFIG_IA' ? nextSubTab : undefined,
     });
   };
   const [stallionsInitialType, setStallionsInitialType] = useState<'TODOS' | 'EQUINO' | 'BOVINO'>('TODOS');
@@ -877,6 +914,11 @@ export default function App() {
     }
     // Si el usuario que inicia sesión es de solo lectura (CONSULTA), nos aseguramos de que no mantenga subsecciones de administración
     if (user.rol !== 'ADMINISTRADOR') {
+      if (currentTab === 'PIGGAN') {
+        setCurrentTab('EQUINO');
+        setEquinoSubView('TABLA');
+        updateBrowserUrl({ tab: 'EQUINO', subView: 'TABLA' }, true);
+      }
       try {
         localStorage.setItem('marisma_settings_section', 'ESTADISTICAS');
       } catch {}
@@ -931,6 +973,14 @@ export default function App() {
       }
     }
   };
+
+  useEffect(() => {
+    if (currentUser && currentUser.rol !== 'ADMINISTRADOR' && currentTab === 'PIGGAN') {
+      setCurrentTab('EQUINO');
+      setEquinoSubView('TABLA');
+      updateBrowserUrl({ tab: 'EQUINO', subView: 'TABLA' }, true);
+    }
+  }, [currentUser, currentTab]);
 
   if (isLoading) {
     return (
@@ -1164,6 +1214,22 @@ export default function App() {
                 notifyTabsDataChanged(['animals']);
               } catch {}
             }}
+          />
+        )}
+
+        {/* TAB: PIGGAN */}
+        {currentTab === 'PIGGAN' && currentUser.rol === 'ADMINISTRADOR' && (
+          <PigganView
+            animals={animals}
+            owners={owners}
+            stallions={stallions}
+            associations={associations}
+            campaigns={campaigns}
+            activeCampaign={activeCampaign}
+            activeTab={pigganTab}
+            onTabChange={handleSelectPigganTab}
+            activeSubTab={pigganSubTab}
+            onSubTabChange={handleSelectPigganSubTab}
           />
         )}
 

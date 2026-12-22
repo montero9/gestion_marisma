@@ -1,5 +1,6 @@
 import { NavTab } from '../components/Header';
 import { SettingsSection } from '../components/SettingsView';
+import { PigganTopTab, PigganSpeciesSubTab } from '../components/PigganView';
 
 export type SubView = 'TABLA' | 'SEMENTALES';
 
@@ -7,6 +8,8 @@ export interface RouteState {
   tab: NavTab;
   subView?: SubView;
   settingsSection?: SettingsSection;
+  pigganTab?: PigganTopTab;
+  pigganSubTab?: PigganSpeciesSubTab;
 }
 
 const SESSION_KEY = 'marisma_session_active_v1';
@@ -43,17 +46,42 @@ export const pathToRouteState = (pathname: string): RouteState => {
     return { tab: 'ENTRADAS' };
   }
 
-  // 5. Historial y Expedientes
+  // 5. Módulo PIGGAN (también acepta /ajustes/piggan por retrocompatibilidad)
+  if (cleanPath === '/piggan/ia' || cleanPath === '/piggan/config-ia') {
+    return { tab: 'PIGGAN', pigganTab: 'CONFIG_IA' };
+  }
+  if (cleanPath === '/piggan/bovino/estadisticas' || cleanPath === '/piggan/bovinos/estadisticas') {
+    return { tab: 'PIGGAN', pigganTab: 'BOVINO', pigganSubTab: 'ESTADISTICAS_PDF' };
+  }
+  if (cleanPath === '/piggan/bovino/listado' || cleanPath === '/piggan/bovinos/listado') {
+    return { tab: 'PIGGAN', pigganTab: 'BOVINO', pigganSubTab: 'LISTADO' };
+  }
+  if (cleanPath === '/piggan/bovino' || cleanPath === '/piggan/bovinos') {
+    return { tab: 'PIGGAN', pigganTab: 'BOVINO', pigganSubTab: 'COMPARATIVA' };
+  }
+  if (cleanPath === '/piggan/equino/estadisticas' || cleanPath === '/piggan/equinos/estadisticas') {
+    return { tab: 'PIGGAN', pigganTab: 'EQUINO', pigganSubTab: 'ESTADISTICAS_PDF' };
+  }
+  if (cleanPath === '/piggan/equino/listado' || cleanPath === '/piggan/equinos/listado') {
+    return { tab: 'PIGGAN', pigganTab: 'EQUINO', pigganSubTab: 'LISTADO' };
+  }
+  if (
+    cleanPath === '/piggan' ||
+    cleanPath === '/piggan/equino' ||
+    cleanPath === '/piggan/equinos' ||
+    cleanPath === '/ajustes/piggan'
+  ) {
+    return { tab: 'PIGGAN', pigganTab: 'EQUINO', pigganSubTab: 'COMPARATIVA' };
+  }
+
+  // 6. Historial y Expedientes
   if (cleanPath === '/historico' || cleanPath === '/expedientes') {
     return { tab: 'HISTORICO' };
   }
 
-  // 6. Panel de Ajustes y sus subsecciones
+  // 7. Panel de Ajustes y sus subsecciones
   if (cleanPath === '/ajustes/estadisticas') {
     return { tab: 'AJUSTES', settingsSection: 'ESTADISTICAS' };
-  }
-  if (cleanPath === '/ajustes/piggan') {
-    return { tab: 'AJUSTES', settingsSection: 'PIGGAN' };
   }
   if (cleanPath === '/ajustes/campanas' || cleanPath === '/ajustes/campañas') {
     return { tab: 'AJUSTES', settingsSection: 'CAMPANAS' };
@@ -91,12 +119,26 @@ export const routeStateToPath = (state: RouteState): string => {
       return '/ganaderos';
     case 'ENTRADAS':
       return '/entradas';
+    case 'PIGGAN': {
+      if (state.pigganTab === 'CONFIG_IA') {
+        return '/piggan/ia';
+      }
+      const speciesSlug = state.pigganTab === 'BOVINO' ? 'bovino' : 'equino';
+      if (state.pigganSubTab === 'ESTADISTICAS_PDF') {
+        return `/piggan/${speciesSlug}/estadisticas`;
+      }
+      if (state.pigganSubTab === 'LISTADO') {
+        return `/piggan/${speciesSlug}/listado`;
+      }
+      if (state.pigganTab === 'BOVINO') {
+        return '/piggan/bovino';
+      }
+      return '/piggan';
+    }
     case 'HISTORICO':
       return '/historico';
     case 'AJUSTES': {
       switch (state.settingsSection) {
-        case 'PIGGAN':
-          return '/ajustes/piggan';
         case 'CAMPANAS':
         case 'CAMPANAS_BACKUP':
           return '/ajustes/campanas';

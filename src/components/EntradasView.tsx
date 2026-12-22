@@ -220,6 +220,18 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
         cancelText: 'Cancelar',
       });
       if (!confirmed) return;
+    } else {
+      const confirmed = await dialogService.confirm({
+        title: 'Confirmar Envío a Doñana',
+        type: 'question',
+        message:
+          `¿Deseas enviar por correo electrónico oficial a Doñana la solicitud "${remesa.tituloOficial}"?` +
+          (remesa.diasTexto ? `\n\nJornada: ${remesa.diasTexto}` : '') +
+          '\n\nSe enviará la hoja oficial .XLSX y las guías sanitarias adjuntas a los destinatarios configurados.',
+        confirmText: 'Sí, Enviar Correo',
+        cancelText: 'Cancelar',
+      });
+      if (!confirmed) return;
     }
 
     setProcessingId(remesa.id);
@@ -481,6 +493,7 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
             const countRepasar = personas.filter((p) => p.esTitular && p.faena === 'REPASAR').length;
             const countSoltar = personas.filter((p) => p.esTitular && p.faena === 'SOLTAR').length;
             const countRecoger = personas.filter((p) => p.esTitular && p.faena === 'RECOGER').length;
+            const countMixta = personas.filter((p) => p.esTitular && p.faena === 'RECOGER_SOLTAR').length;
             const countAcompanantes = personas.filter((p) => !p.esTitular).length;
 
             const isProcessing = processingId === remesa.id;
@@ -588,6 +601,11 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
                       <span aria-hidden="true">🐎 </span>{countRecoger} recoger
                     </span>
                   )}
+                  {countMixta > 0 && (
+                    <span className="bg-indigo-50 text-indigo-900 font-semibold px-2 py-1 rounded-md">
+                      <span aria-hidden="true">⇄ </span>{countMixta} rec./solt.
+                    </span>
+                  )}
                 </button>
 
                 {/* Bloque Derecho: Botonera de Acciones compacta */}
@@ -651,7 +669,7 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
                               ? hasChangesAfterSent(remesa)
                                 ? 'Reenviar versión modificada por correo a Doñana'
                                 : 'Reenviar a Doñana (solicitará confirmación)'
-                              : 'Enviar a Doñana'
+                              : 'Enviar a Doñana (solicitará confirmación)'
                           }
                         >
                           {isProcessing ? (

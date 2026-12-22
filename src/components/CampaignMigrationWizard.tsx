@@ -31,7 +31,7 @@ export interface CampaignMigrationWizardProps {
   onClose: () => void;
   onConfirm: (data: {
     nombre: string;
-    cloneFromCampaign: string;
+    cloneFromCampaign?: string;
     selectedOwners: Owner[];
     selectedAnimals: any[];
     setActiveImmediately: boolean;
@@ -79,8 +79,9 @@ export const CampaignMigrationWizard: React.FC<CampaignMigrationWizardProps> = (
   const [sourceCampaign, setSourceCampaign] = useState(activeCampaign || campaigns[0] || '2025-2026');
   const [setActiveImmediately, setSetActiveImmediately] = useState(true);
 
-  // Owners from source campaign
+  // Owners from source campaign (empty when creating a clean campaign)
   const sourceOwners = useMemo(() => {
+    if (!sourceCampaign) return [];
     return owners.filter((o) => !o.campana || o.campana === sourceCampaign);
   }, [owners, sourceCampaign]);
 
@@ -96,6 +97,12 @@ export const CampaignMigrationWizard: React.FC<CampaignMigrationWizardProps> = (
   // Re-sync owner states if sourceCampaign changes
   const handleSourceCampaignChange = (newSource: string) => {
     setSourceCampaign(newSource);
+    setErrorMessage(null);
+    if (!newSource) {
+      setOwnerStates(new Map());
+      setAnimalStates(new Map());
+      return;
+    }
     const newSourceOwners = owners.filter((o) => !o.campana || o.campana === newSource);
     const map = new Map<string, { selected: boolean; asociacion: string }>();
     newSourceOwners.forEach((o) => {
@@ -153,8 +160,9 @@ export const CampaignMigrationWizard: React.FC<CampaignMigrationWizardProps> = (
     return selectedOwnersList.map((o) => o.nombreCompleto);
   }, [selectedOwnersList]);
 
-  // Animals from source campaign
+  // Animals from source campaign (empty when creating a clean campaign)
   const sourceAnimals = useMemo(() => {
+    if (!sourceCampaign) return [];
     return animals.filter((a) => a.campana === sourceCampaign && !a.esPlazaVacante);
   }, [animals, sourceCampaign]);
 
@@ -440,35 +448,43 @@ export const CampaignMigrationWizard: React.FC<CampaignMigrationWizardProps> = (
     return map;
   }, [animalStates]);
 
-  // Validate step 1 before proceeding to step 2
-  const handleProceedToStep2 = () => {
+  const isCleanCreation = summary.ownersCount === 0 && summary.totalSelected === 0;
+
+  // Validate step 1 fields (name uniqueness and required associations on selected owners)
+  const validateStep1 = (): boolean => {
     setErrorMessage(null);
     if (!newCampaignName.trim()) {
       setErrorMessage('Debe introducir el nombre de la nueva campaña (ej. 2028-2029).');
-      return;
+      return false;
     }
     const cleanName = newCampaignName.trim();
     if (campaigns.some((c) => c.toLowerCase() === cleanName.toLowerCase())) {
       setErrorMessage(`La campaña "${cleanName}" ya existe en el sistema. Elija otro nombre.`);
-      return;
-    }
-    if (selectedOwnersList.length === 0) {
-      setErrorMessage('Debe seleccionar al menos un ganadero para la nueva campaña.');
-      return;
+      return false;
     }
     const ownersWithoutAsoc = selectedOwnersList.filter((o) => !o.asociacion || !o.asociacion.trim());
     if (ownersWithoutAsoc.length > 0) {
       setErrorMessage(
         `Hay ${ownersWithoutAsoc.length} ganadero(s) seleccionado(s) sin asociación asignada (${ownersWithoutAsoc.map((o) => o.nombreCompleto).slice(0, 3).join(', ')}${ownersWithoutAsoc.length > 3 ? '...' : ''}). Debe asignarles una asociación para continuar.`
       );
+      return false;
+    }
+    return true;
+  };
+
+  // Validate step 1 before proceeding to step 2 (or step 3 if no source campaign selected)
+  const handleProceedToStep2 = () => {
+    if (!validateStep1()) return;
+    if (!sourceCampaign) {
+      setCurrentStep(3);
       return;
     }
     setCurrentStep(2);
   };
 
-  // Validate step 2 before proceeding to step 3
+  // Validate steps before proceeding to step 3
   const handleProceedToStep3 = () => {
-    setErrorMessage(null);
+    if (!validateStep1()) return;
     if (summary.orphans > 0) {
       setErrorMessage(
         `Hay ${summary.orphans} animal(es) seleccionados con un titular que no continuará en la nueva campaña. Debe reasignarlos a un titular activo o desmarcarlos.`
@@ -517,7 +533,7 @@ export const CampaignMigrationWizard: React.FC<CampaignMigrationWizardProps> = (
 
       await onConfirm({
         nombre: newCampaignName.trim(),
-        cloneFromCampaign: sourceCampaign,
+        cloneFromCampaign: sourceCampaign && !isCleanCreation ? sourceCampaign : undefined,
         selectedOwners: selectedOwnersList,
         selectedAnimals: animalsToTransfer,
         setActiveImmediately,
@@ -585,8 +601,11 @@ export const CampaignMigrationWizard: React.FC<CampaignMigrationWizardProps> = (
           <button
             type="button"
             onClick={() => handleProceedToStep2()}
+            disabled={!sourceCampaign}
             className={`p-3.5 rounded-xl border text-left transition flex items-center gap-3 ${
-              currentStep === 2
+              !sourceCampaign
+                ? 'bg-gray-50 border-gray-200 text-gray-400 opacity-60 cursor-not-allowed'
+                : currentStep === 2
                 ? 'bg-emerald-50 border-emerald-400 text-emerald-950 shadow-xs'
                 : 'bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100'
             }`}
@@ -599,8 +618,12 @@ export const CampaignMigrationWizard: React.FC<CampaignMigrationWizardProps> = (
               2
             </div>
             <div>
-              <div className="text-xs font-bold uppercase tracking-wider">Paso 2 (Principal)</div>
-              <div className="text-sm font-extrabold text-gray-900">Censo de Animales</div>
+              <div className="text-xs font-bold uppercase tracking-wider">
+                {!sourceCampaign ? 'Paso 2 (Omitido)' : 'Paso 2 (Principal)'}
+              </div>
+              <div className={`text-sm font-extrabold ${!sourceCampaign ? 'text-gray-400' : 'text-gray-900'}`}>
+                Censo de Animales
+              </div>
             </div>
           </button>
 
@@ -663,7 +686,11 @@ export const CampaignMigrationWizard: React.FC<CampaignMigrationWizardProps> = (
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
-                      handleProceedToStep2();
+                      if (isCleanCreation) {
+                        handleProceedToStep3();
+                      } else {
+                        handleProceedToStep2();
+                      }
                     }
                   }}
                   placeholder="ej. 2028-2029"
@@ -682,6 +709,7 @@ export const CampaignMigrationWizard: React.FC<CampaignMigrationWizardProps> = (
                   onChange={(e) => handleSourceCampaignChange(e.target.value)}
                   className="w-full text-sm px-3.5 py-2.5 border border-gray-300 rounded-xl font-semibold bg-white focus:ring-2 focus:ring-emerald-500"
                 >
+                  <option value="">Ninguna (crear campaña limpia desde cero)</option>
                   {campaigns.map((camp) => (
                     <option key={camp} value={camp}>
                       {camp} {camp === activeCampaign ? '(Campaña Activa Actual)' : ''}
@@ -689,7 +717,9 @@ export const CampaignMigrationWizard: React.FC<CampaignMigrationWizardProps> = (
                   ))}
                 </select>
                 <p className="text-[11px] text-gray-500 mt-1">
-                  Se cargarán los titulares y animales registrados en esta campaña para revisarlos
+                  {sourceCampaign
+                    ? 'Se cargarán los titulares y animales registrados en esta campaña para revisarlos (opcional)'
+                    : 'La nueva campaña se creará completamente limpia (0 ganaderos y 0 animales)'}
                 </p>
               </div>
             </div>
@@ -704,122 +734,149 @@ export const CampaignMigrationWizard: React.FC<CampaignMigrationWizardProps> = (
                   <span>Titulares / Ganaderos a Mantener en la Nueva Campaña</span>
                 </h2>
                 <p className="text-xs text-gray-500">
-                  Marca qué ganaderos continúan este año. Por defecto están todos seleccionados para agilizar el trabajo.
+                  {sourceCampaign
+                    ? 'Marca qué ganaderos continúan este año. Es opcional: puedes desmarcarlos todos para crear una campaña limpia.'
+                    : 'Has elegido crear una campaña limpia sin traspasar datos de otra campaña.'}
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleToggleAllOwners(true)}
-                  className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-bold rounded-lg transition"
-                >
-                  Marcar Todos
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleToggleAllOwners(false)}
-                  className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-bold rounded-lg transition"
-                >
-                  Desmarcar Todos
-                </button>
+              {sourceCampaign && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleAllOwners(true)}
+                    className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-bold rounded-lg transition"
+                  >
+                    Marcar Todos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleAllOwners(false)}
+                    className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-bold rounded-lg transition"
+                  >
+                    Desmarcar Todos
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {!sourceCampaign ? (
+              <div className="p-5 bg-emerald-50/70 border border-emerald-200 rounded-xl flex items-start gap-3 text-emerald-950">
+                <Info className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                <div className="text-xs sm:text-sm space-y-1">
+                  <p className="font-bold">Se creará una campaña completamente limpia</p>
+                  <p className="text-emerald-800">
+                    No se traspasará ningún ganadero ni animal desde campañas anteriores. Podrás darlos de alta manualmente en cualquier momento una vez creada la campaña.
+                  </p>
+                </div>
               </div>
-            </div>
+            ) : (
+              <>
+                {selectedOwnersList.length === 0 && (
+                  <div className="p-3.5 bg-sky-50 border border-sky-200 rounded-xl flex items-center gap-2.5 text-sky-900 text-xs sm:text-sm font-medium">
+                    <Info className="w-4 h-4 text-sky-600 shrink-0" />
+                    <span>
+                      No has seleccionado ningún ganadero. Puedes continuar igualmente para crear una campaña limpia sin traspasar datos.
+                    </span>
+                  </div>
+                )}
 
-            {/* Filter bar */}
-            <div className="flex items-center justify-between gap-3 pt-2">
-              <div className="relative flex-1 max-w-md">
-                <Search className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
-                <input
-                  type="text"
-                  value={ownerSearch}
-                  onChange={(e) => setOwnerSearch(e.target.value)}
-                  placeholder="Buscar titular por nombre, DNI o asociación..."
-                  className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-gray-300 rounded-xl bg-white"
-                />
-              </div>
+                {/* Filter bar */}
+                <div className="flex items-center justify-between gap-3 pt-2">
+                  <div className="relative flex-1 max-w-md">
+                    <Search className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      value={ownerSearch}
+                      onChange={(e) => setOwnerSearch(e.target.value)}
+                      placeholder="Buscar titular por nombre, DNI o asociación..."
+                      className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-gray-300 rounded-xl bg-white"
+                    />
+                  </div>
 
-              <span className="text-xs font-extrabold text-emerald-900 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl whitespace-nowrap">
-                {selectedOwnersList.length} de {sourceOwners.length} ganaderos seleccionados
-              </span>
-            </div>
+                  <span className="text-xs font-extrabold text-emerald-900 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl whitespace-nowrap">
+                    {selectedOwnersList.length} de {sourceOwners.length} ganaderos seleccionados
+                  </span>
+                </div>
 
-            {/* Owners table */}
-            <div className="border border-gray-200 rounded-xl overflow-hidden max-h-96 overflow-y-auto">
-              <table className="w-full text-left border-collapse text-xs sm:text-sm">
-                <thead>
-                  <tr className="bg-gray-800 text-white font-bold text-xs uppercase tracking-wider">
-                    <th className="py-2.5 px-3 text-center w-12">INCLUIR</th>
-                    <th className="py-2.5 px-3">NOMBRE COMPLETO</th>
-                    <th className="py-2.5 px-3">DNI / CIF</th>
-                    <th className="py-2.5 px-3">ASOCIACIÓN EN NUEVA CAMPAÑA</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200 bg-white">
-                  {sourceOwners
-                    .filter((ow) => {
-                      if (!ownerSearch.trim()) return true;
-                      const q = ownerSearch.toLowerCase();
-                      return (
-                        ow.nombreCompleto.toLowerCase().includes(q) ||
-                        ow.dniCif.toLowerCase().includes(q) ||
-                        (ow.asociacion && ow.asociacion.toLowerCase().includes(q))
-                      );
-                    })
-                    .map((ow) => {
-                      const state = ownerStates.get(ow.id) || { selected: true, asociacion: ow.asociacion || '' };
-                      return (
-                        <tr
-                          key={ow.id}
-                          className={`hover:bg-gray-50 transition ${state.selected ? 'bg-white' : 'bg-gray-50/70 opacity-60'}`}
-                        >
-                          <td className="py-2.5 px-3 text-center">
-                            <input
-                              type="checkbox"
-                              checked={state.selected}
-                              onChange={() => handleToggleOwner(ow.id)}
-                              className="w-4 h-4 text-emerald-600 rounded border-gray-300 focus:ring-emerald-500 cursor-pointer"
-                            />
-                          </td>
-                          <td className="py-2.5 px-3 font-bold text-gray-900">
-                            <span
-                              onClick={() => handleToggleOwner(ow.id)}
-                              className="cursor-pointer hover:text-emerald-700"
+                {/* Owners table */}
+                <div className="border border-gray-200 rounded-xl overflow-hidden max-h-96 overflow-y-auto">
+                  <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                    <thead>
+                      <tr className="bg-gray-800 text-white font-bold text-xs uppercase tracking-wider">
+                        <th className="py-2.5 px-3 text-center w-12">INCLUIR</th>
+                        <th className="py-2.5 px-3">NOMBRE COMPLETO</th>
+                        <th className="py-2.5 px-3">DNI / CIF</th>
+                        <th className="py-2.5 px-3">ASOCIACIÓN EN NUEVA CAMPAÑA</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-200 bg-white">
+                      {sourceOwners
+                        .filter((ow) => {
+                          if (!ownerSearch.trim()) return true;
+                          const q = ownerSearch.toLowerCase();
+                          return (
+                            ow.nombreCompleto.toLowerCase().includes(q) ||
+                            ow.dniCif.toLowerCase().includes(q) ||
+                            (ow.asociacion && ow.asociacion.toLowerCase().includes(q))
+                          );
+                        })
+                        .map((ow) => {
+                          const state = ownerStates.get(ow.id) || { selected: true, asociacion: ow.asociacion || '' };
+                          return (
+                            <tr
+                              key={ow.id}
+                              className={`hover:bg-gray-50 transition ${state.selected ? 'bg-white' : 'bg-gray-50/70 opacity-60'}`}
                             >
-                              {ow.nombreCompleto}
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 font-mono text-xs text-gray-600">{ow.dniCif}</td>
-                          <td className="py-2.5 px-3">
-                            <select
-                              value={state.asociacion}
-                              onChange={(e) => handleOwnerAsocChange(ow.id, e.target.value)}
-                              disabled={!state.selected}
-                              className={`w-full text-xs px-2.5 py-1.5 border rounded-lg font-medium focus:ring-2 focus:ring-emerald-500 disabled:bg-gray-100 disabled:text-gray-400 ${
-                                state.selected && !state.asociacion.trim()
-                                  ? 'border-red-400 bg-red-50/40 text-red-700'
-                                  : 'border-gray-300 bg-white'
-                              }`}
-                            >
-                              <option value="" disabled>-- Selecciona una asociación (obligatorio) --</option>
-                              {associations.map((a) => (
-                                <option key={a.id} value={a.nombre}>
-                                  {a.nombre}
-                                </option>
-                              ))}
-                              {state.asociacion && !associations.some((a) => a.nombre === state.asociacion) && (
-                                <option value={state.asociacion}>{state.asociacion}</option>
-                              )}
-                            </select>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                </tbody>
-              </table>
-            </div>
+                              <td className="py-2.5 px-3 text-center">
+                                <input
+                                  type="checkbox"
+                                  checked={state.selected}
+                                  onChange={() => handleToggleOwner(ow.id)}
+                                  className="w-4 h-4 text-emerald-600 rounded border-gray-300 focus:ring-emerald-500 cursor-pointer"
+                                />
+                              </td>
+                              <td className="py-2.5 px-3 font-bold text-gray-900">
+                                <span
+                                  onClick={() => handleToggleOwner(ow.id)}
+                                  className="cursor-pointer hover:text-emerald-700"
+                                >
+                                  {ow.nombreCompleto}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3 font-mono text-xs text-gray-600">{ow.dniCif}</td>
+                              <td className="py-2.5 px-3">
+                                <select
+                                  value={state.asociacion}
+                                  onChange={(e) => handleOwnerAsocChange(ow.id, e.target.value)}
+                                  disabled={!state.selected}
+                                  className={`w-full text-xs px-2.5 py-1.5 border rounded-lg font-medium focus:ring-2 focus:ring-emerald-500 disabled:bg-gray-100 disabled:text-gray-400 ${
+                                    state.selected && !state.asociacion.trim()
+                                      ? 'border-red-400 bg-red-50/40 text-red-700'
+                                      : 'border-gray-300 bg-white'
+                                  }`}
+                                >
+                                  <option value="" disabled>-- Selecciona una asociación (obligatorio) --</option>
+                                  {associations.map((a) => (
+                                    <option key={a.id} value={a.nombre}>
+                                      {a.nombre}
+                                    </option>
+                                  ))}
+                                  {state.asociacion && !associations.some((a) => a.nombre === state.asociacion) && (
+                                    <option value={state.asociacion}>{state.asociacion}</option>
+                                  )}
+                                </select>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
 
-            <div className="flex items-center justify-between pt-4 border-t border-gray-100">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-gray-100">
               <button
                 type="button"
                 onClick={onClose}
@@ -827,14 +884,31 @@ export const CampaignMigrationWizard: React.FC<CampaignMigrationWizardProps> = (
               >
                 Cancelar
               </button>
-              <button
-                type="button"
-                onClick={handleProceedToStep2}
-                className="flex items-center gap-2 px-6 py-2.5 bg-[#008744] hover:bg-[#00743a] text-white font-bold rounded-xl text-xs sm:text-sm shadow-sm transition"
-              >
-                <span>Siguiente: Revisar Animales</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2">
+                {sourceCampaign && isCleanCreation && (
+                  <button
+                    type="button"
+                    onClick={handleProceedToStep2}
+                    className="flex items-center gap-1.5 px-4 py-2.5 bg-white hover:bg-gray-50 border border-gray-300 text-gray-700 font-bold rounded-xl text-xs sm:text-sm transition"
+                  >
+                    <span>Revisar Animales</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={isCleanCreation ? handleProceedToStep3 : handleProceedToStep2}
+                  className="flex items-center gap-2 px-6 py-2.5 bg-[#008744] hover:bg-[#00743a] text-white font-bold rounded-xl text-xs sm:text-sm shadow-sm transition"
+                >
+                  <span>
+                    {!sourceCampaign
+                      ? 'Siguiente: Resumen y Creación'
+                      : isCleanCreation
+                      ? 'Siguiente: Resumen (Campaña Limpia)'
+                      : 'Siguiente: Revisar Animales'}
+                  </span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1241,7 +1315,9 @@ export const CampaignMigrationWizard: React.FC<CampaignMigrationWizardProps> = (
               <div className="bg-emerald-50 border border-emerald-200 p-4 rounded-xl text-center">
                 <div className="text-xs font-bold text-emerald-800 uppercase">Campaña Nueva</div>
                 <div className="text-lg font-black text-emerald-950 font-mono mt-1">{newCampaignName}</div>
-                <div className="text-[10px] text-emerald-700 mt-0.5">Origen: {sourceCampaign}</div>
+                <div className="text-[10px] text-emerald-700 mt-0.5">
+                  Origen: {sourceCampaign && !isCleanCreation ? sourceCampaign : 'Limpia (desde cero)'}
+                </div>
               </div>
 
               <div className="bg-slate-50 border border-slate-200 p-4 rounded-xl text-center">
@@ -1274,6 +1350,19 @@ export const CampaignMigrationWizard: React.FC<CampaignMigrationWizardProps> = (
                 <div className="text-[10px] text-rose-700 mt-0.5">No continúan</div>
               </div>
             </div>
+
+            {/* Clean campaign notice */}
+            {isCleanCreation && (
+              <div className="p-4 bg-sky-50 border border-sky-200 rounded-xl flex items-start gap-3 text-sky-950">
+                <Info className="w-5 h-5 text-sky-600 shrink-0 mt-0.5" />
+                <div className="text-xs sm:text-sm space-y-0.5">
+                  <p className="font-bold">Creación de campaña limpia</p>
+                  <p className="text-sky-800">
+                    La nueva campaña <strong>{newCampaignName}</strong> se creará vacía (0 ganaderos, 0 equinos y 0 bovinos). No se traspasarán registros desde otras campañas.
+                  </p>
+                </div>
+              </div>
+            )}
 
             {/* List of animals with transferred owners */}
             {summary.changedOwners > 0 && (
@@ -1332,12 +1421,12 @@ export const CampaignMigrationWizard: React.FC<CampaignMigrationWizardProps> = (
             <div className="flex items-center justify-between pt-4 border-t border-gray-200">
               <button
                 type="button"
-                onClick={() => setCurrentStep(2)}
+                onClick={() => setCurrentStep(sourceCampaign ? 2 : 1)}
                 disabled={isSubmitting}
                 className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-gray-700 hover:bg-gray-200 bg-white border border-gray-300 rounded-xl transition disabled:opacity-50"
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span>Volver a Revisar Animales</span>
+                <span>{sourceCampaign ? 'Volver a Revisar Animales' : 'Volver a Configuración'}</span>
               </button>
 
               <button
@@ -1349,12 +1438,20 @@ export const CampaignMigrationWizard: React.FC<CampaignMigrationWizardProps> = (
                 {isSubmitting ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>Creando Campaña y Traspasando Censo...</span>
+                    <span>
+                      {isCleanCreation
+                        ? 'Creando Campaña Limpia...'
+                        : 'Creando Campaña y Traspasando Censo...'}
+                    </span>
                   </>
                 ) : (
                   <>
                     <Check className="w-5 h-5 stroke-[2.5]" />
-                    <span>Confirmar y Crear Campaña Oficial {newCampaignName}</span>
+                    <span>
+                      {isCleanCreation
+                        ? `Confirmar y Crear Campaña Limpia ${newCampaignName}`
+                        : `Confirmar y Crear Campaña Oficial ${newCampaignName}`}
+                    </span>
                   </>
                 )}
               </button>

@@ -1,3 +1,4 @@
+import { downloadPigganExcel } from './pigganExcelExport';
 import {
   Animal,
   AnimalType,
@@ -751,32 +752,17 @@ export function computePigganComparison(params: {
   };
 }
 
+export { downloadPigganExcel } from './pigganExcelExport';
+
 /**
- * Descarga un CSV con UTF-8 BOM compatible con Microsoft Excel en español.
+ * Descarga un archivo Excel (.xlsx) compatible con Microsoft Excel.
+ * @deprecated Usar downloadPigganExcel directamente.
  */
-export function downloadPigganCsv(filename: string, headers: string[], rows: Array<Array<string | number | boolean | undefined | null>>) {
-  const escapeCell = (val: string | number | boolean | undefined | null): string => {
-    const str = val === null || val === undefined ? '' : String(val);
-    if (/[";\n\r]/.test(str)) {
-      return `"${str.replace(/"/g, '""')}"`;
-    }
-    return str;
-  };
-
-  const csvContent =
-    '\uFEFF' +
-    [
-      headers.map(escapeCell).join(';'),
-      ...rows.map((r) => r.map(escapeCell).join(';')),
-    ].join('\r\n');
-
-  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+export function downloadPigganCsv(
+  filename: string,
+  headers: string[],
+  rows: Array<Array<string | number | boolean | undefined | null>>,
+  sheetName?: string
+) {
+  void downloadPigganExcel(filename, headers, rows, sheetName);
 }

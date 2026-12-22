@@ -1,6 +1,6 @@
 import { AnimalType, PigganAnimalRecord } from '../types/marisma';
 import {
-  downloadPigganCsv,
+  downloadPigganExcel,
   normalizeDni,
   normalizeName,
   PigganComparisonResult,
@@ -296,5 +296,5 @@ export function formatHydratedTableAsText(table: HydratedChatTable): string {
 }
 
 export function exportHydratedTableCsv(table: HydratedChatTable) {
-  downloadPigganCsv(table.csvFilename, table.headers, table.rows);
+  void downloadPigganExcel(table.csvFilename, table.headers, table.rows, table.title);
 }
