@@ -26,6 +26,7 @@ import {
   Eye,
   ChevronLeft,
   ChevronRight,
+  X,
 } from 'lucide-react';
 
 // Detecta si una remesa fue marcada manualmente como enviada en lugar de enviarse por email
@@ -55,17 +56,16 @@ const formatFechaHoraCorta = (fechaIso?: string): string => {
   }
 };
 
-// Formateador para badge de remesa enviada: "ENVIADO POR EMAIL · MARTES 15/12/26 · 20:01"
+// Formateador compacto para badge en línea de subtítulo: "Manual · 15/12/26 20:01"
 const formatEnviadoBadge = (fechaIso?: string, manual = false): string => {
-  const prefix = manual ? 'MARCADO MANUAL' : 'ENVIADO POR EMAIL';
+  const prefix = manual ? 'Manual' : 'Email';
   if (!fechaIso) return prefix;
   try {
     const d = new Date(fechaIso);
     if (isNaN(d.getTime())) return prefix;
-    const weekday = d.toLocaleDateString('es-ES', { weekday: 'long' }).toUpperCase();
     const dateStr = d.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit' });
     const timeStr = d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
-    return `${prefix} · ${weekday} ${dateStr} · ${timeStr}`;
+    return `${prefix} · ${dateStr} ${timeStr}`;
   } catch {
     return prefix;
   }
@@ -357,6 +357,59 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
     }
   }, [currentPage, totalPages]);
 
+  // Estadísticas globales de la campaña para los 3 recuadros resumen
+  // (Personas y faenas/animales contabilizan únicamente solicitudes ENVIADAS)
+  const campaignStats = useMemo(() => {
+    const totalRemesas = remesas.length;
+    const enviadas = remesas.filter((r) => r.estado === 'ENVIADO');
+    const borradores = remesas.filter((r) => r.estado === 'BORRADOR' || r.estado === 'ENVIANDO').length;
+    const modificadas = enviadas.filter((r) => hasChangesAfterSent(r)).length;
+
+    let totalAccesos = 0;
+    let titulares = 0;
+    let acompanantes = 0;
+    const uniquePeople = new Set<string>();
+
+    let animalesSoltar = 0;
+    let animalesRecoger = 0;
+    let totalRepasos = 0;
+
+    enviadas.forEach((r) => {
+      (r.personas || []).forEach((p) => {
+        totalAccesos += 1;
+        if (p.esTitular) {
+          titulares += 1;
+          if (p.faena === 'REPASAR') {
+            totalRepasos += 1;
+          }
+        } else {
+          acompanantes += 1;
+        }
+        const key = (p.dni || '').trim().toUpperCase() || (p.nombreApellidos || '').trim().toUpperCase();
+        if (key) uniquePeople.add(key);
+
+        (p.animales || []).forEach((a) => {
+          if (a.faena === 'SOLTAR') animalesSoltar += 1;
+          if (a.faena === 'RECOGER') animalesRecoger += 1;
+        });
+      });
+    });
+
+    return {
+      totalRemesas,
+      enviadasCount: enviadas.length,
+      borradores,
+      modificadas,
+      totalAccesos,
+      titulares,
+      acompanantes,
+      personasUnicas: uniquePeople.size,
+      animalesSoltar,
+      animalesRecoger,
+      totalRepasos,
+    };
+  }, [remesas]);
+
   const paginatedRemesas = useMemo(() => {
     if (showAll) return filteredRemesas;
     const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
@@ -400,6 +453,51 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
               <span>Nueva Solicitud</span>
             </button>
           )}
+        </div>
+      </div>
+
+      {/* Recuadros resumen de la campaña (estilo Piggan) */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
+        {/* 1. Solicitudes de la campaña */}
+        <div className="bg-white rounded-xl border border-gray-200 shadow-xs px-4 py-3.5">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+            Solicitudes Campaña
+          </p>
+          <p className="text-2xl sm:text-3xl font-black text-gray-900 tabular-nums mt-1 leading-none">
+            {campaignStats.totalRemesas}
+          </p>
+          <p className="text-xs font-semibold text-gray-600 mt-1.5">
+            {campaignStats.enviadasCount} {campaignStats.enviadasCount === 1 ? 'enviada' : 'enviadas'} · {campaignStats.borradores} {campaignStats.borradores === 1 ? 'borrador' : 'borradores'}
+            {campaignStats.modificadas > 0 && (
+              <span className="text-amber-700"> · {campaignStats.modificadas} mod. tras envío</span>
+            )}
+          </p>
+        </div>
+
+        {/* 2. Accesos en campaña (solo solicitudes enviadas) */}
+        <div className="bg-emerald-50/60 rounded-xl border border-emerald-200 shadow-xs px-4 py-3.5">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+            Accesos en Campaña
+          </p>
+          <p className="text-2xl sm:text-3xl font-black text-emerald-800 tabular-nums mt-1 leading-none">
+            {campaignStats.totalAccesos}
+          </p>
+          <p className="text-xs font-semibold text-emerald-700 mt-1.5">
+            {campaignStats.titulares} titulares · {campaignStats.acompanantes} acompañantes · {campaignStats.personasUnicas} únicas
+          </p>
+        </div>
+
+        {/* 3. Animales a soltar / recoger (solo solicitudes enviadas) */}
+        <div className="bg-amber-50/60 rounded-xl border border-amber-200 shadow-xs px-4 py-3.5">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
+            Soltar / Recoger
+          </p>
+          <p className="text-2xl sm:text-3xl font-black text-amber-900 tabular-nums mt-1 leading-none">
+            {campaignStats.animalesSoltar} <span className="text-amber-400 font-bold">/</span> {campaignStats.animalesRecoger}
+          </p>
+          <p className="text-xs font-semibold text-amber-700 mt-1.5">
+            Solo enviadas · {campaignStats.totalRepasos} {campaignStats.totalRepasos === 1 ? 'repaso' : 'repasos'}
+          </p>
         </div>
       </div>
 
@@ -451,8 +549,18 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Buscar por ganadero, matrícula, plaza…"
-            className="w-full text-xs pl-9 pr-3 py-2 bg-gray-50 border border-gray-300 rounded-lg focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:border-emerald-600 transition-colors"
+            className="w-full text-xs pl-9 pr-8 py-2 bg-gray-50 border border-gray-300 rounded-lg focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:border-emerald-600 transition-colors"
           />
+          {searchTerm && (
+            <button
+              type="button"
+              onClick={() => setSearchTerm('')}
+              aria-label="Limpiar búsqueda"
+              className="absolute right-2.5 top-2 text-gray-400 hover:text-gray-700 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -515,26 +623,36 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
                   </div>
 
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="text-sm font-bold text-gray-900 group-hover:text-emerald-900 transition truncate">
-                        {remesa.tituloOficial}
-                      </h3>
+                    <h3 className="text-sm font-bold text-gray-900 group-hover:text-emerald-900 transition truncate">
+                      {remesa.tituloOficial}
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-0.5 text-xs text-gray-500">
+                      <span className="truncate">
+                        {remesa.diasTexto} · Campaña {remesa.campana}
+                        {remesa.estado === 'ENVIADO' && remesa.destinatariosEmail && !isSentManually(remesa)
+                          ? ` · Correo: ${remesa.destinatariosEmail}`
+                          : ''}
+                      </span>
+                      <span className="text-gray-300" aria-hidden="true">·</span>
                       {remesa.estado === 'ENVIANDO' ? (
-                        <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full shrink-0 bg-blue-100 text-blue-800 border border-blue-300 flex items-center gap-1.5 animate-pulse shadow-xs">
+                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full shrink-0 bg-blue-50 text-blue-700 border border-blue-200 inline-flex items-center gap-1 animate-pulse">
                           <Loader2 className="w-3 h-3 animate-spin text-blue-600" aria-hidden="true" />
-                          ENVIANDO…
+                          Enviando…
                         </span>
                       ) : remesa.estado === 'ENVIADO' ? (
                         <>
                           {(() => {
                             const manual = isSentManually(remesa);
+                            const fechaTooltip = formatFechaHoraCorta(
+                              remesa.fechaEnvioEmail || remesa.actualizadoEn || remesa.creadoEn
+                            );
                             return (
                               <span
-                                className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full shrink-0 border flex items-center gap-1 bg-emerald-100 text-emerald-800 border-emerald-300"
+                                className="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 border inline-flex items-center gap-1 bg-emerald-50 text-emerald-800 border-emerald-200"
                                 title={
                                   manual
-                                    ? 'Marcado como enviado manualmente (comunicación telefónica o presencial, sin correo)'
-                                    : `Enviado por correo electrónico a: ${remesa.destinatariosEmail || 'Destinatarios configurados'}`
+                                    ? `Marcado como enviado manualmente${fechaTooltip ? ` el ${fechaTooltip}` : ''} (comunicación telefónica o presencial, sin correo)`
+                                    : `Enviado por correo electrónico${fechaTooltip ? ` el ${fechaTooltip}` : ''} a: ${remesa.destinatariosEmail || 'Destinatarios configurados'}`
                                 }
                               >
                                 {manual ? (
@@ -553,26 +671,20 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
                           })()}
                           {hasChangesAfterSent(remesa) && (
                             <span
-                              className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full shrink-0 bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1"
+                              className="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 bg-amber-50 text-amber-800 border border-amber-300 inline-flex items-center gap-1"
                               title={`Editada el ${formatFechaHoraCorta(remesa.actualizadoEn)} después del último envío. Pulsa Reenviar o Confirmar Manual cuando proceda.`}
                             >
                               <AlertCircle className="w-3 h-3 text-amber-700 shrink-0" aria-hidden="true" />
-                              <span>MODIFICADA TRAS ENVÍO</span>
+                              <span>Modificada tras envío</span>
                             </span>
                           )}
                         </>
                       ) : (
-                        <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full shrink-0 bg-amber-100 text-amber-900 border border-amber-300">
-                          BORRADOR
+                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full shrink-0 bg-amber-50 text-amber-800 border border-amber-200">
+                          Borrador
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-gray-500 truncate mt-0.5">
-                      {remesa.diasTexto} · Campaña {remesa.campana}
-                      {remesa.estado === 'ENVIADO' && remesa.destinatariosEmail && !isSentManually(remesa)
-                        ? ` · Correo: ${remesa.destinatariosEmail}`
-                        : ''}
-                    </p>
                   </div>
                 </button>
 
