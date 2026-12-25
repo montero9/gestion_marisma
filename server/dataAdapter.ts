@@ -39,6 +39,11 @@ import {
   mapEntradaPersonaRow,
   mapEntradaAnimalRow,
 } from './mappers.js';
+import { isSafeSmtpHost, isSafeAiBaseUrl } from './services/networkSafety.js';
+
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
 
 function toUpperClean(value: unknown): string {
   if (typeof value !== 'string') return '';
@@ -104,6 +109,7 @@ export const dataAdapter = {
     activo: number | boolean;
     passwordHash?: string;
     campanaActiva?: string;
+    tokenVersion?: number;
   }) {
     const row: any = {
       id: user.id,
@@ -119,9 +125,107 @@ export const dataAdapter = {
     if (user.passwordHash) {
       row.password_hash = user.passwordHash;
     }
+    if (typeof user.tokenVersion === 'number') {
+      row.token_version = user.tokenVersion;
+    }
     const { data, error } = await supabase.from('users').upsert(row).select().single();
     if (error) throw error;
     return mapUserRow(data);
+  },
+
+  async bumpUserTokenVersion(userId: string): Promise<number> {
+    const existing = await this.getUserById(userId);
+    const nextVersion = Number(existing?.token_version ?? 1) + 1;
+    const { error } = await supabase
+      .from('users')
+      .update({ token_version: nextVersion })
+      .eq('id', userId);
+    if (error) throw error;
+    return nextVersion;
+  },
+
+  async getLoginBlockRemainingSeconds(keys: string[]): Promise<number> {
+    const cleanKeys = Array.from(new Set(keys.filter(Boolean)));
+    if (cleanKeys.length === 0) return 0;
+
+    const { data, error } = await supabase
+      .from('login_attempts')
+      .select('attempt_key, blocked_until')
+      .in('attempt_key', cleanKeys);
+    if (error) {
+      console.warn('[LoginLimit] Error consultando login_attempts:', error.message);
+      return 0;
+    }
+
+    const now = Date.now();
+    let maxRemainingSec = 0;
+    for (const row of data || []) {
+      if (row.blocked_until) {
+        const blockedMs = new Date(row.blocked_until).getTime();
+        if (blockedMs > now) {
+          const remaining = Math.ceil((blockedMs - now) / 1000);
+          if (remaining > maxRemainingSec) maxRemainingSec = remaining;
+        }
+      }
+    }
+    return maxRemainingSec;
+  },
+
+  async recordFailedLoginAttempt(
+    keys: string[],
+    maxFailedAttempts = 5,
+    windowMs = 15 * 60 * 1000,
+    blockDurationMs = 5 * 60 * 1000
+  ): Promise<void> {
+    const cleanKeys = Array.from(new Set(keys.filter(Boolean)));
+    if (cleanKeys.length === 0) return;
+
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+
+    for (const attemptKey of cleanKeys) {
+      try {
+        const { data: existing } = await supabase
+          .from('login_attempts')
+          .select('failed_count, window_start')
+          .eq('attempt_key', attemptKey)
+          .maybeSingle();
+
+        const windowStartMs = existing?.window_start ? new Date(existing.window_start).getTime() : 0;
+        const isExpiredWindow = !existing || now - windowStartMs > windowMs;
+        const nextCount = isExpiredWindow ? 1 : Number(existing.failed_count || 0) + 1;
+        const nextWindowStart = isExpiredWindow ? nowIso : existing.window_start;
+        const blockedUntil =
+          nextCount >= maxFailedAttempts ? new Date(now + blockDurationMs).toISOString() : null;
+
+        await supabase.from('login_attempts').upsert({
+          attempt_key: attemptKey,
+          failed_count: nextCount,
+          window_start: nextWindowStart,
+          blocked_until: blockedUntil,
+          updated_at: nowIso,
+        });
+      } catch (err: any) {
+        console.warn('[LoginLimit] Error registrando intento fallido:', err?.message);
+      }
+    }
+  },
+
+  async clearLoginAttempts(keys: string[]): Promise<void> {
+    const cleanKeys = Array.from(new Set(keys.filter(Boolean)));
+    if (cleanKeys.length > 0) {
+      try {
+        await supabase.from('login_attempts').delete().in('attempt_key', cleanKeys);
+      } catch (err: any) {
+        console.warn('[LoginLimit] Error limpiando intentos:', err?.message);
+      }
+    }
+
+    // Limpieza oportunista de registros caducados (>24h)
+    try {
+      const cutoffIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      await supabase.from('login_attempts').delete().lt('updated_at', cutoffIso);
+    } catch {}
   },
 
   async deleteUser(id: string) {
@@ -504,10 +608,11 @@ export const dataAdapter = {
     const cleanFilename = extractStorageFilename(filename);
     if (!cleanFilename) return false;
 
+    const escapedFilename = escapeLikePattern(cleanFilename);
     const [animalRes, stallionRes, entradaRes] = await Promise.all([
-      supabase.from('animals').select('id').ilike('documentos_json', `%${cleanFilename}%`),
-      supabase.from('stallions').select('id').ilike('documentos_json', `%${cleanFilename}%`),
-      supabase.from('entradas_animales').select('remesa_id').ilike('guia_archivo_url', `%${cleanFilename}%`),
+      supabase.from('animals').select('id').ilike('documentos_json', `%${escapedFilename}%`),
+      supabase.from('stallions').select('id').ilike('documentos_json', `%${escapedFilename}%`),
+      supabase.from('entradas_animales').select('remesa_id').ilike('guia_archivo_url', `%${escapedFilename}%`),
     ]);
 
     if ((animalRes.data || []).some((r: any) => r?.id && r.id !== options.excludeAnimalId)) {
@@ -1152,7 +1257,6 @@ export const dataAdapter = {
     detalles?: any;
     ip?: string;
   }) {
-    const MAX_AUDIT_LOGS = 30;
     const id = `aud-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
     const fecha = new Date().toISOString();
     const detallesJson =
@@ -1178,27 +1282,6 @@ export const dataAdapter = {
     const { error } = await supabase.from('audit_logs').insert(row);
     if (error) {
       console.warn('Error registrando auditoría en Supabase:', error.message);
-      return;
-    }
-
-    // Mantener como máximo los últimos 30 registros de auditoría
-    try {
-      const { data: excessRows } = await supabase
-        .from('audit_logs')
-        .select('id')
-        .order('fecha', { ascending: false })
-        .order('id', { ascending: false })
-        .range(MAX_AUDIT_LOGS, MAX_AUDIT_LOGS + 1999);
-
-      if (excessRows && excessRows.length > 0) {
-        const ids = excessRows.map((r: any) => r.id);
-        for (let i = 0; i < ids.length; i += 200) {
-          const chunk = ids.slice(i, i + 200);
-          await supabase.from('audit_logs').delete().in('id', chunk);
-        }
-      }
-    } catch (pruneErr: any) {
-      console.warn('Aviso limpiando auditorías antiguas:', pruneErr?.message);
     }
   },
 
@@ -1370,10 +1453,11 @@ export const dataAdapter = {
     const candidateAnimalIds = new Set<string>();
     if (animalId) candidateAnimalIds.add(animalId);
     try {
+      const escapedFilename = escapeLikePattern(filename);
       const { data: matchedAnimals } = await supabase
         .from('animals')
         .select('id')
-        .ilike('documentos_json', `%${filename}%`);
+        .ilike('documentos_json', `%${escapedFilename}%`);
       for (const m of matchedAnimals || []) {
         if (m?.id) candidateAnimalIds.add(m.id);
       }
@@ -1649,22 +1733,38 @@ export const dataAdapter = {
 
   async getEntradasByAnimalId(animalId: string): Promise<any[]> {
     const animal = await this.getAnimalById(animalId);
-    let query = supabase
-      .from('entradas_animales')
-      .select('*, entradas_remesas(titulo_oficial, dias_texto, estado, fecha_envio_email, fechas_json), entradas_personas(nombre_apellidos, matriculas, fecha, dia_semana)');
+    const selectClause =
+      '*, entradas_remesas(titulo_oficial, dias_texto, estado, fecha_envio_email, fechas_json), entradas_personas(nombre_apellidos, matriculas, fecha, dia_semana)';
 
-    if (animal && animal.identificacion1) {
-      const orClauses: string[] = [
-        `animal_id.eq.${animal.id}`,
-        `identificacion_chip.eq.${animal.identificacion1}`,
-      ];
-      query = query.or(orClauses.join(','));
-    } else {
-      query = query.eq('animal_id', animalId);
+    const byAnimalIdPromise = supabase
+      .from('entradas_animales')
+      .select(selectClause)
+      .eq('animal_id', animal ? animal.id : animalId)
+      .order('creado_en', { ascending: false });
+
+    const byChipPromise =
+      animal && animal.identificacion1
+        ? supabase
+            .from('entradas_animales')
+            .select(selectClause)
+            .eq('identificacion_chip', animal.identificacion1)
+            .order('creado_en', { ascending: false })
+        : Promise.resolve({ data: [] as any[], error: null });
+
+    const [byAnimalRes, byChipRes] = await Promise.all([byAnimalIdPromise, byChipPromise]);
+    if (byAnimalRes.error) throw byAnimalRes.error;
+    if (byChipRes.error) throw byChipRes.error;
+
+    const mergedById = new Map<string, any>();
+    for (const row of [...(byAnimalRes.data || []), ...(byChipRes.data || [])]) {
+      if (row?.id && !mergedById.has(row.id)) {
+        mergedById.set(row.id, row);
+      }
     }
-    const { data: aniData, error: aniError } = await query.order('creado_en', { ascending: false });
-    if (aniError) throw aniError;
-    return aniData || [];
+
+    return Array.from(mergedById.values()).sort((a, b) =>
+      String(b.creado_en || '').localeCompare(String(a.creado_en || ''))
+    );
   },
 
   // 12. RESTAURACIÓN DE COPIAS DE SEGURIDAD
@@ -1749,13 +1849,21 @@ export const dataAdapter = {
       }
     }
 
-    // 7. Configuración (preservando credenciales sensibles existentes si no vienen en el backup)
+    // 7. Configuración (preservando credenciales sensibles existentes y validando destinos externos)
     if (backupData.settings && typeof backupData.settings === 'object') {
       for (const [key, val] of Object.entries(backupData.settings)) {
-        if (typeof val === 'string' && key !== 'entradas_smtp_pass' && key !== 'piggan_ai_api_key') {
-          await this.setSetting(key, val);
-          counts.settings++;
+        if (typeof val !== 'string') continue;
+        if (key === 'entradas_smtp_pass' || key === 'piggan_ai_api_key') continue;
+        if (key === 'entradas_smtp_host' && val.trim() && !isSafeSmtpHost(val.trim())) {
+          console.warn('[SEGURIDAD] entradas_smtp_host en backup ZIP omitido por no ser un host externo válido.');
+          continue;
         }
+        if (key === 'piggan_ai_base_url' && val.trim() && !isSafeAiBaseUrl(val.trim())) {
+          console.warn('[SEGURIDAD] piggan_ai_base_url en backup ZIP omitido por no ser una URL válida.');
+          continue;
+        }
+        await this.setSetting(key, val);
+        counts.settings++;
       }
     }
 

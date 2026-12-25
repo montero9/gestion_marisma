@@ -197,12 +197,14 @@ export const AnimalDetailModal: React.FC<AnimalDetailModalProps> = ({
   };
 
   const handleDownloadDoc = (docName: string, url?: string, fileData?: string) => {
-    const a = document.createElement('a');
     if (url) {
-      const downloadEndpoint = `${url}${url.includes('?') ? '&' : '?'}download=1&name=${encodeURIComponent(docName)}`;
-      a.href = apiClient.getAuthenticatedUrl(downloadEndpoint);
-      a.target = '_blank';
-    } else if (fileData) {
+      void apiClient.downloadDocumentSecurely(url, docName).catch((err) => {
+        console.error('[AnimalDetailModal] Error descargando documento:', err);
+      });
+      return;
+    }
+    const a = document.createElement('a');
+    if (fileData) {
       a.href = fileData;
     } else {
       const blob = new Blob([`Documento oficial censo ganadero Hinojos: ${docName}`], {

@@ -107,7 +107,8 @@ CREATE TABLE IF NOT EXISTS users (
   avatar_initials TEXT,
   activo INTEGER DEFAULT 1,
   password_hash TEXT,
-  campana_activa TEXT DEFAULT '2025-2026'
+  campana_activa TEXT DEFAULT '2025-2026',
+  token_version INTEGER NOT NULL DEFAULT 1
 );
 
 -- 8. TABLA: settings (Configuraciones del sistema)
@@ -283,3 +284,15 @@ ALTER TABLE entradas_personas ENABLE ROW LEVEL SECURITY;
 ALTER TABLE entradas_animales ENABLE ROW LEVEL SECURITY;
 ALTER TABLE piggan_imports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE piggan_animals ENABLE ROW LEVEL SECURITY;
+
+-- 15. TABLA: login_attempts (Control persistente de intentos fallidos de acceso)
+CREATE TABLE IF NOT EXISTS login_attempts (
+  attempt_key TEXT PRIMARY KEY,
+  failed_count INTEGER NOT NULL DEFAULT 0,
+  window_start TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  blocked_until TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_login_attempts_updated_at ON login_attempts(updated_at);
+ALTER TABLE login_attempts ENABLE ROW LEVEL SECURITY;

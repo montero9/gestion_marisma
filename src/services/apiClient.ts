@@ -45,15 +45,80 @@ class ApiClient {
   }
 
   /**
-   * Genera una URL autenticada adjuntando el token JWT en el query string
-   * para enlaces directos, descargas o previsualizaciones en nueva pestaña (target="_blank")
+   * Obtiene el Blob de un documento autenticado enviando el JWT en la cabecera Authorization
+   * (nunca en la query string de la URL).
    */
-  public getAuthenticatedUrl(url: string): string {
-    if (!url) return '';
+  public async fetchDocumentBlob(url: string): Promise<{ blob: Blob; contentType: string }> {
     const fullUrl = url.startsWith('http') ? url : `${this.baseUrl}${url}`;
-    if (!this.token) return fullUrl;
+    const urlLookup = `${fullUrl}${fullUrl.includes('?') ? '&' : '?'}mode=url`;
+    const response = await fetch(urlLookup, {
+      headers: this.token ? { Authorization: `Bearer ${this.token}` } : {},
+    });
+
+    if (!response.ok) {
+      throw new Error(
+        `El servidor respondió con código ${response.status} (${response.statusText || 'Error al obtener el documento'})`
+      );
+    }
+
+    const respType = response.headers.get('content-type') || '';
+    if (respType.includes('application/json')) {
+      const payload = await response.json();
+      const r2Res = await fetch(payload.url);
+      if (!r2Res.ok) {
+        throw new Error(`Error ${r2Res.status} al descargar el documento desde R2`);
+      }
+      const blob = await r2Res.blob();
+      return {
+        blob,
+        contentType: payload.contentType || r2Res.headers.get('content-type') || blob.type || '',
+      };
+    }
+
+    const blob = await response.blob();
+    return {
+      blob,
+      contentType: respType || blob.type || '',
+    };
+  }
+
+  /**
+   * Descarga un documento autenticado sin exponer el token JWT en la URL.
+   */
+  public async downloadDocumentSecurely(url: string, filename: string): Promise<void> {
+    const fullUrl = url.startsWith('http') ? url : `${this.baseUrl}${url}`;
     const separator = fullUrl.includes('?') ? '&' : '?';
-    return `${fullUrl}${separator}token=${encodeURIComponent(this.token)}`;
+    const lookupUrl = `${fullUrl}${separator}download=1&name=${encodeURIComponent(filename)}&mode=url`;
+    const response = await fetch(lookupUrl, {
+      headers: this.token ? { Authorization: `Bearer ${this.token}` } : {},
+    });
+
+    if (!response.ok) {
+      throw new Error(
+        `No se pudo descargar el documento (HTTP ${response.status})`
+      );
+    }
+
+    const respType = response.headers.get('content-type') || '';
+    if (respType.includes('application/json')) {
+      const payload = await response.json();
+      const a = document.createElement('a');
+      a.href = payload.url;
+      a.download = filename;
+      a.rel = 'noopener noreferrer';
+      a.click();
+      return;
+    }
+
+    const blob = await response.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
   }
 
   public getStatus(): ServerConnectionStatus {

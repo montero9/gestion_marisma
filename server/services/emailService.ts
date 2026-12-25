@@ -5,45 +5,39 @@ import fs from 'fs';
 import tls from 'tls';
 import { SmtpConfig, EntradaRemesa, User } from '../../src/types/marisma.js';
 import { dataAdapter } from '../dataAdapter.js';
+import {
+  isPrivateOrReservedIp,
+  isSafeSmtpHost,
+  assertSafeExternalHost,
+} from './networkSafety.js';
+
+export { isPrivateOrReservedIp, isSafeSmtpHost, assertSafeExternalHost };
 
 // Clave y algoritmo para blindar y cifrar contraseñas en reposo (AES-256-GCM)
-const secretForEncryption = process.env.ENCRYPTION_SECRET || process.env.JWT_SECRET;
-if (!secretForEncryption && process.env.NODE_ENV === 'production') {
-  throw new Error('[SEGURIDAD CRÍTICA] Debe configurar ENCRYPTION_SECRET o JWT_SECRET en las variables de entorno.');
-}
-const ENCRYPTION_KEY = crypto.scryptSync(
-  secretForEncryption || 'marisma-de-hinojos-smtp-secret-key-32',
-  process.env.ENCRYPTION_SALT || 'marisma_salt',
-  32
-);
 const ALGORITHM = 'aes-256-gcm';
+const devFallbackEncryptionSecret = crypto.randomBytes(32).toString('base64url');
+let cachedEncryptionKey: Buffer | null = null;
+let cachedKeyMaterial = '';
 
-/**
- * Valida que un host SMTP sea una dirección externa segura y no una IP privada o metadato de nube (SSRF)
- */
-export function isSafeSmtpHost(host: string): boolean {
-  if (!host || typeof host !== 'string') return false;
-  const clean = host.trim().toLowerCase();
-
-  const blockedHosts = ['localhost', '127.0.0.1', '::1', '0.0.0.0', '169.254.169.254', 'metadata.google.internal'];
-  if (blockedHosts.includes(clean)) return false;
-
-  if (
-    /^10\./.test(clean) ||
-    /^192\.168\./.test(clean) ||
-    /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(clean) ||
-    /^127\./.test(clean)
-  ) {
-    return false;
+function getEncryptionKey(): Buffer {
+  const secretForEncryption = process.env.ENCRYPTION_SECRET || process.env.JWT_SECRET;
+  if (!secretForEncryption && process.env.NODE_ENV === 'production') {
+    throw new Error('[SEGURIDAD CRÍTICA] Debe configurar ENCRYPTION_SECRET (o JWT_SECRET) en las variables de entorno.');
   }
-
-  return /^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(clean);
+  const effectiveSecret = secretForEncryption || devFallbackEncryptionSecret;
+  const effectiveSalt = process.env.ENCRYPTION_SALT || 'marisma_salt';
+  const material = `${effectiveSecret}\0${effectiveSalt}`;
+  if (!cachedEncryptionKey || cachedKeyMaterial !== material) {
+    cachedEncryptionKey = crypto.scryptSync(effectiveSecret, effectiveSalt, 32);
+    cachedKeyMaterial = material;
+  }
+  return cachedEncryptionKey;
 }
 
 export function encryptPassword(plainText: string): string {
   if (!plainText) return '';
-  const iv = crypto.randomBytes(16);
-  const cipher = crypto.createCipheriv(ALGORITHM, ENCRYPTION_KEY, iv);
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv(ALGORITHM, getEncryptionKey(), iv);
   let encrypted = cipher.update(plainText, 'utf8', 'hex');
   encrypted += cipher.final('hex');
   const authTag = cipher.getAuthTag().toString('hex');
@@ -60,7 +54,7 @@ export function decryptPassword(cipherText: string): string {
     const [, ivHex, authTagHex, encryptedHex] = cipherText.split(':');
     const iv = Buffer.from(ivHex, 'hex');
     const authTag = Buffer.from(authTagHex, 'hex');
-    const decipher = crypto.createDecipheriv(ALGORITHM, ENCRYPTION_KEY, iv);
+    const decipher = crypto.createDecipheriv(ALGORITHM, getEncryptionKey(), iv);
     decipher.setAuthTag(authTag);
     let decrypted = decipher.update(encryptedHex, 'hex', 'utf8');
     decrypted += decipher.final('utf8');
@@ -159,9 +153,7 @@ export async function testSmtpConnection(config: SmtpConfig, testRecipient?: str
     throw new Error('Faltan datos de configuración SMTP (servidor o usuario)');
   }
 
-  if (!isSafeSmtpHost(config.host)) {
-    throw new Error('El servidor SMTP especificado no es una dirección de host externa válida o está restringida.');
-  }
+  await assertSafeExternalHost(config.host);
 
   if (config.port && (config.port < 1 || config.port > 65535)) {
     throw new Error('El puerto SMTP debe ser un número válido entre 1 y 65535.');
@@ -195,6 +187,8 @@ export async function sendEntradaEmail(params: {
   if (!config.host || !config.user) {
     throw new Error('El servidor SMTP no está configurado en Ajustes. Configure primero las credenciales de correo.');
   }
+
+  await assertSafeExternalHost(config.host);
 
   const targetRecipients = destinatariosOverride && destinatariosOverride.trim()
     ? destinatariosOverride.trim()

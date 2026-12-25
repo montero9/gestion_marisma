@@ -619,32 +619,40 @@ export const StorageService = {
           'F SALIDA',
         ];
 
+    const formatCsvCell = (raw: unknown): string => {
+      let str = String(raw ?? '');
+      if (/^[=+\-@\t\r]/.test(str)) {
+        str = `'${str}`;
+      }
+      return `"${str.replace(/"/g, '""')}"`;
+    };
+
     const rows = animals.map((a) => {
       const r = a.rastra;
       const baseRow = [
-        `"${a.plazaNumero}"`,
-        `"${a.propietario}"`,
-        `"${a.identificacion1}"`,
-        `"${a.identificacion2}"`,
+        formatCsvCell(a.plazaNumero),
+        formatCsvCell(a.propietario),
+        formatCsvCell(a.identificacion1),
+        formatCsvCell(a.identificacion2),
       ];
       if (tipo === 'EQUINO') {
-        baseRow.push(`"${a.nombreAnimal}"`);
+        baseRow.push(formatCsvCell(a.nombreAnimal));
       }
       baseRow.push(
-        `"${a.sexo}"`,
-        `"${a.fechaNacimiento}"`,
-        `"${a.capa}"`,
-        `"${a.fechaUltimaRevision || ''}"`,
-        `"${a.estadoPresencia}"`,
-        `"${r?.propietarioRastra || ''}"`,
-        `"${r?.rastrasChip || ''}"`,
-        `"${r?.ueln || ''}"`,
-        `"${r?.nombre || ''}"`,
-        `"${r?.sexo || ''}"`,
-        `"${r?.fechaNacimiento || ''}"`,
-        `"${r?.capa || ''}"`,
-        `"${r?.fechaEntrada || ''}"`,
-        `"${r?.fechaSalida || ''}"`
+        formatCsvCell(a.sexo),
+        formatCsvCell(a.fechaNacimiento),
+        formatCsvCell(a.capa),
+        formatCsvCell(a.fechaUltimaRevision || ''),
+        formatCsvCell(a.estadoPresencia),
+        formatCsvCell(r?.propietarioRastra || ''),
+        formatCsvCell(r?.rastrasChip || ''),
+        formatCsvCell(r?.ueln || ''),
+        formatCsvCell(r?.nombre || ''),
+        formatCsvCell(r?.sexo || ''),
+        formatCsvCell(r?.fechaNacimiento || ''),
+        formatCsvCell(r?.capa || ''),
+        formatCsvCell(r?.fechaEntrada || ''),
+        formatCsvCell(r?.fechaSalida || '')
       );
       return baseRow.join(';');
     });

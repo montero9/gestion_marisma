@@ -476,12 +476,16 @@ export const ApiService = {
     return apiClient.request<{ user: User }>('/api/auth/me');
   },
 
-  async changePassword(oldPassword: string, newPassword: string): Promise<{ success: boolean; message: string }> {
-    return apiClient.request<{ success: boolean; message: string }>('/api/auth/change-password', {
+  async changePassword(oldPassword: string, newPassword: string): Promise<{ success: boolean; message: string; token?: string }> {
+    const res = await apiClient.request<{ success: boolean; message: string; token?: string }>('/api/auth/change-password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ oldPassword, newPassword }),
     });
+    if (res.token) {
+      apiClient.setToken(res.token);
+    }
+    return res;
   },
 
   async logout(): Promise<void> {
@@ -509,11 +513,17 @@ export const ApiService = {
   },
 
   async saveUser(user: User & { password?: string }): Promise<User> {
-    return apiClient.request<User>('/api/users', {
+    const res = await apiClient.request<User & { token?: string }>('/api/users', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(user),
     });
+    if (res.token) {
+      apiClient.setToken(res.token);
+      const { token: _token, ...cleanUser } = res;
+      return cleanUser;
+    }
+    return res;
   },
 
   async deleteUser(id: string): Promise<{ success: boolean; id: string }> {

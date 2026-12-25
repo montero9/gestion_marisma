@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { OdsExportService } from './services/odsExportService.js';
 import { generateEntradaXlsx, buildEntradaXlsxFilename } from './services/xlsxEntradasService.js';
-import { sendEntradaEmail, testSmtpConnection, getSmtpConfig, encryptPassword } from './services/emailService.js';
+import { sendEntradaEmail, testSmtpConnection, getSmtpConfig, encryptPassword, isSafeSmtpHost } from './services/emailService.js';
 import {
   getPigganAiConfig,
   savePigganAiConfig,
@@ -54,17 +54,33 @@ const PORT = process.env.PORT || 3001;
 // 1. Hardening y Cabeceras de Seguridad
 app.disable('x-powered-by');
 
+const configuredOrigins = new Set(
+  (process.env.CORS_ORIGIN || '').split(',').map((origin) => origin.trim()).filter(Boolean)
+);
+const CANONICAL_PUBLIC_ORIGIN = (process.env.PUBLIC_ORIGIN || 'https://gestion-marisma.vercel.app')
+  .trim()
+  .replace(/\/+$/, '');
+const allowedOrigins = new Set<string>([
+  ...configuredOrigins,
+  'https://gestion-marisma.vercel.app',
+  ...(process.env.VERCEL_URL ? [`https://${process.env.VERCEL_URL.trim()}`] : []),
+]);
+
 app.use((req, res, next) => {
   // En Vercel / Cloudflare el proxy maneja HTTPS en el Edge. Evitar llamar a req.secure directamente.
+  // Redirigir siempre hacia el origen canónico (no confiar en req.headers.host sin validar).
   const proto = req.headers['x-forwarded-proto'];
-  const host = req.headers.host;
-  if (process.env.NODE_ENV === 'production' && proto === 'http' && host) {
-    return res.redirect(301, `https://${host}${req.url}`);
+  if (process.env.NODE_ENV === 'production' && proto === 'http') {
+    const safePath = typeof req.url === 'string' && req.url.startsWith('/') && !req.url.startsWith('//')
+      ? req.url
+      : '/';
+    return res.redirect(301, `${CANONICAL_PUBLIC_ORIGIN}${safePath}`);
   }
 
   res.setHeader('X-Content-Type-Options', 'nosniff');
   if (process.env.NODE_ENV === 'production') {
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
   res.setHeader('X-XSS-Protection', '1; mode=block');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -89,17 +105,13 @@ app.use((req, res, next) => {
 });
 
 // 2. CORS y Parseo de Cargas
-const configuredOrigins = new Set(
-  (process.env.CORS_ORIGIN || '').split(',').map((origin) => origin.trim()).filter(Boolean)
-);
 app.use(cors({
   origin(origin, callback) {
     if (!origin) return callback(null, true);
     const isLocalDevelopment = process.env.NODE_ENV !== 'production' &&
       /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
-    const isVercelDomain = /^https:\/\/(gestion-marisma[a-zA-Z0-9-]*|ayuntamiento-hinojos[a-zA-Z0-9-]*)\.vercel\.app$/.test(origin);
 
-    if (isLocalDevelopment || configuredOrigins.has(origin) || isVercelDomain) {
+    if (isLocalDevelopment || allowedOrigins.has(origin)) {
       return callback(null, true);
     }
     return callback(new Error('Acceso no permitido por política de CORS'));
@@ -109,69 +121,40 @@ app.use(cors({
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// 3. Rate Limiter resistente para entornos locales y Serverless
-interface RateLimitBucket {
-  failedAttempts: number;
-  blockedUntil: number;
-}
-const loginRateLimitStore = new Map<string, RateLimitBucket>();
-
-function recordFailedLogin(ip: string, maxFailedAttempts = 5, blockDurationMs = 2 * 60 * 1000) {
-  const now = Date.now();
-  const record = loginRateLimitStore.get(ip) || { failedAttempts: 0, blockedUntil: 0 };
-  record.failedAttempts++;
-  if (record.failedAttempts >= maxFailedAttempts) {
-    record.blockedUntil = now + blockDurationMs;
-    console.warn(`[SEGURIDAD] IP ${ip} bloqueada por ${blockDurationMs / 1000}s tras ${record.failedAttempts} fallos.`);
-  }
-  loginRateLimitStore.set(ip, record);
-}
-
-function resetFailedLogin(ip: string) {
-  loginRateLimitStore.delete(ip);
-}
-
-async function isIpBlocked(ip: string): Promise<boolean> {
-  const record = loginRateLimitStore.get(ip);
-  if (record && record.blockedUntil > Date.now()) return true;
-
-  try {
-    const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000).toISOString();
-    const recentLogs = await dataAdapter.getAuditLogs(30);
-    const failedCount = (recentLogs || []).filter(
-      (l) => l.accion === 'LOGIN_FALLIDO' && l.ip === ip && l.fecha >= twoMinutesAgo
-    ).length;
-
-    if (failedCount >= 5) {
-      return true;
-    }
-  } catch {}
-
-  return false;
-}
+// 3. Rate Limiter persistente en Supabase (tabla login_attempts: por IP y usuario)
 
 // 4. Middlewares de Autenticación y Autorización
-app.use('/api', async (req: AuthenticatedRequest, res, next) => {
-  if (req.path === '/health' || req.path === '/auth/login') return next();
+function requireActiveAuth(req: AuthenticatedRequest, res: express.Response, next: express.NextFunction) {
   requireAuth(req, res, async () => {
     try {
       const user = await dataAdapter.getUserById(req.user!.id);
       if (!user || !user.activo) return res.status(401).json({ error: 'La cuenta no está activa' });
-      req.user = { id: user.id, username: user.username, rol: user.rol };
-
-      const readOnlyMethod = ['GET', 'HEAD', 'OPTIONS'].includes(req.method);
-      const ownAccountWrite =
-        (req.method === 'POST' && req.path === '/auth/logout') ||
-        (req.method === 'PUT' && req.path === '/users/me/active-campaign') ||
-        (req.method === 'POST' && req.path === '/auth/change-password');
-
-      if (!readOnlyMethod && !ownAccountWrite && req.user.rol !== 'ADMINISTRADOR') {
-        return res.status(403).json({ error: 'Permisos insuficientes: esta operación requiere rol Administrador' });
+      const dbTokenVersion = Number(user.token_version ?? 1);
+      const jwtTokenVersion = typeof req.user!.tv === 'number' ? req.user!.tv : 0;
+      if (jwtTokenVersion !== dbTokenVersion) {
+        return res.status(401).json({ error: 'La sesión ha sido cerrada o revocada. Inicie sesión de nuevo.' });
       }
+      req.user = { id: user.id, username: user.username, rol: user.rol, tv: dbTokenVersion };
       next();
     } catch (err: any) {
       res.status(500).json({ error: 'Error validando sesión: ' + err.message });
     }
+  });
+}
+
+app.use('/api', (req: AuthenticatedRequest, res, next) => {
+  if (req.path === '/health' || req.path === '/auth/login') return next();
+  requireActiveAuth(req, res, () => {
+    const readOnlyMethod = ['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+    const ownAccountWrite =
+      (req.method === 'POST' && req.path === '/auth/logout') ||
+      (req.method === 'PUT' && req.path === '/users/me/active-campaign') ||
+      (req.method === 'POST' && req.path === '/auth/change-password');
+
+    if (!readOnlyMethod && !ownAccountWrite && req.user!.rol !== 'ADMINISTRADOR') {
+      return res.status(403).json({ error: 'Permisos insuficientes: esta operación requiere rol Administrador' });
+    }
+    next();
   });
 });
 
@@ -274,10 +257,18 @@ function hasValidSignature(buffer: Buffer, mimeType: string): boolean {
   return false;
 }
 
-async function verifyUploadedR2Signature(key: string, mimeType: string): Promise<number> {
+async function verifyUploadedR2Signature(
+  key: string,
+  mimeType: string,
+  maxBytes: number = MAX_DOC_SIZE_BYTES
+): Promise<number> {
   const meta = await dataAdapter.headDocument(key);
   if (!meta) {
     throw new Error('El archivo no se encontró en el almacenamiento R2 tras la subida.');
+  }
+  if (meta.contentLength <= 0 || meta.contentLength > maxBytes) {
+    await dataAdapter.deleteDocument(key).catch(() => {});
+    throw new Error('El tamaño del archivo subido excede el límite máximo permitido.');
   }
   const headerBuf = await dataAdapter.downloadDocumentRange(key, 0, 7);
   if (!headerBuf || !hasValidSignature(headerBuf, mimeType)) {
@@ -530,7 +521,8 @@ app.delete('/api/animals/:id', async (req: AuthenticatedRequest, res) => {
 
 app.post('/api/animals/swap', async (req: AuthenticatedRequest, res) => {
   try {
-    const { animalAId, animalBId, motivo, autor } = req.body;
+    const { animalAId, animalBId, motivo } = req.body;
+    const autorVerificado = req.user?.username || 'Administrador';
     if (!animalAId || !animalBId) {
       return res.status(400).json({ error: 'Se requieren animalAId y animalBId' });
     }
@@ -560,7 +552,7 @@ app.post('/api/animals/swap', async (req: AuthenticatedRequest, res) => {
       {
         id: `ant-${Date.now()}-1`,
         fecha: dateStr,
-        autor: autor || req.user?.username || 'Administrador',
+        autor: autorVerificado,
         categoria: 'DOCUMENTAL',
         texto: annotationTextA,
       },
@@ -573,7 +565,7 @@ app.post('/api/animals/swap', async (req: AuthenticatedRequest, res) => {
       {
         id: `ant-${Date.now()}-2`,
         fecha: dateStr,
-        autor: autor || req.user?.username || 'Administrador',
+        autor: autorVerificado,
         categoria: 'DOCUMENTAL',
         texto: annotationTextB,
       },
@@ -1024,15 +1016,14 @@ function registerEntityDocAndNoteRoutes<
         return res.status(400).json({ error: 'Tipo de archivo no permitido' });
       }
 
-      const actualSize = await verifyUploadedR2Signature(safeFilename, contentType);
-      const finalSize = typeof size === 'number' && size > 0 ? size : actualSize;
+      const actualSize = await verifyUploadedR2Signature(safeFilename, contentType, MAX_DOC_SIZE_BYTES);
 
       const newDoc: AnimalDocument = {
         id: `doc-${Date.now()}`,
         nombre: (typeof nombre === 'string' && nombre.trim()) || originalName || safeFilename,
         tipo: tipo || 'OTRO',
         fechaSubida: getTodayDDMMYYYY(),
-        tamano: formatFileSize(finalSize),
+        tamano: formatFileSize(actualSize),
         url: `/uploads/documents/${safeFilename}`,
       };
 
@@ -1144,7 +1135,7 @@ function registerEntityDocAndNoteRoutes<
   app.post(`${basePath}/:id/annotations`, async (req: AuthenticatedRequest, res) => {
     try {
       const rawId = req.params.id;
-      const { autor, categoria, texto } = req.body;
+      const { categoria, texto } = req.body;
       if (!texto || !texto.trim()) return res.status(400).json({ error: 'El texto es obligatorio' });
 
       const entity = await getById(rawId);
@@ -1153,7 +1144,7 @@ function registerEntityDocAndNoteRoutes<
       const newAnnotation: Annotation = {
         id: `ant-${Date.now()}`,
         fecha: new Date().toISOString().slice(0, 10),
-        autor: autor || req.user?.username || 'Administrador',
+        autor: req.user?.username || 'Administrador',
         categoria: categoria || 'OTROS',
         texto: texto.trim(),
       };
@@ -1275,14 +1266,13 @@ app.post('/api/documents/shared/attach', requireAdmin, async (req: Authenticated
         return res.status(400).json({ error: 'Tipo de archivo no permitido' });
       }
 
-      const actualSize = await verifyUploadedR2Signature(safeFilename, contentType);
-      const finalSize = typeof size === 'number' && size > 0 ? size : actualSize;
+      const actualSize = await verifyUploadedR2Signature(safeFilename, contentType, MAX_DOC_SIZE_BYTES);
 
       baseDoc = {
         nombre: (typeof nombre === 'string' && nombre.trim()) || originalName || safeFilename,
         tipo: (tipo || 'OTRO') as AnimalDocument['tipo'],
         fechaSubida: getTodayDDMMYYYY(),
-        tamano: formatFileSize(finalSize),
+        tamano: formatFileSize(actualSize),
         url: `/uploads/documents/${safeFilename}`,
       };
     }
@@ -1393,8 +1383,8 @@ const handleDocumentDownload = async (req: AuthenticatedRequest, res: any) => {
   }
 };
 
-app.get('/uploads/documents/:filename', requireAuth, handleDocumentDownload);
-app.get('/api/uploads/documents/:filename', requireAuth, handleDocumentDownload);
+app.get('/uploads/documents/:filename', requireActiveAuth, handleDocumentDownload);
+app.get('/api/uploads/documents/:filename', requireActiveAuth, handleDocumentDownload);
 
 // ==========================================
 // 4. GANADEROS (OWNERS) Y ASOCIACIONES
@@ -1881,32 +1871,47 @@ app.post('/api/auth/login', async (req, res) => {
   try {
     const { username, password } = req.body;
     const ip = String(req.ip || req.socket.remoteAddress || '');
+    const cleanUsername = String(username || '').trim().toLowerCase();
+    const rateLimitKeys = [`ip:${ip}`, ...(cleanUsername ? [`user:${cleanUsername}`] : [])];
 
-    if (await isIpBlocked(ip)) {
-      return res.status(429).json({ error: 'Demasiados intentos fallidos. Espere 2 minutos.' });
+    const retryAfterSec = await dataAdapter.getLoginBlockRemainingSeconds(rateLimitKeys);
+    if (retryAfterSec > 0) {
+      res.setHeader('Retry-After', String(retryAfterSec));
+      return res.status(429).json({
+        error: `Demasiados intentos fallidos. Espere ${retryAfterSec} segundos antes de volver a intentar.`,
+      });
     }
 
-    if (!username || !password) {
+    if (!cleanUsername || !password) {
       return res.status(400).json({ error: 'Usuario y contraseña requeridos' });
     }
 
-    const user = await dataAdapter.getUserByUsername(username.trim().toLowerCase());
+    const user = await dataAdapter.getUserByUsername(cleanUsername);
     if (!user || !user.activo || !user.password_hash || !verifyPassword(password, user.password_hash)) {
-      recordFailedLogin(ip);
+      await dataAdapter.recordFailedLoginAttempt(rateLimitKeys);
+      const safeAuditUsername = String(username || '')
+        .trim()
+        .replace(/[<>"'&]/g, '')
+        .slice(0, 80) || 'Desconocido';
       await dataAdapter.recordAudit({
-        usuarioNombre: username ? username.trim() : 'Desconocido',
+        usuarioNombre: safeAuditUsername,
         usuarioRol: 'CONSULTA',
         accion: 'LOGIN_FALLIDO',
         entidad: 'USUARIO',
-        entidadId: username ? username.trim() : undefined,
+        entidadId: safeAuditUsername,
         detalles: { motivo: 'Credenciales inválidas' },
         ip,
       });
       return res.status(401).json({ error: 'Credenciales incorrectas o usuario inactivo' });
     }
 
-    resetFailedLogin(ip);
-    const token = generateToken({ id: user.id, username: user.username, rol: user.rol });
+    await dataAdapter.clearLoginAttempts(rateLimitKeys);
+    const token = generateToken({
+      id: user.id,
+      username: user.username,
+      rol: user.rol,
+      tv: Number(user.token_version ?? 1),
+    });
     const settingCamp = await dataAdapter.getSetting('active_campaign');
 
     const authUser: User = {
@@ -1941,15 +1946,17 @@ app.post('/api/auth/login', async (req, res) => {
 app.post('/api/auth/logout', async (req: AuthenticatedRequest, res) => {
   try {
     if (req.user) {
+      await dataAdapter.bumpUserTokenVersion(req.user.id);
       await auditLog(req, 'CIERRE_SESION', 'USUARIO', req.user.id, {});
     }
     res.json({ success: true });
   } catch (error: any) {
-    res.json({ success: true });
+    console.error('Error en /api/auth/logout:', error);
+    res.status(500).json({ error: 'No se pudo cerrar la sesión de forma segura' });
   }
 });
 
-app.post('/api/auth/switch-user', async (req: AuthenticatedRequest, res) => {
+app.post('/api/auth/switch-user', requireAdmin, async (req: AuthenticatedRequest, res) => {
   try {
     const { targetUserId } = req.body;
     if (!targetUserId) return res.status(400).json({ error: 'targetUserId es requerido' });
@@ -1959,7 +1966,12 @@ app.post('/api/auth/switch-user', async (req: AuthenticatedRequest, res) => {
       return res.status(404).json({ error: 'Usuario destino no disponible o inactivo' });
     }
 
-    const token = generateToken({ id: targetUser.id, username: targetUser.username, rol: targetUser.rol });
+    const token = generateToken({
+      id: targetUser.id,
+      username: targetUser.username,
+      rol: targetUser.rol,
+      tv: Number(targetUser.token_version ?? 1),
+    });
     const settingCamp = await dataAdapter.getSetting('active_campaign');
 
     const authUser: User = {
@@ -2033,7 +2045,8 @@ app.put('/api/users/me/active-campaign', async (req: AuthenticatedRequest, res) 
 
 app.post('/api/auth/change-password', async (req: AuthenticatedRequest, res) => {
   try {
-    const { currentPassword, newPassword } = req.body;
+    const { currentPassword, oldPassword, newPassword } = req.body;
+    const currentPwd = currentPassword ?? oldPassword;
     if (!newPassword || newPassword.length < 12) {
       return res.status(400).json({ error: 'La nueva contraseña debe tener al menos 12 caracteres' });
     }
@@ -2041,11 +2054,12 @@ app.post('/api/auth/change-password', async (req: AuthenticatedRequest, res) => 
     const user = await dataAdapter.getUserById(req.user!.id);
     if (!user) return res.status(404).json({ error: 'Usuario no encontrado' });
 
-    if (user.password_hash && !verifyPassword(currentPassword, user.password_hash)) {
+    if (user.password_hash && !verifyPassword(currentPwd, user.password_hash)) {
       return res.status(400).json({ error: 'La contraseña actual no es correcta' });
     }
 
     const newHash = hashPassword(newPassword);
+    const nextVersion = Number(user.token_version ?? 1) + 1;
     await dataAdapter.saveUser({
       id: user.id,
       username: user.username,
@@ -2057,10 +2071,18 @@ app.post('/api/auth/change-password', async (req: AuthenticatedRequest, res) => 
       activo: user.activo,
       passwordHash: newHash,
       campanaActiva: user.campana_activa,
+      tokenVersion: nextVersion,
+    });
+
+    const freshToken = generateToken({
+      id: user.id,
+      username: user.username,
+      rol: user.rol,
+      tv: nextVersion,
     });
 
     await auditLog(req, 'MODIFICACION', 'USUARIO', user.id, { accion: 'Cambio de contraseña' });
-    res.json({ success: true });
+    res.json({ success: true, token: freshToken, message: 'Contraseña actualizada correctamente' });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
@@ -2101,6 +2123,14 @@ app.post('/api/users', requireAdmin, async (req: AuthenticatedRequest, res) => {
       }
     }
 
+    const existingDbUser = id ? await dataAdapter.getUserById(id) : null;
+    const shouldBumpTokenVersion = Boolean(
+      existingDbUser &&
+      (Boolean(password) ||
+        (activo === false && Boolean(existingDbUser.activo)) ||
+        (rol && rol !== existingDbUser.rol))
+    );
+
     const userId = id || `usr-${Date.now()}`;
     const userToSave: any = {
       id: userId,
@@ -2111,13 +2141,30 @@ app.post('/api/users', requireAdmin, async (req: AuthenticatedRequest, res) => {
       email: email || '',
       avatarInitials: avatarInitials || '',
       activo: activo !== false ? 1 : 0,
-      campanaActiva: '2025-2026',
+      campanaActiva: existingDbUser?.campana_activa || '2025-2026',
     };
+    if (shouldBumpTokenVersion) {
+      userToSave.tokenVersion = Number(existingDbUser.token_version ?? 1) + 1;
+    } else if (existingDbUser) {
+      userToSave.tokenVersion = Number(existingDbUser.token_version ?? 1);
+    }
     if (password) {
+      if (typeof password !== 'string' || password.length < 12) {
+        return res.status(400).json({ error: 'La contraseña debe tener al menos 12 caracteres' });
+      }
       userToSave.passwordHash = hashPassword(password);
     }
     const saved = await dataAdapter.saveUser(userToSave);
     await auditLog(req, 'CREAR_EDITAR_USUARIO', 'USUARIO', saved.id, { username: saved.username, rol: saved.rol });
+    if (shouldBumpTokenVersion && req.user?.id === saved.id && activo !== false) {
+      const freshToken = generateToken({
+        id: saved.id,
+        username: saved.username,
+        rol: saved.rol,
+        tv: userToSave.tokenVersion,
+      });
+      return res.status(201).json({ ...saved, token: freshToken });
+    }
     res.status(201).json(saved);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -2231,24 +2278,45 @@ async function buildFullBackupZipBuffer(): Promise<{ buffer: Buffer; docsInclude
 }
 
 async function processBackupZipBuffer(buffer: Buffer, req: AuthenticatedRequest) {
+  const MAX_ZIP_ENTRIES = 2000;
+  const MAX_JSON_UNCOMPRESSED_BYTES = 50 * 1024 * 1024; // 50 MB
+  const MAX_TOTAL_UNCOMPRESSED_BYTES = 300 * 1024 * 1024; // 300 MB
+
   const zip = await JSZip.loadAsync(buffer);
+  const allEntries = Object.entries(zip.files);
+  if (allEntries.length > MAX_ZIP_ENTRIES) {
+    throw new Error('El archivo ZIP contiene demasiadas entradas y supera el límite de seguridad.');
+  }
+
   const exportFile = zip.file('database_export.json');
   if (!exportFile) {
     throw new Error('El archivo ZIP no contiene una copia de seguridad válida (database_export.json)');
   }
 
-  const jsonContent = await exportFile.async('string');
-  const parsed = JSON.parse(jsonContent);
+  const jsonBuffer = await exportFile.async('nodebuffer');
+  if (jsonBuffer.length > MAX_JSON_UNCOMPRESSED_BYTES) {
+    throw new Error('El archivo database_export.json supera el límite máximo permitido.');
+  }
+  let totalExtractedBytes = jsonBuffer.length;
+  const parsed = JSON.parse(jsonBuffer.toString('utf8'));
 
   const { restoredCounts } = await dataAdapter.restoreFromBackupData(parsed.data);
 
   // Restaurar documentos si existen dentro de documents/
   let restoredDocs = 0;
-  for (const [relativePath, zipEntry] of Object.entries(zip.files)) {
+  for (const [relativePath, zipEntry] of allEntries) {
     if (relativePath.startsWith('documents/') && !zipEntry.dir) {
       const docName = path.basename(relativePath);
       if (docName) {
         const docBuffer = await zipEntry.async('nodebuffer');
+        if (docBuffer.length > MAX_DOC_SIZE_BYTES) {
+          console.warn(`[SEGURIDAD] Archivo ${docName} en backup ZIP omitido por exceder el tamaño máximo.`);
+          continue;
+        }
+        totalExtractedBytes += docBuffer.length;
+        if (totalExtractedBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+          throw new Error('El contenido descomprimido del backup ZIP excede el límite máximo permitido.');
+        }
         const mimeType = inferMimeTypeFromFilename(docName);
         if (!ALLOWED_DOC_MIME_TYPES.has(mimeType) || !hasValidSignature(docBuffer, mimeType)) {
           console.warn(`[SEGURIDAD] Archivo ${docName} en backup ZIP omitido por firma binaria no válida.`);
@@ -2427,7 +2495,7 @@ app.post('/api/admin/backup/restore-zip/process', requireAdmin, async (req: Auth
   }
 
   try {
-    await verifyUploadedR2Signature(storageFilename, 'application/zip');
+    await verifyUploadedR2Signature(storageFilename, 'application/zip', MAX_ZIP_SIZE_BYTES);
     const { data: zipBuffer, error } = await dataAdapter.downloadDocument(storageFilename);
     if (error || !zipBuffer) {
       return res.status(404).json({ error: 'No se encontró el archivo ZIP en Cloudflare R2' });
@@ -2867,11 +2935,11 @@ app.post('/api/entradas/upload-guia/confirm', async (req: AuthenticatedRequest, 
       return res.status(400).json({ error: 'El archivo debe ser un PDF, JPG o PNG válido' });
     }
 
-    const actualSize = await verifyUploadedR2Signature(safeFilename, contentType);
+    const actualSize = await verifyUploadedR2Signature(safeFilename, contentType, MAX_DOC_SIZE_BYTES);
     const result = await registerUploadedGuia(req, {
       storageFilename: safeFilename,
       originalName: originalName || safeFilename,
-      fileSize: typeof size === 'number' && size > 0 ? size : actualSize,
+      fileSize: actualSize,
       animalId,
       plazaNumero,
       chip,
@@ -2978,6 +3046,16 @@ app.post('/api/settings/smtp', requireAdmin, async (req: AuthenticatedRequest, r
   try {
     const { host, port, secure, user, pass, fromName, destinatarios, bcc } = req.body;
 
+    if (host !== undefined && String(host).trim() && !isSafeSmtpHost(String(host).trim())) {
+      return res.status(400).json({ error: 'El servidor SMTP especificado no es una dirección externa válida o está restringida.' });
+    }
+    if (port !== undefined && String(port).trim() !== '') {
+      const parsedPort = Number(port);
+      if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+        return res.status(400).json({ error: 'El puerto SMTP debe ser un número entero válido entre 1 y 65535.' });
+      }
+    }
+
     if (host !== undefined) await dataAdapter.setSetting('entradas_smtp_host', host.trim());
     if (port !== undefined) await dataAdapter.setSetting('entradas_smtp_port', String(port).trim());
     if (secure !== undefined) await dataAdapter.setSetting('entradas_smtp_secure', String(Boolean(secure)));
@@ -3006,21 +3084,42 @@ app.post('/api/settings/smtp', requireAdmin, async (req: AuthenticatedRequest, r
 app.post('/api/settings/smtp-test', requireAdmin, async (req: AuthenticatedRequest, res) => {
   try {
     let { host, port, secure, user, pass, fromName, testRecipient } = req.body;
+    const storedSmtp = await getSmtpConfig();
 
-    if (!pass || pass === '••••••••' || pass === '********') {
-      pass = (await getSmtpConfig()).pass || '';
+    const effectiveHost = String(host || storedSmtp.host || '').trim();
+    const effectivePort = port !== undefined && String(port).trim() !== '' ? Number(port) : Number(storedSmtp.port || 587);
+    const effectiveUser = String(user || storedSmtp.user || '').trim();
+    const hasExplicitNewPass = Boolean(pass && pass !== '••••••••' && pass !== '********');
+    const destinationChanged =
+      effectiveHost.toLowerCase() !== (storedSmtp.host || '').trim().toLowerCase() ||
+      effectivePort !== Number(storedSmtp.port || 587) ||
+      effectiveUser.toLowerCase() !== (storedSmtp.user || '').trim().toLowerCase();
+
+    if (!hasExplicitNewPass) {
+      if (destinationChanged && storedSmtp.pass) {
+        return res.status(400).json({
+          error: 'Por seguridad, debe introducir nuevamente la contraseña SMTP al cambiar el servidor, puerto o usuario.',
+        });
+      }
+      pass = storedSmtp.pass || '';
     }
 
     const config: SmtpConfig = {
-      host: host || (await dataAdapter.getSetting('entradas_smtp_host')) || '',
-      port: port || parseInt((await dataAdapter.getSetting('entradas_smtp_port')) || '587', 10),
-      secure: secure !== undefined ? Boolean(secure) : ((await dataAdapter.getSetting('entradas_smtp_secure')) === 'true'),
-      user: user || (await dataAdapter.getSetting('entradas_smtp_user')) || '',
+      host: effectiveHost,
+      port: effectivePort,
+      secure: secure !== undefined ? Boolean(secure) : storedSmtp.secure,
+      user: effectiveUser,
       pass,
-      fromName: fromName || (await dataAdapter.getSetting('entradas_smtp_from_name')) || 'Ayuntamiento de Hinojos',
+      fromName: fromName || storedSmtp.fromName || 'Ayuntamiento de Hinojos',
       destinatarios: '',
       bcc: '',
     };
+
+    await auditLog(req, 'PRUEBA_SMTP', 'SISTEMA', 'config-smtp', {
+      host: config.host,
+      port: config.port,
+      testRecipient: testRecipient || null,
+    });
 
     const result = await testSmtpConnection(config, testRecipient);
     res.json(result);
@@ -3070,6 +3169,11 @@ app.post('/api/piggan/ai-config', requireAdmin, async (req: AuthenticatedRequest
 app.post('/api/piggan/ai-test', requireAdmin, async (req: AuthenticatedRequest, res) => {
   try {
     const { provider, model, baseUrl, apiKey } = req.body || {};
+    await auditLog(req, 'PRUEBA_IA_PIGGAN', 'PIGGAN', 'config-ia-piggan', {
+      provider: provider || null,
+      model: model || null,
+      customBaseUrl: Boolean(baseUrl),
+    });
     const result = await testPigganAiConnection({ provider, model, baseUrl, apiKey });
     res.json(result);
   } catch (error: any) {

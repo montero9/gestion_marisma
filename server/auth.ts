@@ -38,16 +38,19 @@ export function verifyPassword(password: string, storedHash: string): boolean {
 }
 
 /**
- * Genera un token HMAC firmado (HS256)
+ * Genera un token HMAC firmado (HS256) con vigencia de 24 horas y versión de sesión
  */
-export function generateToken(payload: { id: string; username: string; rol: string }): string {
+export function generateToken(payload: { id: string; username: string; rol: string; tv?: number }): string {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
   const now = Math.floor(Date.now() / 1000);
   const data = Buffer.from(
     JSON.stringify({
-      ...payload,
+      id: payload.id,
+      username: payload.username,
+      rol: payload.rol,
+      tv: payload.tv ?? 1,
       iat: now,
-      exp: now + 7 * 24 * 60 * 60, // 7 días de validez
+      exp: now + 24 * 60 * 60, // 24 horas de validez
     })
   ).toString('base64url');
 
@@ -62,7 +65,7 @@ export function generateToken(payload: { id: string; username: string; rol: stri
 /**
  * Valida un token y devuelve el payload decodificado o null
  */
-export function verifyToken(token: string): { id: string; username: string; rol: string } | null {
+export function verifyToken(token: string): { id: string; username: string; rol: string; tv?: number } | null {
   try {
     const parts = token.split('.');
     if (parts.length !== 3) return null;
@@ -81,7 +84,7 @@ export function verifyToken(token: string): { id: string; username: string; rol:
 
     const payload = JSON.parse(Buffer.from(data, 'base64url').toString('utf8'));
     const now = Math.floor(Date.now() / 1000);
-    if (payload.exp && payload.exp < now) return null;
+    if (typeof payload.exp !== 'number' || payload.exp <= now) return null;
 
     return payload;
   } catch {
@@ -91,19 +94,18 @@ export function verifyToken(token: string): { id: string; username: string; rol:
 
 // Extensión de tipo Request para Express
 export interface AuthenticatedRequest extends Request {
-  user?: { id: string; username: string; rol: string };
+  user?: { id: string; username: string; rol: string; tv?: number };
 }
 
 /**
- * Middleware de Autenticación: exige un token Bearer válido
+ * Middleware de Autenticación: exige un token Bearer válido en la cabecera Authorization
+ * (no acepta tokens en la query string para evitar exposición en URLs/logs/historial)
  */
 export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   let token: string | null = null;
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
-    token = authHeader.split(' ')[1];
-  } else if (req.query && typeof req.query.token === 'string') {
-    token = req.query.token;
+    token = authHeader.slice('Bearer '.length).trim() || null;
   }
 
   if (!token) {

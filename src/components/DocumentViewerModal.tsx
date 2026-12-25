@@ -86,27 +86,9 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
       setIsLoading(true);
       setLoadError(null);
 
-      const targetUrl = apiClient.getAuthenticatedUrl(doc.url);
-      const urlLookup = `${targetUrl}${targetUrl.includes('?') ? '&' : '?'}mode=url`;
-      fetch(urlLookup, {
-        headers: apiClient.getToken() ? { Authorization: `Bearer ${apiClient.getToken()}` } : {},
-      })
-        .then(async (response) => {
-          if (!response.ok) {
-            throw new Error(`El servidor respondió con código ${response.status} (${response.statusText || 'Error al obtener el documento'})`);
-          }
-          const respType = response.headers.get('content-type') || '';
-          let blob: Blob;
-          if (respType.includes('application/json')) {
-            const payload = await response.json();
-            const r2Res = await fetch(payload.url);
-            if (!r2Res.ok) {
-              throw new Error(`Error ${r2Res.status} al descargar el documento desde R2`);
-            }
-            blob = await r2Res.blob();
-          } else {
-            blob = await response.blob();
-          }
+      apiClient
+        .fetchDocumentBlob(doc.url)
+        .then(({ blob }) => {
           const isPdfFile =
             (doc.nombre || '').toLowerCase().endsWith('.pdf') ||
             (doc.url || '').toLowerCase().endsWith('.pdf');
@@ -122,9 +104,10 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
           }
         })
         .catch((err) => {
-          console.warn('[DocumentViewerModal] Fallo al crear Blob URL, usando fallback:', err);
+          console.warn('[DocumentViewerModal] Error cargando documento autenticado:', err);
           if (active) {
-            setBlobUrl(targetUrl);
+            setBlobUrl(null);
+            setLoadError(err?.message || 'No se pudo cargar el documento oficial.');
             setIsLoading(false);
           }
         });
@@ -140,9 +123,7 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
 
   if (!isOpen || !doc) return null;
 
-  const resolvedUrl = doc.url
-    ? apiClient.getAuthenticatedUrl(doc.url)
-    : doc.fileData || '';
+  const resolvedUrl = doc.fileData || '';
 
   const activeUrl = blobUrl || resolvedUrl;
 
@@ -170,36 +151,61 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
     doc.fileData?.startsWith('data:image/');
 
   const handleDownload = () => {
-    const a = window.document.createElement('a');
     if (activeUrl) {
+      const a = window.document.createElement('a');
       a.href = activeUrl;
       a.download = doc.nombre;
       a.click();
     } else if (doc.url) {
-      a.href = apiClient.getAuthenticatedUrl(doc.url);
-      a.target = '_blank';
-      a.download = doc.nombre;
-      a.click();
+      void apiClient.downloadDocumentSecurely(doc.url, doc.nombre).catch((err) => {
+        console.error('[DocumentViewerModal] Error descargando documento:', err);
+        setLoadError(err?.message || 'No se pudo descargar el documento.');
+      });
     }
   };
 
+  const isSafeViewerUrl = (url: string): boolean => {
+    const trimmed = url.trim();
+    if (!trimmed) return false;
+    return (
+      trimmed.startsWith('blob:') ||
+      trimmed.startsWith('data:image/') ||
+      (trimmed.startsWith('/') && !trimmed.startsWith('//')) ||
+      trimmed.startsWith('https://') ||
+      trimmed.startsWith('http://localhost') ||
+      trimmed.startsWith('http://127.0.0.1')
+    );
+  };
+
   const handlePrint = () => {
+    if (!activeUrl || !isSafeViewerUrl(activeUrl)) return;
+
     if (isImage) {
       const printWindow = window.open('', '_blank');
       if (printWindow) {
-        printWindow.document.write(`
-          <!DOCTYPE html>
-          <html>
-            <head><title>${doc.nombre}</title></head>
-            <body style="margin:0;display:flex;justify-content:center;align-items:center;min-height:100vh;">
-              <img src="${activeUrl}" style="max-width:100%;max-height:100vh;" onload="window.print();window.close();" />
-            </body>
-          </html>
-        `);
-        printWindow.document.close();
+        const printDoc = printWindow.document;
+        printDoc.title = doc.nombre || 'Documento';
+        printDoc.body.innerHTML = '';
+        printDoc.body.style.margin = '0';
+        printDoc.body.style.display = 'flex';
+        printDoc.body.style.justifyContent = 'center';
+        printDoc.body.style.alignItems = 'center';
+        printDoc.body.style.minHeight = '100vh';
+
+        const img = printDoc.createElement('img');
+        img.src = activeUrl;
+        img.alt = doc.nombre || 'Documento';
+        img.style.maxWidth = '100%';
+        img.style.maxHeight = '100vh';
+        img.addEventListener('load', () => {
+          printWindow.focus();
+          printWindow.print();
+          printWindow.close();
+        });
+        printDoc.body.appendChild(img);
       }
-    } else if (activeUrl) {
-      window.open(activeUrl, '_blank');
+    } else {
+      window.open(activeUrl, '_blank', 'noopener,noreferrer');
     }
   };
 

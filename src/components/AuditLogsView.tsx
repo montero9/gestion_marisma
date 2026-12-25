@@ -51,48 +51,122 @@ export const AuditLogsView: React.FC = () => {
   const getActionBadge = (accion: string) => {
     const act = (accion || '').toUpperCase();
     if (act.includes('ENVIO_PERMISOS') || act.includes('ENVIADO')) {
-      return { label: 'Envío a Doñana', bg: 'bg-emerald-100 text-emerald-800 border-emerald-300' };
+      return {
+        label: 'Envío a Doñana',
+        bg: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+        pdfStyle: 'background: #d1fae5; color: #065f46; border: 1px solid #6ee7b7;',
+      };
     }
-    if (act.includes('ALTA') || act.includes('CREAR')) {
-      return { label: 'Alta / Creación', bg: 'bg-teal-100 text-teal-800 border-teal-300' };
+    if (act.includes('ALTA') || act.includes('CREAR') || act.includes('IMPORTAR_PIGGAN')) {
+      return {
+        label: act.includes('IMPORTAR_PIGGAN') ? 'Importación PIGGAN' : 'Alta / Creación',
+        bg: 'bg-teal-100 text-teal-800 border-teal-300',
+        pdfStyle: 'background: #ccfbf1; color: #115e59; border: 1px solid #5eead4;',
+      };
     }
     if (act === 'CAMBIO_PROPIETARIO') {
-      return { label: 'Cambio Propietario', bg: 'bg-indigo-100 text-indigo-800 border-indigo-300' };
+      return {
+        label: 'Cambio Propietario',
+        bg: 'bg-indigo-100 text-indigo-800 border-indigo-300',
+        pdfStyle: 'background: #e0e7ff; color: #3730a3; border: 1px solid #a5b4fc;',
+      };
     }
     if (act === 'EDICION_MOVIMIENTO') {
-      return { label: 'Edición Movimiento', bg: 'bg-amber-100 text-amber-800 border-amber-300' };
+      return {
+        label: 'Edición Movimiento',
+        bg: 'bg-amber-100 text-amber-800 border-amber-300',
+        pdfStyle: 'background: #fef3c7; color: #92400e; border: 1px solid #fcd34d;',
+      };
     }
     if (act === 'ELIMINACION_MOVIMIENTO') {
-      return { label: 'Eliminación Movimiento', bg: 'bg-rose-100 text-rose-800 border-rose-300' };
+      return {
+        label: 'Eliminación Movimiento',
+        bg: 'bg-rose-100 text-rose-800 border-rose-300',
+        pdfStyle: 'background: #ffe4e6; color: #9f1239; border: 1px solid #fda4af;',
+      };
     }
     if (act.includes('BAJA') || act.includes('ELIMINAR')) {
-      return { label: 'Eliminación', bg: 'bg-rose-100 text-rose-800 border-rose-300' };
+      return {
+        label: 'Eliminación',
+        bg: 'bg-rose-100 text-rose-800 border-rose-300',
+        pdfStyle: 'background: #ffe4e6; color: #9f1239; border: 1px solid #fda4af;',
+      };
     }
     if (act.includes('LOGIN_FALLIDO')) {
-      return { label: 'Acceso Denegado', bg: 'bg-rose-100 text-rose-900 border-rose-400' };
+      return {
+        label: 'Acceso Denegado',
+        bg: 'bg-rose-100 text-rose-900 border-rose-400',
+        pdfStyle: 'background: #ffe4e6; color: #881337; border: 1px solid #fb7185;',
+      };
     }
-    if (act.includes('MODIFICACION') || act.includes('MODIFICAR') || act.includes('EDITAR')) {
-      return { label: 'Modificación', bg: 'bg-blue-100 text-blue-800 border-blue-300' };
+    if (act.includes('MODIFICACION') || act.includes('MODIFICAR') || act.includes('EDITAR') || act.includes('CONFIGURAR_IA')) {
+      return {
+        label: act.includes('CONFIGURAR_IA') ? 'Configuración IA' : 'Modificación',
+        bg: 'bg-blue-100 text-blue-800 border-blue-300',
+        pdfStyle: 'background: #dbeafe; color: #1e40af; border: 1px solid #93c5fd;',
+      };
     }
     if (act.includes('INICIO_SESION') || act.includes('CAMBIO_USUARIO')) {
-      return { label: 'Acceso al Sistema', bg: 'bg-indigo-100 text-indigo-800 border-indigo-300' };
+      return {
+        label: 'Acceso al Sistema',
+        bg: 'bg-indigo-100 text-indigo-800 border-indigo-300',
+        pdfStyle: 'background: #e0e7ff; color: #3730a3; border: 1px solid #a5b4fc;',
+      };
     }
     if (act.includes('CIERRE_SESION')) {
-      return { label: 'Cierre de Sesión', bg: 'bg-gray-100 text-gray-700 border-gray-300' };
+      return {
+        label: 'Cierre de Sesión',
+        bg: 'bg-gray-100 text-gray-700 border-gray-300',
+        pdfStyle: 'background: #f3f4f6; color: #374151; border: 1px solid #d1d5db;',
+      };
     }
     if (act.includes('MOVIMIENTO') || act.includes('PERMUTA')) {
-      return { label: 'Movimiento Ganado', bg: 'bg-amber-100 text-amber-800 border-amber-300' };
+      return {
+        label: 'Movimiento Ganado',
+        bg: 'bg-amber-100 text-amber-800 border-amber-300',
+        pdfStyle: 'background: #fef3c7; color: #92400e; border: 1px solid #fcd34d;',
+      };
     }
     if (act.includes('BACKUP') || act.includes('COPIA')) {
-      return { label: 'Copia / Respaldo', bg: 'bg-purple-100 text-purple-800 border-purple-300' };
+      return {
+        label: 'Copia / Respaldo',
+        bg: 'bg-purple-100 text-purple-800 border-purple-300',
+        pdfStyle: 'background: #f3e8ff; color: #6b21a8; border: 1px solid #d8b4fe;',
+      };
+    }
+    if (act === 'PRUEBA_SMTP') {
+      return {
+        label: 'Prueba SMTP',
+        bg: 'bg-cyan-100 text-cyan-800 border-cyan-300',
+        pdfStyle: 'background: #cffafe; color: #155e75; border: 1px solid #67e8f9;',
+      };
+    }
+    if (act === 'PRUEBA_IA_PIGGAN') {
+      return {
+        label: 'Prueba IA PIGGAN',
+        bg: 'bg-cyan-100 text-cyan-800 border-cyan-300',
+        pdfStyle: 'background: #cffafe; color: #155e75; border: 1px solid #67e8f9;',
+      };
     }
     if (act === 'DESCARGA_ODS_ENTRADA') {
-      return { label: 'Descarga XLSX', bg: 'bg-cyan-100 text-cyan-800 border-cyan-300' };
+      return {
+        label: 'Descarga XLSX',
+        bg: 'bg-cyan-100 text-cyan-800 border-cyan-300',
+        pdfStyle: 'background: #cffafe; color: #155e75; border: 1px solid #67e8f9;',
+      };
     }
     if (act.includes('ODS')) {
-      return { label: 'Descarga ODS', bg: 'bg-cyan-100 text-cyan-800 border-cyan-300' };
+      return {
+        label: 'Descarga ODS',
+        bg: 'bg-cyan-100 text-cyan-800 border-cyan-300',
+        pdfStyle: 'background: #cffafe; color: #155e75; border: 1px solid #67e8f9;',
+      };
     }
-    return { label: act.replace(/_/g, ' '), bg: 'bg-gray-100 text-gray-800 border-gray-200' };
+    return {
+      label: act.replace(/_/g, ' '),
+      bg: 'bg-gray-100 text-gray-800 border-gray-200',
+      pdfStyle: 'background: #f3f4f6; color: #374151; border: 1px solid #d1d5db;',
+    };
   };
 
   // Formato amigable de fecha y hora
@@ -241,6 +315,15 @@ export const AuditLogsView: React.FC = () => {
     setCurrentPage(1);
   }, [filterCategory, searchTerm]);
 
+  // Escape HTML entities to prevent XSS inside generated PDF iframe markup
+  const escapeHtml = (value: unknown): string =>
+    String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
   // Generar y descargar informe de auditoría en formato PDF oficial (sin abrir pestaña nueva)
   const handleExportPdf = () => {
     const existingIframe = document.getElementById('audit-pdf-print-iframe');
@@ -273,18 +356,18 @@ export const AuditLogsView: React.FC = () => {
         const { summary } = parseDetailsSummary(log);
         return `
           <tr>
-            <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb; font-size: 11px; white-space: nowrap; font-family: monospace;">${formatDateTime(log.fecha)}</td>
-            <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb; font-size: 11px; font-weight: bold;">${log.usuarioNombre || 'Sistema'}</td>
+            <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb; font-size: 11px; white-space: nowrap; font-family: monospace;">${escapeHtml(formatDateTime(log.fecha))}</td>
+            <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb; font-size: 11px; font-weight: bold;">${escapeHtml(log.usuarioNombre || 'Sistema')}</td>
             <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb; font-size: 11px;">
-              <span style="display: inline-block; padding: 2px 8px; border-radius: 9999px; font-size: 10px; font-weight: bold; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0;">
-                ${badge.label}
+              <span style="display: inline-block; padding: 2px 8px; border-radius: 9999px; font-size: 10px; font-weight: bold; ${badge.pdfStyle}">
+                ${escapeHtml(badge.label)}
               </span>
             </td>
             <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb; font-size: 11px;">
-              <div style="font-weight: bold; color: #111827;">${elem.principal}</div>
-              ${elem.secundario ? `<div style="color: #6b7280; font-size: 10px;">${elem.secundario}</div>` : ''}
+              <div style="font-weight: bold; color: #111827;">${escapeHtml(elem.principal)}</div>
+              ${elem.secundario ? `<div style="color: #6b7280; font-size: 10px;">${escapeHtml(elem.secundario)}</div>` : ''}
             </td>
-            <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb; font-size: 11px; color: #374151;">${summary}</td>
+            <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb; font-size: 11px; color: #374151;">${escapeHtml(summary)}</td>
           </tr>
         `;
       })
@@ -298,7 +381,8 @@ export const AuditLogsView: React.FC = () => {
         <title>Informe Oficial de Auditoría - Marisma de Hinojos</title>
         <style>
           @page { size: A4 landscape; margin: 15mm; }
-          body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #111827; margin: 0; padding: 20px; }
+          body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #111827; margin: 0; padding: 20px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          span { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
           .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #047857; padding-bottom: 12px; margin-bottom: 15px; }
           .title-area h1 { margin: 0; font-size: 18px; color: #047857; text-transform: uppercase; }
           .title-area p { margin: 3px 0 0; font-size: 12px; color: #4b5563; }

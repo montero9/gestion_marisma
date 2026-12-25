@@ -1315,8 +1315,8 @@ var require_node = __commonJS({
           break;
         case "PIPE":
         case "TCP":
-          var net8 = __require("net");
-          stream2 = new net8.Socket({
+          var net9 = __require("net");
+          stream2 = new net9.Socket({
             fd: fd2,
             readable: false,
             writable: true
@@ -114437,7 +114437,181 @@ function mapEntradaRemesaRow(row, personas = []) {
   };
 }
 
+// server/services/networkSafety.ts
+import dns3 from "node:dns/promises";
+import net8 from "node:net";
+function isPrivateOrReservedIpv4(ip) {
+  const parts = ip.split(".").map((p3) => Number(p3));
+  if (parts.length !== 4 || parts.some((n3) => !Number.isInteger(n3) || n3 < 0 || n3 > 255)) {
+    return true;
+  }
+  const [a5, b5] = parts;
+  if (a5 === 0) return true;
+  if (a5 === 10) return true;
+  if (a5 === 100 && b5 >= 64 && b5 <= 127) return true;
+  if (a5 === 127) return true;
+  if (a5 === 169 && b5 === 254) return true;
+  if (a5 === 172 && b5 >= 16 && b5 <= 31) return true;
+  if (a5 === 192 && b5 === 168) return true;
+  if (a5 >= 224) return true;
+  return false;
+}
+function isPrivateOrReservedIp(rawIp) {
+  const clean = String(rawIp || "").trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (!clean) return true;
+  const version4 = net8.isIP(clean);
+  if (version4 === 4) {
+    return isPrivateOrReservedIpv4(clean);
+  }
+  if (version4 === 6) {
+    const ip = clean.split("%")[0];
+    if (ip === "::" || ip === "::1") return true;
+    if (/^fe[89ab][0-9a-f]?:/i.test(ip) || ip.startsWith("fe80:")) return true;
+    if (/^f[cd][0-9a-f]{2}:/i.test(ip) || /^f[cd][0-9a-f]?:/i.test(ip)) return true;
+    if (ip.startsWith("::ffff:")) {
+      const suffix = ip.slice("::ffff:".length);
+      if (net8.isIP(suffix) === 4) {
+        return isPrivateOrReservedIpv4(suffix);
+      }
+      const hexParts = suffix.split(":");
+      if (hexParts.length === 2 && /^[0-9a-f]{1,4}$/.test(hexParts[0]) && /^[0-9a-f]{1,4}$/.test(hexParts[1])) {
+        const hi = parseInt(hexParts[0], 16);
+        const lo = parseInt(hexParts[1], 16);
+        const ipv4 = `${hi >> 8 & 255}.${hi & 255}.${lo >> 8 & 255}.${lo & 255}`;
+        return isPrivateOrReservedIpv4(ipv4);
+      }
+      return true;
+    }
+    const normalizedZero = ip.replace(/(^|:)0+(?=[0-9a-f])/gi, "$1");
+    if (normalizedZero === "0:0:0:0:0:0:0:0" || normalizedZero === "0:0:0:0:0:0:0:1") return true;
+    if (normalizedZero.startsWith("0:0:0:0:0:ffff:")) return true;
+    if (ip.startsWith("ff")) return true;
+    return false;
+  }
+  return true;
+}
+function isMetadataHostname(hostname) {
+  const clean = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  return clean === "169.254.169.254" || clean === "metadata.google.internal" || clean.endsWith(".internal");
+}
+function isSafeSmtpHost(host) {
+  if (!host || typeof host !== "string") return false;
+  const clean = host.trim().toLowerCase();
+  if (!clean) return false;
+  if (clean.includes(":") || clean.includes("[") || clean.includes("]")) {
+    return false;
+  }
+  const blockedHosts = ["localhost", "0.0.0.0", "169.254.169.254", "metadata.google.internal"];
+  if (blockedHosts.includes(clean) || clean.endsWith(".internal") || clean.endsWith(".local")) {
+    return false;
+  }
+  if (net8.isIP(clean) === 4) {
+    return !isPrivateOrReservedIpv4(clean);
+  }
+  if (/^[0-9.]+$/.test(clean)) {
+    return false;
+  }
+  return /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$/.test(clean);
+}
+async function assertSafeExternalHost(host, options = {}) {
+  const cleanHost = String(host || "").trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (!cleanHost) {
+    throw new Error("El servidor especificado no es v\xE1lido.");
+  }
+  if (isMetadataHostname(cleanHost)) {
+    throw new Error("El servidor especificado est\xE1 bloqueado por seguridad.");
+  }
+  const isProd = process.env.NODE_ENV === "production";
+  const allowLocal = Boolean(options.allowLocalInDev && !isProd);
+  if (!allowLocal) {
+    if (!isSafeSmtpHost(cleanHost)) {
+      throw new Error("El servidor especificado no es una direcci\xF3n externa v\xE1lida o est\xE1 restringida por seguridad.");
+    }
+  } else {
+    const isLocalHost = cleanHost === "localhost" || cleanHost === "127.0.0.1" || cleanHost === "::1";
+    if (!isLocalHost && !isSafeSmtpHost(cleanHost)) {
+      throw new Error("El servidor especificado no es v\xE1lido o est\xE1 restringido por seguridad.");
+    }
+  }
+  if (net8.isIP(cleanHost) !== 0) {
+    if (cleanHost === "169.254.169.254" || !allowLocal && isPrivateOrReservedIp(cleanHost)) {
+      throw new Error("La direcci\xF3n IP especificada est\xE1 restringida por seguridad.");
+    }
+    return;
+  }
+  const records = await dns3.lookup(cleanHost, { all: true, verbatim: true });
+  if (!records || records.length === 0) {
+    throw new Error("No se pudo resolver la direcci\xF3n del servidor especificado.");
+  }
+  for (const addr of records) {
+    const ip = String(addr.address || "").toLowerCase();
+    if (ip === "169.254.169.254" || ip.endsWith("169.254.169.254")) {
+      throw new Error("El servidor resuelve a una direcci\xF3n de metadatos bloqueada por seguridad.");
+    }
+    if (!allowLocal && isPrivateOrReservedIp(ip)) {
+      throw new Error("El servidor resuelve a una direcci\xF3n de red privada o restringida por seguridad.");
+    }
+  }
+}
+function isSafeAiBaseUrl(rawUrl) {
+  if (!rawUrl || !rawUrl.trim()) return true;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return false;
+    }
+    const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (!hostname) return false;
+    if (isMetadataHostname(hostname)) {
+      return false;
+    }
+    const isProd = process.env.NODE_ENV === "production";
+    const isLocalHost = hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "0.0.0.0";
+    if (isProd) {
+      if (parsed.protocol !== "https:") return false;
+      if (isLocalHost || hostname.endsWith(".local") || hostname.endsWith(".internal")) return false;
+      if (net8.isIP(hostname) !== 0 && isPrivateOrReservedIp(hostname)) return false;
+    } else if (net8.isIP(hostname) !== 0) {
+      if (!isLocalHost && isPrivateOrReservedIp(hostname)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function assertSafeAiBaseUrl(rawUrl) {
+  if (!rawUrl || !rawUrl.trim()) return;
+  if (!isSafeAiBaseUrl(rawUrl)) {
+    throw new Error("La URL base configurada no es v\xE1lida o est\xE1 bloqueada por seguridad.");
+  }
+  const parsed = new URL(rawUrl.trim());
+  const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const isProd = process.env.NODE_ENV === "production";
+  if (net8.isIP(hostname) !== 0) {
+    if (hostname === "169.254.169.254" || isProd && isPrivateOrReservedIp(hostname)) {
+      throw new Error("La URL base apunta a una direcci\xF3n restringida por seguridad.");
+    }
+    return;
+  }
+  const records = await dns3.lookup(hostname, { all: true, verbatim: true });
+  if (!records || records.length === 0) {
+    throw new Error("No se pudo resolver el host de la URL base de IA.");
+  }
+  for (const addr of records) {
+    const ip = String(addr.address || "").toLowerCase();
+    if (ip === "169.254.169.254" || ip.endsWith("169.254.169.254")) {
+      throw new Error("La URL base resuelve a una direcci\xF3n de metadatos bloqueada por seguridad.");
+    }
+    if (isProd && isPrivateOrReservedIp(ip)) {
+      throw new Error("La URL base resuelve a una direcci\xF3n de red privada o restringida por seguridad.");
+    }
+  }
+}
+
 // server/dataAdapter.ts
+function escapeLikePattern(value) {
+  return value.replace(/[\\%_]/g, "\\$&");
+}
 function toUpperClean(value) {
   if (typeof value !== "string") return "";
   return value.trim().toUpperCase();
@@ -114488,9 +114662,80 @@ var dataAdapter = {
     if (user.passwordHash) {
       row.password_hash = user.passwordHash;
     }
+    if (typeof user.tokenVersion === "number") {
+      row.token_version = user.tokenVersion;
+    }
     const { data, error: error3 } = await supabase.from("users").upsert(row).select().single();
     if (error3) throw error3;
     return mapUserRow(data);
+  },
+  async bumpUserTokenVersion(userId) {
+    const existing = await this.getUserById(userId);
+    const nextVersion = Number(existing?.token_version ?? 1) + 1;
+    const { error: error3 } = await supabase.from("users").update({ token_version: nextVersion }).eq("id", userId);
+    if (error3) throw error3;
+    return nextVersion;
+  },
+  async getLoginBlockRemainingSeconds(keys) {
+    const cleanKeys = Array.from(new Set(keys.filter(Boolean)));
+    if (cleanKeys.length === 0) return 0;
+    const { data, error: error3 } = await supabase.from("login_attempts").select("attempt_key, blocked_until").in("attempt_key", cleanKeys);
+    if (error3) {
+      console.warn("[LoginLimit] Error consultando login_attempts:", error3.message);
+      return 0;
+    }
+    const now = Date.now();
+    let maxRemainingSec = 0;
+    for (const row of data || []) {
+      if (row.blocked_until) {
+        const blockedMs = new Date(row.blocked_until).getTime();
+        if (blockedMs > now) {
+          const remaining = Math.ceil((blockedMs - now) / 1e3);
+          if (remaining > maxRemainingSec) maxRemainingSec = remaining;
+        }
+      }
+    }
+    return maxRemainingSec;
+  },
+  async recordFailedLoginAttempt(keys, maxFailedAttempts = 5, windowMs = 15 * 60 * 1e3, blockDurationMs = 5 * 60 * 1e3) {
+    const cleanKeys = Array.from(new Set(keys.filter(Boolean)));
+    if (cleanKeys.length === 0) return;
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+    for (const attemptKey of cleanKeys) {
+      try {
+        const { data: existing } = await supabase.from("login_attempts").select("failed_count, window_start").eq("attempt_key", attemptKey).maybeSingle();
+        const windowStartMs = existing?.window_start ? new Date(existing.window_start).getTime() : 0;
+        const isExpiredWindow = !existing || now - windowStartMs > windowMs;
+        const nextCount = isExpiredWindow ? 1 : Number(existing.failed_count || 0) + 1;
+        const nextWindowStart = isExpiredWindow ? nowIso : existing.window_start;
+        const blockedUntil = nextCount >= maxFailedAttempts ? new Date(now + blockDurationMs).toISOString() : null;
+        await supabase.from("login_attempts").upsert({
+          attempt_key: attemptKey,
+          failed_count: nextCount,
+          window_start: nextWindowStart,
+          blocked_until: blockedUntil,
+          updated_at: nowIso
+        });
+      } catch (err) {
+        console.warn("[LoginLimit] Error registrando intento fallido:", err?.message);
+      }
+    }
+  },
+  async clearLoginAttempts(keys) {
+    const cleanKeys = Array.from(new Set(keys.filter(Boolean)));
+    if (cleanKeys.length > 0) {
+      try {
+        await supabase.from("login_attempts").delete().in("attempt_key", cleanKeys);
+      } catch (err) {
+        console.warn("[LoginLimit] Error limpiando intentos:", err?.message);
+      }
+    }
+    try {
+      const cutoffIso = new Date(Date.now() - 24 * 60 * 60 * 1e3).toISOString();
+      await supabase.from("login_attempts").delete().lt("updated_at", cutoffIso);
+    } catch {
+    }
   },
   async deleteUser(id) {
     const { error: error3 } = await supabase.from("users").delete().eq("id", id);
@@ -114789,10 +115034,11 @@ var dataAdapter = {
   async isDocumentFileReferenced(filename, options = {}) {
     const cleanFilename = extractStorageFilename(filename);
     if (!cleanFilename) return false;
+    const escapedFilename = escapeLikePattern(cleanFilename);
     const [animalRes, stallionRes, entradaRes] = await Promise.all([
-      supabase.from("animals").select("id").ilike("documentos_json", `%${cleanFilename}%`),
-      supabase.from("stallions").select("id").ilike("documentos_json", `%${cleanFilename}%`),
-      supabase.from("entradas_animales").select("remesa_id").ilike("guia_archivo_url", `%${cleanFilename}%`)
+      supabase.from("animals").select("id").ilike("documentos_json", `%${escapedFilename}%`),
+      supabase.from("stallions").select("id").ilike("documentos_json", `%${escapedFilename}%`),
+      supabase.from("entradas_animales").select("remesa_id").ilike("guia_archivo_url", `%${escapedFilename}%`)
     ]);
     if ((animalRes.data || []).some((r5) => r5?.id && r5.id !== options.excludeAnimalId)) {
       return true;
@@ -115261,7 +115507,6 @@ var dataAdapter = {
     return (data || []).map(mapAuditLogRow);
   },
   async recordAudit(entry) {
-    const MAX_AUDIT_LOGS = 30;
     const id = `aud-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
     const fecha = (/* @__PURE__ */ new Date()).toISOString();
     const detallesJson = typeof entry.detalles === "string" ? entry.detalles : entry.detalles ? JSON.stringify(entry.detalles) : null;
@@ -115280,19 +115525,6 @@ var dataAdapter = {
     const { error: error3 } = await supabase.from("audit_logs").insert(row);
     if (error3) {
       console.warn("Error registrando auditor\xEDa en Supabase:", error3.message);
-      return;
-    }
-    try {
-      const { data: excessRows } = await supabase.from("audit_logs").select("id").order("fecha", { ascending: false }).order("id", { ascending: false }).range(MAX_AUDIT_LOGS, MAX_AUDIT_LOGS + 1999);
-      if (excessRows && excessRows.length > 0) {
-        const ids = excessRows.map((r5) => r5.id);
-        for (let i5 = 0; i5 < ids.length; i5 += 200) {
-          const chunk = ids.slice(i5, i5 + 200);
-          await supabase.from("audit_logs").delete().in("id", chunk);
-        }
-      }
-    } catch (pruneErr) {
-      console.warn("Aviso limpiando auditor\xEDas antiguas:", pruneErr?.message);
     }
   },
   // 10. ALMACENAMIENTO DE DOCUMENTOS (CLOUDFLARE R2)
@@ -115400,7 +115632,8 @@ var dataAdapter = {
     const candidateAnimalIds = /* @__PURE__ */ new Set();
     if (animalId) candidateAnimalIds.add(animalId);
     try {
-      const { data: matchedAnimals } = await supabase.from("animals").select("id").ilike("documentos_json", `%${filename}%`);
+      const escapedFilename = escapeLikePattern(filename);
+      const { data: matchedAnimals } = await supabase.from("animals").select("id").ilike("documentos_json", `%${escapedFilename}%`);
       for (const m3 of matchedAnimals || []) {
         if (m3?.id) candidateAnimalIds.add(m3.id);
       }
@@ -115609,19 +115842,21 @@ var dataAdapter = {
   },
   async getEntradasByAnimalId(animalId) {
     const animal = await this.getAnimalById(animalId);
-    let query = supabase.from("entradas_animales").select("*, entradas_remesas(titulo_oficial, dias_texto, estado, fecha_envio_email, fechas_json), entradas_personas(nombre_apellidos, matriculas, fecha, dia_semana)");
-    if (animal && animal.identificacion1) {
-      const orClauses = [
-        `animal_id.eq.${animal.id}`,
-        `identificacion_chip.eq.${animal.identificacion1}`
-      ];
-      query = query.or(orClauses.join(","));
-    } else {
-      query = query.eq("animal_id", animalId);
+    const selectClause = "*, entradas_remesas(titulo_oficial, dias_texto, estado, fecha_envio_email, fechas_json), entradas_personas(nombre_apellidos, matriculas, fecha, dia_semana)";
+    const byAnimalIdPromise = supabase.from("entradas_animales").select(selectClause).eq("animal_id", animal ? animal.id : animalId).order("creado_en", { ascending: false });
+    const byChipPromise = animal && animal.identificacion1 ? supabase.from("entradas_animales").select(selectClause).eq("identificacion_chip", animal.identificacion1).order("creado_en", { ascending: false }) : Promise.resolve({ data: [], error: null });
+    const [byAnimalRes, byChipRes] = await Promise.all([byAnimalIdPromise, byChipPromise]);
+    if (byAnimalRes.error) throw byAnimalRes.error;
+    if (byChipRes.error) throw byChipRes.error;
+    const mergedById = /* @__PURE__ */ new Map();
+    for (const row of [...byAnimalRes.data || [], ...byChipRes.data || []]) {
+      if (row?.id && !mergedById.has(row.id)) {
+        mergedById.set(row.id, row);
+      }
     }
-    const { data: aniData, error: aniError } = await query.order("creado_en", { ascending: false });
-    if (aniError) throw aniError;
-    return aniData || [];
+    return Array.from(mergedById.values()).sort(
+      (a5, b5) => String(b5.creado_en || "").localeCompare(String(a5.creado_en || ""))
+    );
   },
   // 12. RESTAURACIÓN DE COPIAS DE SEGURIDAD
   async restoreFromBackupData(backupData) {
@@ -115691,10 +115926,18 @@ var dataAdapter = {
     }
     if (backupData.settings && typeof backupData.settings === "object") {
       for (const [key, val] of Object.entries(backupData.settings)) {
-        if (typeof val === "string" && key !== "entradas_smtp_pass" && key !== "piggan_ai_api_key") {
-          await this.setSetting(key, val);
-          counts.settings++;
+        if (typeof val !== "string") continue;
+        if (key === "entradas_smtp_pass" || key === "piggan_ai_api_key") continue;
+        if (key === "entradas_smtp_host" && val.trim() && !isSafeSmtpHost(val.trim())) {
+          console.warn("[SEGURIDAD] entradas_smtp_host en backup ZIP omitido por no ser un host externo v\xE1lido.");
+          continue;
         }
+        if (key === "piggan_ai_base_url" && val.trim() && !isSafeAiBaseUrl(val.trim())) {
+          console.warn("[SEGURIDAD] piggan_ai_base_url en backup ZIP omitido por no ser una URL v\xE1lida.");
+          continue;
+        }
+        await this.setSetting(key, val);
+        counts.settings++;
       }
     }
     return { restoredCounts: counts };
@@ -115887,30 +116130,28 @@ var dataAdapter = {
 };
 
 // server/services/emailService.ts
-var secretForEncryption = process.env.ENCRYPTION_SECRET || process.env.JWT_SECRET;
-if (!secretForEncryption && process.env.NODE_ENV === "production") {
-  throw new Error("[SEGURIDAD CR\xCDTICA] Debe configurar ENCRYPTION_SECRET o JWT_SECRET en las variables de entorno.");
-}
-var ENCRYPTION_KEY = crypto9.scryptSync(
-  secretForEncryption || "marisma-de-hinojos-smtp-secret-key-32",
-  process.env.ENCRYPTION_SALT || "marisma_salt",
-  32
-);
 var ALGORITHM = "aes-256-gcm";
-function isSafeSmtpHost(host) {
-  if (!host || typeof host !== "string") return false;
-  const clean = host.trim().toLowerCase();
-  const blockedHosts = ["localhost", "127.0.0.1", "::1", "0.0.0.0", "169.254.169.254", "metadata.google.internal"];
-  if (blockedHosts.includes(clean)) return false;
-  if (/^10\./.test(clean) || /^192\.168\./.test(clean) || /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(clean) || /^127\./.test(clean)) {
-    return false;
+var devFallbackEncryptionSecret = crypto9.randomBytes(32).toString("base64url");
+var cachedEncryptionKey = null;
+var cachedKeyMaterial = "";
+function getEncryptionKey() {
+  const secretForEncryption = process.env.ENCRYPTION_SECRET || process.env.JWT_SECRET;
+  if (!secretForEncryption && process.env.NODE_ENV === "production") {
+    throw new Error("[SEGURIDAD CR\xCDTICA] Debe configurar ENCRYPTION_SECRET (o JWT_SECRET) en las variables de entorno.");
   }
-  return /^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(clean);
+  const effectiveSecret = secretForEncryption || devFallbackEncryptionSecret;
+  const effectiveSalt = process.env.ENCRYPTION_SALT || "marisma_salt";
+  const material = `${effectiveSecret}\0${effectiveSalt}`;
+  if (!cachedEncryptionKey || cachedKeyMaterial !== material) {
+    cachedEncryptionKey = crypto9.scryptSync(effectiveSecret, effectiveSalt, 32);
+    cachedKeyMaterial = material;
+  }
+  return cachedEncryptionKey;
 }
 function encryptPassword(plainText) {
   if (!plainText) return "";
-  const iv = crypto9.randomBytes(16);
-  const cipher = crypto9.createCipheriv(ALGORITHM, ENCRYPTION_KEY, iv);
+  const iv = crypto9.randomBytes(12);
+  const cipher = crypto9.createCipheriv(ALGORITHM, getEncryptionKey(), iv);
   let encrypted = cipher.update(plainText, "utf8", "hex");
   encrypted += cipher.final("hex");
   const authTag = cipher.getAuthTag().toString("hex");
@@ -115925,7 +116166,7 @@ function decryptPassword(cipherText) {
     const [, ivHex, authTagHex, encryptedHex] = cipherText.split(":");
     const iv = Buffer.from(ivHex, "hex");
     const authTag = Buffer.from(authTagHex, "hex");
-    const decipher = crypto9.createDecipheriv(ALGORITHM, ENCRYPTION_KEY, iv);
+    const decipher = crypto9.createDecipheriv(ALGORITHM, getEncryptionKey(), iv);
     decipher.setAuthTag(authTag);
     let decrypted = decipher.update(encryptedHex, "hex", "utf8");
     decrypted += decipher.final("utf8");
@@ -115991,9 +116232,7 @@ async function testSmtpConnection(config, testRecipient) {
   if (!config.host || !config.user) {
     throw new Error("Faltan datos de configuraci\xF3n SMTP (servidor o usuario)");
   }
-  if (!isSafeSmtpHost(config.host)) {
-    throw new Error("El servidor SMTP especificado no es una direcci\xF3n de host externa v\xE1lida o est\xE1 restringida.");
-  }
+  await assertSafeExternalHost(config.host);
   if (config.port && (config.port < 1 || config.port > 65535)) {
     throw new Error("El puerto SMTP debe ser un n\xFAmero v\xE1lido entre 1 y 65535.");
   }
@@ -116015,6 +116254,7 @@ async function sendEntradaEmail(params) {
   if (!config.host || !config.user) {
     throw new Error("El servidor SMTP no est\xE1 configurado en Ajustes. Configure primero las credenciales de correo.");
   }
+  await assertSafeExternalHost(config.host);
   const targetRecipients = destinatariosOverride && destinatariosOverride.trim() ? destinatariosOverride.trim() : config.destinatarios;
   if (!targetRecipients) {
     throw new Error("No se han definido destinatarios para el Espacio Natural de Do\xF1ana.");
@@ -116143,28 +116383,6 @@ var DEFAULT_MODELS = {
   anthropic: "claude-3-5-sonnet-latest",
   openai_compatible: "openai/gpt-4o-mini"
 };
-function isSafeAiBaseUrl(rawUrl) {
-  if (!rawUrl || !rawUrl.trim()) return true;
-  try {
-    const parsed = new URL(rawUrl.trim());
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-      return false;
-    }
-    const hostname = parsed.hostname.toLowerCase();
-    if (hostname === "169.254.169.254" || hostname === "metadata.google.internal" || hostname.endsWith(".internal")) {
-      return false;
-    }
-    const isLocalHost = hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "0.0.0.0";
-    const isPrivateIp = /^10\./.test(hostname) || /^192\.168\./.test(hostname) || /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(hostname) || /^127\./.test(hostname);
-    if (process.env.NODE_ENV === "production") {
-      if (parsed.protocol !== "https:") return false;
-      if (isLocalHost || isPrivateIp) return false;
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
 async function getPigganAiConfig() {
   const rawProvider = await dataAdapter.getSetting(PIGGAN_SETTING_KEYS.PROVIDER) || "gemini";
   const provider = ["gemini", "openai", "anthropic", "openai_compatible"].includes(rawProvider) ? rawProvider : "gemini";
@@ -116251,6 +116469,7 @@ async function callGemini(config, systemPrompt, userPrompt, imagesBase64 = [], o
   }
   const response = await fetch(endpoint, {
     method: "POST",
+    redirect: "error",
     headers: {
       "Content-Type": "application/json",
       "x-goog-api-key": config.apiKey
@@ -116319,6 +116538,7 @@ async function callOpenAiStyle(config, systemPrompt, userPrompt, imagesBase64 = 
     }
     return fetch(endpoint, {
       method: "POST",
+      redirect: "error",
       headers,
       body: JSON.stringify(bodyPayload),
       signal: AbortSignal.timeout(85e3)
@@ -116360,6 +116580,7 @@ async function callAnthropic(config, systemPrompt, userPrompt, imagesBase64 = []
   cleanMessages.push({ role: "user", content: contentBlocks });
   const response = await fetch(endpoint, {
     method: "POST",
+    redirect: "error",
     headers: {
       "Content-Type": "application/json",
       "x-api-key": config.apiKey,
@@ -116389,8 +116610,8 @@ async function callAiProvider(config, systemPrompt, userPrompt, imagesBase64 = [
   if (!config.apiKey && config.provider !== "openai_compatible") {
     throw new Error("No hay API Key configurada para este proveedor de IA.");
   }
-  if (config.baseUrl && !isSafeAiBaseUrl(config.baseUrl)) {
-    throw new Error("La URL base configurada no es v\xE1lida o est\xE1 bloqueada por seguridad.");
+  if (config.baseUrl) {
+    await assertSafeAiBaseUrl(config.baseUrl);
   }
   switch (config.provider) {
     case "gemini":
@@ -116406,11 +116627,23 @@ async function callAiProvider(config, systemPrompt, userPrompt, imagesBase64 = [
 }
 async function testPigganAiConnection(overrideConfig) {
   const stored = await getPigganAiConfig();
+  const storedBase = (stored.baseUrl || "").trim();
+  const targetProvider = overrideConfig?.provider || stored.provider;
+  const targetBase = (overrideConfig?.baseUrl !== void 0 ? overrideConfig.baseUrl : stored.baseUrl || "").trim();
+  const hasExplicitNewKey = Boolean(
+    overrideConfig?.apiKey && overrideConfig.apiKey !== "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" && overrideConfig.apiKey !== "********"
+  );
+  const destinationChanged = targetBase !== storedBase || targetProvider !== stored.provider;
+  if (destinationChanged && !hasExplicitNewKey && stored.apiKey) {
+    throw new Error(
+      "Por seguridad, debe introducir expl\xEDcitamente la API Key al probar una URL base o proveedor distinto al guardado."
+    );
+  }
   const merged = {
-    provider: overrideConfig?.provider || stored.provider,
-    model: (overrideConfig?.model ?? stored.model) || DEFAULT_MODELS[overrideConfig?.provider || stored.provider],
-    baseUrl: overrideConfig?.baseUrl !== void 0 ? overrideConfig.baseUrl : stored.baseUrl,
-    apiKey: overrideConfig?.apiKey && overrideConfig.apiKey !== "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" && overrideConfig.apiKey !== "********" ? overrideConfig.apiKey.trim() : stored.apiKey
+    provider: targetProvider,
+    model: (overrideConfig?.model ?? stored.model) || DEFAULT_MODELS[targetProvider],
+    baseUrl: targetBase,
+    apiKey: hasExplicitNewKey ? overrideConfig.apiKey.trim() : stored.apiKey
   };
   const startedAt = Date.now();
   const raw = await callAiProvider(
@@ -116692,10 +116925,13 @@ function generateToken(payload) {
   const now = Math.floor(Date.now() / 1e3);
   const data = Buffer.from(
     JSON.stringify({
-      ...payload,
+      id: payload.id,
+      username: payload.username,
+      rol: payload.rol,
+      tv: payload.tv ?? 1,
       iat: now,
-      exp: now + 7 * 24 * 60 * 60
-      // 7 días de validez
+      exp: now + 24 * 60 * 60
+      // 24 horas de validez
     })
   ).toString("base64url");
   const signature = crypto10.createHmac("sha256", getSecret()).update(`${header}.${data}`).digest("base64url");
@@ -116714,7 +116950,7 @@ function verifyToken(token) {
     }
     const payload = JSON.parse(Buffer.from(data, "base64url").toString("utf8"));
     const now = Math.floor(Date.now() / 1e3);
-    if (payload.exp && payload.exp < now) return null;
+    if (typeof payload.exp !== "number" || payload.exp <= now) return null;
     return payload;
   } catch {
     return null;
@@ -116724,9 +116960,7 @@ function requireAuth(req, res, next) {
   let token = null;
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith("Bearer ")) {
-    token = authHeader.split(" ")[1];
-  } else if (req.query && typeof req.query.token === "string") {
-    token = req.query.token;
+    token = authHeader.slice("Bearer ".length).trim() || null;
   }
   if (!token) {
     return res.status(401).json({ error: "Acceso no autorizado: Se requiere token de sesi\xF3n" });
@@ -116754,15 +116988,25 @@ var app = (0, import_express.default)();
 app.set("trust proxy", 1);
 var PORT = process.env.PORT || 3001;
 app.disable("x-powered-by");
+var configuredOrigins = new Set(
+  (process.env.CORS_ORIGIN || "").split(",").map((origin) => origin.trim()).filter(Boolean)
+);
+var CANONICAL_PUBLIC_ORIGIN = (process.env.PUBLIC_ORIGIN || "https://gestion-marisma.vercel.app").trim().replace(/\/+$/, "");
+var allowedOrigins = /* @__PURE__ */ new Set([
+  ...configuredOrigins,
+  "https://gestion-marisma.vercel.app",
+  ...process.env.VERCEL_URL ? [`https://${process.env.VERCEL_URL.trim()}`] : []
+]);
 app.use((req, res, next) => {
   const proto = req.headers["x-forwarded-proto"];
-  const host = req.headers.host;
-  if (process.env.NODE_ENV === "production" && proto === "http" && host) {
-    return res.redirect(301, `https://${host}${req.url}`);
+  if (process.env.NODE_ENV === "production" && proto === "http") {
+    const safePath = typeof req.url === "string" && req.url.startsWith("/") && !req.url.startsWith("//") ? req.url : "/";
+    return res.redirect(301, `${CANONICAL_PUBLIC_ORIGIN}${safePath}`);
   }
   res.setHeader("X-Content-Type-Options", "nosniff");
   if (process.env.NODE_ENV === "production") {
     res.setHeader("X-Frame-Options", "SAMEORIGIN");
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   }
   res.setHeader("X-XSS-Protection", "1; mode=block");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -116777,15 +117021,11 @@ app.use((req, res, next) => {
   );
   next();
 });
-var configuredOrigins = new Set(
-  (process.env.CORS_ORIGIN || "").split(",").map((origin) => origin.trim()).filter(Boolean)
-);
 app.use((0, import_cors.default)({
   origin(origin, callback) {
     if (!origin) return callback(null, true);
     const isLocalDevelopment = process.env.NODE_ENV !== "production" && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
-    const isVercelDomain = /^https:\/\/(gestion-marisma[a-zA-Z0-9-]*|ayuntamiento-hinojos[a-zA-Z0-9-]*)\.vercel\.app$/.test(origin);
-    if (isLocalDevelopment || configuredOrigins.has(origin) || isVercelDomain) {
+    if (isLocalDevelopment || allowedOrigins.has(origin)) {
       return callback(null, true);
     }
     return callback(new Error("Acceso no permitido por pol\xEDtica de CORS"));
@@ -116794,52 +117034,32 @@ app.use((0, import_cors.default)({
 }));
 app.use(import_express.default.json({ limit: "10mb" }));
 app.use(import_express.default.urlencoded({ extended: true, limit: "10mb" }));
-var loginRateLimitStore = /* @__PURE__ */ new Map();
-function recordFailedLogin(ip, maxFailedAttempts = 5, blockDurationMs = 2 * 60 * 1e3) {
-  const now = Date.now();
-  const record = loginRateLimitStore.get(ip) || { failedAttempts: 0, blockedUntil: 0 };
-  record.failedAttempts++;
-  if (record.failedAttempts >= maxFailedAttempts) {
-    record.blockedUntil = now + blockDurationMs;
-    console.warn(`[SEGURIDAD] IP ${ip} bloqueada por ${blockDurationMs / 1e3}s tras ${record.failedAttempts} fallos.`);
-  }
-  loginRateLimitStore.set(ip, record);
-}
-function resetFailedLogin(ip) {
-  loginRateLimitStore.delete(ip);
-}
-async function isIpBlocked(ip) {
-  const record = loginRateLimitStore.get(ip);
-  if (record && record.blockedUntil > Date.now()) return true;
-  try {
-    const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1e3).toISOString();
-    const recentLogs = await dataAdapter.getAuditLogs(30);
-    const failedCount = (recentLogs || []).filter(
-      (l3) => l3.accion === "LOGIN_FALLIDO" && l3.ip === ip && l3.fecha >= twoMinutesAgo
-    ).length;
-    if (failedCount >= 5) {
-      return true;
-    }
-  } catch {
-  }
-  return false;
-}
-app.use("/api", async (req, res, next) => {
-  if (req.path === "/health" || req.path === "/auth/login") return next();
+function requireActiveAuth(req, res, next) {
   requireAuth(req, res, async () => {
     try {
       const user = await dataAdapter.getUserById(req.user.id);
       if (!user || !user.activo) return res.status(401).json({ error: "La cuenta no est\xE1 activa" });
-      req.user = { id: user.id, username: user.username, rol: user.rol };
-      const readOnlyMethod = ["GET", "HEAD", "OPTIONS"].includes(req.method);
-      const ownAccountWrite = req.method === "POST" && req.path === "/auth/logout" || req.method === "PUT" && req.path === "/users/me/active-campaign" || req.method === "POST" && req.path === "/auth/change-password";
-      if (!readOnlyMethod && !ownAccountWrite && req.user.rol !== "ADMINISTRADOR") {
-        return res.status(403).json({ error: "Permisos insuficientes: esta operaci\xF3n requiere rol Administrador" });
+      const dbTokenVersion = Number(user.token_version ?? 1);
+      const jwtTokenVersion = typeof req.user.tv === "number" ? req.user.tv : 0;
+      if (jwtTokenVersion !== dbTokenVersion) {
+        return res.status(401).json({ error: "La sesi\xF3n ha sido cerrada o revocada. Inicie sesi\xF3n de nuevo." });
       }
+      req.user = { id: user.id, username: user.username, rol: user.rol, tv: dbTokenVersion };
       next();
     } catch (err) {
       res.status(500).json({ error: "Error validando sesi\xF3n: " + err.message });
     }
+  });
+}
+app.use("/api", (req, res, next) => {
+  if (req.path === "/health" || req.path === "/auth/login") return next();
+  requireActiveAuth(req, res, () => {
+    const readOnlyMethod = ["GET", "HEAD", "OPTIONS"].includes(req.method);
+    const ownAccountWrite = req.method === "POST" && req.path === "/auth/logout" || req.method === "PUT" && req.path === "/users/me/active-campaign" || req.method === "POST" && req.path === "/auth/change-password";
+    if (!readOnlyMethod && !ownAccountWrite && req.user.rol !== "ADMINISTRADOR") {
+      return res.status(403).json({ error: "Permisos insuficientes: esta operaci\xF3n requiere rol Administrador" });
+    }
+    next();
   });
 });
 async function auditLog(req, accion, entidad, entidadId, detalles) {
@@ -116916,10 +117136,15 @@ function hasValidSignature(buffer, mimeType) {
   }
   return false;
 }
-async function verifyUploadedR2Signature(key, mimeType) {
+async function verifyUploadedR2Signature(key, mimeType, maxBytes = MAX_DOC_SIZE_BYTES) {
   const meta = await dataAdapter.headDocument(key);
   if (!meta) {
     throw new Error("El archivo no se encontr\xF3 en el almacenamiento R2 tras la subida.");
+  }
+  if (meta.contentLength <= 0 || meta.contentLength > maxBytes) {
+    await dataAdapter.deleteDocument(key).catch(() => {
+    });
+    throw new Error("El tama\xF1o del archivo subido excede el l\xEDmite m\xE1ximo permitido.");
   }
   const headerBuf = await dataAdapter.downloadDocumentRange(key, 0, 7);
   if (!headerBuf || !hasValidSignature(headerBuf, mimeType)) {
@@ -117121,7 +117346,8 @@ app.delete("/api/animals/:id", async (req, res) => {
 });
 app.post("/api/animals/swap", async (req, res) => {
   try {
-    const { animalAId, animalBId, motivo, autor } = req.body;
+    const { animalAId, animalBId, motivo } = req.body;
+    const autorVerificado = req.user?.username || "Administrador";
     if (!animalAId || !animalBId) {
       return res.status(400).json({ error: "Se requieren animalAId y animalBId" });
     }
@@ -117142,7 +117368,7 @@ app.post("/api/animals/swap", async (req, res) => {
       {
         id: `ant-${Date.now()}-1`,
         fecha: dateStr,
-        autor: autor || req.user?.username || "Administrador",
+        autor: autorVerificado,
         categoria: "DOCUMENTAL",
         texto: annotationTextA
       }
@@ -117154,7 +117380,7 @@ app.post("/api/animals/swap", async (req, res) => {
       {
         id: `ant-${Date.now()}-2`,
         fecha: dateStr,
-        autor: autor || req.user?.username || "Administrador",
+        autor: autorVerificado,
         categoria: "DOCUMENTAL",
         texto: annotationTextB
       }
@@ -117517,14 +117743,13 @@ function registerEntityDocAndNoteRoutes(basePath, notFoundMsg, getById, saveEnti
       if (!ALLOWED_DOC_MIME_TYPES.has(contentType)) {
         return res.status(400).json({ error: "Tipo de archivo no permitido" });
       }
-      const actualSize = await verifyUploadedR2Signature(safeFilename, contentType);
-      const finalSize = typeof size === "number" && size > 0 ? size : actualSize;
+      const actualSize = await verifyUploadedR2Signature(safeFilename, contentType, MAX_DOC_SIZE_BYTES);
       const newDoc = {
         id: `doc-${Date.now()}`,
         nombre: typeof nombre === "string" && nombre.trim() || originalName || safeFilename,
         tipo: tipo || "OTRO",
         fechaSubida: getTodayDDMMYYYY(),
-        tamano: formatFileSize(finalSize),
+        tamano: formatFileSize(actualSize),
         url: `/uploads/documents/${safeFilename}`
       };
       let savedEntity = null;
@@ -117615,14 +117840,14 @@ function registerEntityDocAndNoteRoutes(basePath, notFoundMsg, getById, saveEnti
   app.post(`${basePath}/:id/annotations`, async (req, res) => {
     try {
       const rawId = req.params.id;
-      const { autor, categoria, texto } = req.body;
+      const { categoria, texto } = req.body;
       if (!texto || !texto.trim()) return res.status(400).json({ error: "El texto es obligatorio" });
       const entity = await getById(rawId);
       if (!entity) return res.status(404).json({ error: notFoundMsg });
       const newAnnotation = {
         id: `ant-${Date.now()}`,
         fecha: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
-        autor: autor || req.user?.username || "Administrador",
+        autor: req.user?.username || "Administrador",
         categoria: categoria || "OTROS",
         texto: texto.trim()
       };
@@ -117728,13 +117953,12 @@ app.post("/api/documents/shared/attach", requireAdmin, async (req, res) => {
       if (!ALLOWED_DOC_MIME_TYPES.has(contentType)) {
         return res.status(400).json({ error: "Tipo de archivo no permitido" });
       }
-      const actualSize = await verifyUploadedR2Signature(safeFilename, contentType);
-      const finalSize = typeof size === "number" && size > 0 ? size : actualSize;
+      const actualSize = await verifyUploadedR2Signature(safeFilename, contentType, MAX_DOC_SIZE_BYTES);
       baseDoc = {
         nombre: typeof nombre === "string" && nombre.trim() || originalName || safeFilename,
         tipo: tipo || "OTRO",
         fechaSubida: getTodayDDMMYYYY(),
-        tamano: formatFileSize(finalSize),
+        tamano: formatFileSize(actualSize),
         url: `/uploads/documents/${safeFilename}`
       };
     }
@@ -117827,8 +118051,8 @@ var handleDocumentDownload = async (req, res) => {
     res.status(500).send("Error recuperando documento");
   }
 };
-app.get("/uploads/documents/:filename", requireAuth, handleDocumentDownload);
-app.get("/api/uploads/documents/:filename", requireAuth, handleDocumentDownload);
+app.get("/uploads/documents/:filename", requireActiveAuth, handleDocumentDownload);
+app.get("/api/uploads/documents/:filename", requireActiveAuth, handleDocumentDownload);
 app.get("/api/owners", async (req, res) => {
   try {
     const { campana } = req.query;
@@ -118225,28 +118449,40 @@ app.post("/api/auth/login", async (req, res) => {
   try {
     const { username, password } = req.body;
     const ip = String(req.ip || req.socket.remoteAddress || "");
-    if (await isIpBlocked(ip)) {
-      return res.status(429).json({ error: "Demasiados intentos fallidos. Espere 2 minutos." });
+    const cleanUsername = String(username || "").trim().toLowerCase();
+    const rateLimitKeys = [`ip:${ip}`, ...cleanUsername ? [`user:${cleanUsername}`] : []];
+    const retryAfterSec = await dataAdapter.getLoginBlockRemainingSeconds(rateLimitKeys);
+    if (retryAfterSec > 0) {
+      res.setHeader("Retry-After", String(retryAfterSec));
+      return res.status(429).json({
+        error: `Demasiados intentos fallidos. Espere ${retryAfterSec} segundos antes de volver a intentar.`
+      });
     }
-    if (!username || !password) {
+    if (!cleanUsername || !password) {
       return res.status(400).json({ error: "Usuario y contrase\xF1a requeridos" });
     }
-    const user = await dataAdapter.getUserByUsername(username.trim().toLowerCase());
+    const user = await dataAdapter.getUserByUsername(cleanUsername);
     if (!user || !user.activo || !user.password_hash || !verifyPassword(password, user.password_hash)) {
-      recordFailedLogin(ip);
+      await dataAdapter.recordFailedLoginAttempt(rateLimitKeys);
+      const safeAuditUsername = String(username || "").trim().replace(/[<>"'&]/g, "").slice(0, 80) || "Desconocido";
       await dataAdapter.recordAudit({
-        usuarioNombre: username ? username.trim() : "Desconocido",
+        usuarioNombre: safeAuditUsername,
         usuarioRol: "CONSULTA",
         accion: "LOGIN_FALLIDO",
         entidad: "USUARIO",
-        entidadId: username ? username.trim() : void 0,
+        entidadId: safeAuditUsername,
         detalles: { motivo: "Credenciales inv\xE1lidas" },
         ip
       });
       return res.status(401).json({ error: "Credenciales incorrectas o usuario inactivo" });
     }
-    resetFailedLogin(ip);
-    const token = generateToken({ id: user.id, username: user.username, rol: user.rol });
+    await dataAdapter.clearLoginAttempts(rateLimitKeys);
+    const token = generateToken({
+      id: user.id,
+      username: user.username,
+      rol: user.rol,
+      tv: Number(user.token_version ?? 1)
+    });
     const settingCamp = await dataAdapter.getSetting("active_campaign");
     const authUser = {
       id: user.id,
@@ -118277,14 +118513,16 @@ app.post("/api/auth/login", async (req, res) => {
 app.post("/api/auth/logout", async (req, res) => {
   try {
     if (req.user) {
+      await dataAdapter.bumpUserTokenVersion(req.user.id);
       await auditLog(req, "CIERRE_SESION", "USUARIO", req.user.id, {});
     }
     res.json({ success: true });
   } catch (error3) {
-    res.json({ success: true });
+    console.error("Error en /api/auth/logout:", error3);
+    res.status(500).json({ error: "No se pudo cerrar la sesi\xF3n de forma segura" });
   }
 });
-app.post("/api/auth/switch-user", async (req, res) => {
+app.post("/api/auth/switch-user", requireAdmin, async (req, res) => {
   try {
     const { targetUserId } = req.body;
     if (!targetUserId) return res.status(400).json({ error: "targetUserId es requerido" });
@@ -118292,7 +118530,12 @@ app.post("/api/auth/switch-user", async (req, res) => {
     if (!targetUser || !targetUser.activo) {
       return res.status(404).json({ error: "Usuario destino no disponible o inactivo" });
     }
-    const token = generateToken({ id: targetUser.id, username: targetUser.username, rol: targetUser.rol });
+    const token = generateToken({
+      id: targetUser.id,
+      username: targetUser.username,
+      rol: targetUser.rol,
+      tv: Number(targetUser.token_version ?? 1)
+    });
     const settingCamp = await dataAdapter.getSetting("active_campaign");
     const authUser = {
       id: targetUser.id,
@@ -118359,16 +118602,18 @@ app.put("/api/users/me/active-campaign", async (req, res) => {
 });
 app.post("/api/auth/change-password", async (req, res) => {
   try {
-    const { currentPassword, newPassword } = req.body;
+    const { currentPassword, oldPassword, newPassword } = req.body;
+    const currentPwd = currentPassword ?? oldPassword;
     if (!newPassword || newPassword.length < 12) {
       return res.status(400).json({ error: "La nueva contrase\xF1a debe tener al menos 12 caracteres" });
     }
     const user = await dataAdapter.getUserById(req.user.id);
     if (!user) return res.status(404).json({ error: "Usuario no encontrado" });
-    if (user.password_hash && !verifyPassword(currentPassword, user.password_hash)) {
+    if (user.password_hash && !verifyPassword(currentPwd, user.password_hash)) {
       return res.status(400).json({ error: "La contrase\xF1a actual no es correcta" });
     }
     const newHash = hashPassword(newPassword);
+    const nextVersion = Number(user.token_version ?? 1) + 1;
     await dataAdapter.saveUser({
       id: user.id,
       username: user.username,
@@ -118379,10 +118624,17 @@ app.post("/api/auth/change-password", async (req, res) => {
       avatarInitials: user.avatar_initials,
       activo: user.activo,
       passwordHash: newHash,
-      campanaActiva: user.campana_activa
+      campanaActiva: user.campana_activa,
+      tokenVersion: nextVersion
+    });
+    const freshToken = generateToken({
+      id: user.id,
+      username: user.username,
+      rol: user.rol,
+      tv: nextVersion
     });
     await auditLog(req, "MODIFICACION", "USUARIO", user.id, { accion: "Cambio de contrase\xF1a" });
-    res.json({ success: true });
+    res.json({ success: true, token: freshToken, message: "Contrase\xF1a actualizada correctamente" });
   } catch (error3) {
     res.status(500).json({ error: error3.message });
   }
@@ -118415,6 +118667,10 @@ app.post("/api/users", requireAdmin, async (req, res) => {
         }
       }
     }
+    const existingDbUser = id ? await dataAdapter.getUserById(id) : null;
+    const shouldBumpTokenVersion = Boolean(
+      existingDbUser && (Boolean(password) || activo === false && Boolean(existingDbUser.activo) || rol && rol !== existingDbUser.rol)
+    );
     const userId = id || `usr-${Date.now()}`;
     const userToSave = {
       id: userId,
@@ -118425,13 +118681,30 @@ app.post("/api/users", requireAdmin, async (req, res) => {
       email: email || "",
       avatarInitials: avatarInitials || "",
       activo: activo !== false ? 1 : 0,
-      campanaActiva: "2025-2026"
+      campanaActiva: existingDbUser?.campana_activa || "2025-2026"
     };
+    if (shouldBumpTokenVersion) {
+      userToSave.tokenVersion = Number(existingDbUser.token_version ?? 1) + 1;
+    } else if (existingDbUser) {
+      userToSave.tokenVersion = Number(existingDbUser.token_version ?? 1);
+    }
     if (password) {
+      if (typeof password !== "string" || password.length < 12) {
+        return res.status(400).json({ error: "La contrase\xF1a debe tener al menos 12 caracteres" });
+      }
       userToSave.passwordHash = hashPassword(password);
     }
     const saved = await dataAdapter.saveUser(userToSave);
     await auditLog(req, "CREAR_EDITAR_USUARIO", "USUARIO", saved.id, { username: saved.username, rol: saved.rol });
+    if (shouldBumpTokenVersion && req.user?.id === saved.id && activo !== false) {
+      const freshToken = generateToken({
+        id: saved.id,
+        username: saved.username,
+        rol: saved.rol,
+        tv: userToSave.tokenVersion
+      });
+      return res.status(201).json({ ...saved, token: freshToken });
+    }
     res.status(201).json(saved);
   } catch (error3) {
     res.status(500).json({ error: error3.message });
@@ -118525,20 +118798,39 @@ async function buildFullBackupZipBuffer() {
   return { buffer, docsIncluded };
 }
 async function processBackupZipBuffer(buffer, req) {
+  const MAX_ZIP_ENTRIES = 2e3;
+  const MAX_JSON_UNCOMPRESSED_BYTES = 50 * 1024 * 1024;
+  const MAX_TOTAL_UNCOMPRESSED_BYTES = 300 * 1024 * 1024;
   const zip = await import_jszip3.default.loadAsync(buffer);
+  const allEntries = Object.entries(zip.files);
+  if (allEntries.length > MAX_ZIP_ENTRIES) {
+    throw new Error("El archivo ZIP contiene demasiadas entradas y supera el l\xEDmite de seguridad.");
+  }
   const exportFile = zip.file("database_export.json");
   if (!exportFile) {
     throw new Error("El archivo ZIP no contiene una copia de seguridad v\xE1lida (database_export.json)");
   }
-  const jsonContent = await exportFile.async("string");
-  const parsed = JSON.parse(jsonContent);
+  const jsonBuffer = await exportFile.async("nodebuffer");
+  if (jsonBuffer.length > MAX_JSON_UNCOMPRESSED_BYTES) {
+    throw new Error("El archivo database_export.json supera el l\xEDmite m\xE1ximo permitido.");
+  }
+  let totalExtractedBytes = jsonBuffer.length;
+  const parsed = JSON.parse(jsonBuffer.toString("utf8"));
   const { restoredCounts } = await dataAdapter.restoreFromBackupData(parsed.data);
   let restoredDocs = 0;
-  for (const [relativePath, zipEntry] of Object.entries(zip.files)) {
+  for (const [relativePath, zipEntry] of allEntries) {
     if (relativePath.startsWith("documents/") && !zipEntry.dir) {
       const docName = path7.basename(relativePath);
       if (docName) {
         const docBuffer = await zipEntry.async("nodebuffer");
+        if (docBuffer.length > MAX_DOC_SIZE_BYTES) {
+          console.warn(`[SEGURIDAD] Archivo ${docName} en backup ZIP omitido por exceder el tama\xF1o m\xE1ximo.`);
+          continue;
+        }
+        totalExtractedBytes += docBuffer.length;
+        if (totalExtractedBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+          throw new Error("El contenido descomprimido del backup ZIP excede el l\xEDmite m\xE1ximo permitido.");
+        }
         const mimeType = inferMimeTypeFromFilename(docName);
         if (!ALLOWED_DOC_MIME_TYPES.has(mimeType) || !hasValidSignature(docBuffer, mimeType)) {
           console.warn(`[SEGURIDAD] Archivo ${docName} en backup ZIP omitido por firma binaria no v\xE1lida.`);
@@ -118695,7 +118987,7 @@ app.post("/api/admin/backup/restore-zip/process", requireAdmin, async (req, res)
     return res.status(400).json({ error: "Clave de respaldo temporal inv\xE1lida" });
   }
   try {
-    await verifyUploadedR2Signature(storageFilename, "application/zip");
+    await verifyUploadedR2Signature(storageFilename, "application/zip", MAX_ZIP_SIZE_BYTES);
     const { data: zipBuffer, error: error3 } = await dataAdapter.downloadDocument(storageFilename);
     if (error3 || !zipBuffer) {
       return res.status(404).json({ error: "No se encontr\xF3 el archivo ZIP en Cloudflare R2" });
@@ -119048,11 +119340,11 @@ app.post("/api/entradas/upload-guia/confirm", async (req, res) => {
     if (!ALLOWED_DOC_MIME_TYPES.has(contentType)) {
       return res.status(400).json({ error: "El archivo debe ser un PDF, JPG o PNG v\xE1lido" });
     }
-    const actualSize = await verifyUploadedR2Signature(safeFilename, contentType);
+    const actualSize = await verifyUploadedR2Signature(safeFilename, contentType, MAX_DOC_SIZE_BYTES);
     const result = await registerUploadedGuia(req, {
       storageFilename: safeFilename,
       originalName: originalName || safeFilename,
-      fileSize: typeof size === "number" && size > 0 ? size : actualSize,
+      fileSize: actualSize,
       animalId,
       plazaNumero,
       chip
@@ -119140,6 +119432,15 @@ app.get("/api/settings/smtp", requireAdmin, async (_req, res) => {
 app.post("/api/settings/smtp", requireAdmin, async (req, res) => {
   try {
     const { host, port, secure, user, pass: pass2, fromName, destinatarios, bcc } = req.body;
+    if (host !== void 0 && String(host).trim() && !isSafeSmtpHost(String(host).trim())) {
+      return res.status(400).json({ error: "El servidor SMTP especificado no es una direcci\xF3n externa v\xE1lida o est\xE1 restringida." });
+    }
+    if (port !== void 0 && String(port).trim() !== "") {
+      const parsedPort = Number(port);
+      if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+        return res.status(400).json({ error: "El puerto SMTP debe ser un n\xFAmero entero v\xE1lido entre 1 y 65535." });
+      }
+    }
     if (host !== void 0) await dataAdapter.setSetting("entradas_smtp_host", host.trim());
     if (port !== void 0) await dataAdapter.setSetting("entradas_smtp_port", String(port).trim());
     if (secure !== void 0) await dataAdapter.setSetting("entradas_smtp_secure", String(Boolean(secure)));
@@ -119165,19 +119466,35 @@ app.post("/api/settings/smtp", requireAdmin, async (req, res) => {
 app.post("/api/settings/smtp-test", requireAdmin, async (req, res) => {
   try {
     let { host, port, secure, user, pass: pass2, fromName, testRecipient } = req.body;
-    if (!pass2 || pass2 === "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" || pass2 === "********") {
-      pass2 = (await getSmtpConfig()).pass || "";
+    const storedSmtp = await getSmtpConfig();
+    const effectiveHost = String(host || storedSmtp.host || "").trim();
+    const effectivePort = port !== void 0 && String(port).trim() !== "" ? Number(port) : Number(storedSmtp.port || 587);
+    const effectiveUser = String(user || storedSmtp.user || "").trim();
+    const hasExplicitNewPass = Boolean(pass2 && pass2 !== "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" && pass2 !== "********");
+    const destinationChanged = effectiveHost.toLowerCase() !== (storedSmtp.host || "").trim().toLowerCase() || effectivePort !== Number(storedSmtp.port || 587) || effectiveUser.toLowerCase() !== (storedSmtp.user || "").trim().toLowerCase();
+    if (!hasExplicitNewPass) {
+      if (destinationChanged && storedSmtp.pass) {
+        return res.status(400).json({
+          error: "Por seguridad, debe introducir nuevamente la contrase\xF1a SMTP al cambiar el servidor, puerto o usuario."
+        });
+      }
+      pass2 = storedSmtp.pass || "";
     }
     const config = {
-      host: host || await dataAdapter.getSetting("entradas_smtp_host") || "",
-      port: port || parseInt(await dataAdapter.getSetting("entradas_smtp_port") || "587", 10),
-      secure: secure !== void 0 ? Boolean(secure) : await dataAdapter.getSetting("entradas_smtp_secure") === "true",
-      user: user || await dataAdapter.getSetting("entradas_smtp_user") || "",
+      host: effectiveHost,
+      port: effectivePort,
+      secure: secure !== void 0 ? Boolean(secure) : storedSmtp.secure,
+      user: effectiveUser,
       pass: pass2,
-      fromName: fromName || await dataAdapter.getSetting("entradas_smtp_from_name") || "Ayuntamiento de Hinojos",
+      fromName: fromName || storedSmtp.fromName || "Ayuntamiento de Hinojos",
       destinatarios: "",
       bcc: ""
     };
+    await auditLog(req, "PRUEBA_SMTP", "SISTEMA", "config-smtp", {
+      host: config.host,
+      port: config.port,
+      testRecipient: testRecipient || null
+    });
     const result = await testSmtpConnection(config, testRecipient);
     res.json(result);
   } catch (error3) {
@@ -119217,6 +119534,11 @@ app.post("/api/piggan/ai-config", requireAdmin, async (req, res) => {
 app.post("/api/piggan/ai-test", requireAdmin, async (req, res) => {
   try {
     const { provider, model, baseUrl, apiKey } = req.body || {};
+    await auditLog(req, "PRUEBA_IA_PIGGAN", "PIGGAN", "config-ia-piggan", {
+      provider: provider || null,
+      model: model || null,
+      customBaseUrl: Boolean(baseUrl)
+    });
     const result = await testPigganAiConnection({ provider, model, baseUrl, apiKey });
     res.json(result);
   } catch (error3) {

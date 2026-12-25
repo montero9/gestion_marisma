@@ -1010,12 +1010,9 @@ const StallionModal: React.FC<StallionModalProps> = ({
 
   const handleDownloadDocument = (doc: AnimalDocument) => {
     if (doc.url) {
-      const a = document.createElement('a');
-      const downloadEndpoint = `${doc.url}${doc.url.includes('?') ? '&' : '?'}download=1&name=${encodeURIComponent(doc.nombre)}`;
-      a.href = apiClient.getAuthenticatedUrl(downloadEndpoint);
-      a.target = '_blank';
-      a.download = doc.nombre;
-      a.click();
+      void apiClient.downloadDocumentSecurely(doc.url, doc.nombre).catch((err) => {
+        console.error('[StallionsView] Error descargando documento:', err);
+      });
     } else if (doc.fileData) {
       const a = document.createElement('a');
       a.href = doc.fileData;

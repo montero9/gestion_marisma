@@ -1,11 +1,17 @@
 import { dataAdapter } from '../dataAdapter.js';
 import { encryptPassword, decryptPassword } from './emailService.js';
 import {
+  isSafeAiBaseUrl,
+  assertSafeAiBaseUrl,
+} from './networkSafety.js';
+import {
   AnimalType,
   PigganAiConfig,
   PigganAiProvider,
   PigganAnimalRecord,
 } from '../../src/types/marisma.js';
+
+export { isSafeAiBaseUrl, assertSafeAiBaseUrl };
 
 export const PIGGAN_SETTING_KEYS = {
   PROVIDER: 'piggan_ai_provider',
@@ -45,49 +51,6 @@ const DEFAULT_MODELS: Record<PigganAiProvider, string> = {
   anthropic: 'claude-3-5-sonnet-latest',
   openai_compatible: 'openai/gpt-4o-mini',
 };
-
-/**
- * Valida URL base personalizada evitando SSRF contra metadatos cloud e IPs privadas en producción.
- */
-export function isSafeAiBaseUrl(rawUrl: string): boolean {
-  if (!rawUrl || !rawUrl.trim()) return true;
-  try {
-    const parsed = new URL(rawUrl.trim());
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      return false;
-    }
-    const hostname = parsed.hostname.toLowerCase();
-    // Bloquear siempre endpoints de metadatos cloud
-    if (
-      hostname === '169.254.169.254' ||
-      hostname === 'metadata.google.internal' ||
-      hostname.endsWith('.internal')
-    ) {
-      return false;
-    }
-
-    const isLocalHost =
-      hostname === 'localhost' ||
-      hostname === '127.0.0.1' ||
-      hostname === '::1' ||
-      hostname === '0.0.0.0';
-
-    const isPrivateIp =
-      /^10\./.test(hostname) ||
-      /^192\.168\./.test(hostname) ||
-      /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(hostname) ||
-      /^127\./.test(hostname);
-
-    if (process.env.NODE_ENV === 'production') {
-      if (parsed.protocol !== 'https:') return false;
-      if (isLocalHost || isPrivateIp) return false;
-    }
-
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 export async function getPigganAiConfig(): Promise<PigganAiConfig> {
   const rawProvider = ((await dataAdapter.getSetting(PIGGAN_SETTING_KEYS.PROVIDER)) || 'gemini') as PigganAiProvider;
@@ -203,6 +166,7 @@ async function callGemini(
 
   const response = await fetch(endpoint, {
     method: 'POST',
+    redirect: 'error',
     headers: {
       'Content-Type': 'application/json',
       'x-goog-api-key': config.apiKey,
@@ -294,6 +258,7 @@ async function callOpenAiStyle(
     }
     return fetch(endpoint, {
       method: 'POST',
+      redirect: 'error',
       headers,
       body: JSON.stringify(bodyPayload),
       signal: AbortSignal.timeout(85000),
@@ -351,6 +316,7 @@ async function callAnthropic(
 
   const response = await fetch(endpoint, {
     method: 'POST',
+    redirect: 'error',
     headers: {
       'Content-Type': 'application/json',
       'x-api-key': config.apiKey,
@@ -394,8 +360,8 @@ async function callAiProvider(
   if (!config.apiKey && config.provider !== 'openai_compatible') {
     throw new Error('No hay API Key configurada para este proveedor de IA.');
   }
-  if (config.baseUrl && !isSafeAiBaseUrl(config.baseUrl)) {
-    throw new Error('La URL base configurada no es válida o está bloqueada por seguridad.');
+  if (config.baseUrl) {
+    await assertSafeAiBaseUrl(config.baseUrl);
   }
 
   switch (config.provider) {
@@ -419,16 +385,29 @@ export async function testPigganAiConnection(overrideConfig?: Partial<PigganAiCo
   model: string;
 }> {
   const stored = await getPigganAiConfig();
+  const storedBase = (stored.baseUrl || '').trim();
+  const targetProvider = overrideConfig?.provider || stored.provider;
+  const targetBase = (
+    overrideConfig?.baseUrl !== undefined ? overrideConfig.baseUrl : stored.baseUrl || ''
+  ).trim();
+  const hasExplicitNewKey = Boolean(
+    overrideConfig?.apiKey &&
+    overrideConfig.apiKey !== '••••••••' &&
+    overrideConfig.apiKey !== '********'
+  );
+  const destinationChanged = targetBase !== storedBase || targetProvider !== stored.provider;
+
+  if (destinationChanged && !hasExplicitNewKey && stored.apiKey) {
+    throw new Error(
+      'Por seguridad, debe introducir explícitamente la API Key al probar una URL base o proveedor distinto al guardado.'
+    );
+  }
+
   const merged: PigganAiConfig = {
-    provider: overrideConfig?.provider || stored.provider,
-    model: (overrideConfig?.model ?? stored.model) || DEFAULT_MODELS[overrideConfig?.provider || stored.provider],
-    baseUrl: overrideConfig?.baseUrl !== undefined ? overrideConfig.baseUrl : stored.baseUrl,
-    apiKey:
-      overrideConfig?.apiKey &&
-      overrideConfig.apiKey !== '••••••••' &&
-      overrideConfig.apiKey !== '********'
-        ? overrideConfig.apiKey.trim()
-        : stored.apiKey,
+    provider: targetProvider,
+    model: (overrideConfig?.model ?? stored.model) || DEFAULT_MODELS[targetProvider],
+    baseUrl: targetBase,
+    apiKey: hasExplicitNewKey ? overrideConfig!.apiKey!.trim() : stored.apiKey,
   };
 
   const startedAt = Date.now();
