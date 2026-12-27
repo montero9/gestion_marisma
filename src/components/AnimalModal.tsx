@@ -70,6 +70,10 @@ import {
   Search,
 } from 'lucide-react';
 import { OwnerSearchSelect } from './OwnerSearchSelect';
+import { AnimalRastraTab } from './animalModal/AnimalRastraTab';
+import { AnimalDocumentsTab } from './animalModal/AnimalDocumentsTab';
+import { AnimalAnnotationsTab } from './animalModal/AnimalAnnotationsTab';
+import { AnimalMovementsTab } from './animalModal/AnimalMovementsTab';
 
 type AnimalModalTab = 'DATOS' | 'RASTRA' | 'DOCUMENTOS' | 'ANOTACIONES' | 'MOVIMIENTOS';
 
@@ -2327,999 +2331,102 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
 
           {/* TAB 2: RASTRA (CRÍA AL PIE) */}
           {activeTab === 'RASTRA' && (
-            <div className="space-y-4">
-              <div className="px-3.5 py-2 bg-amber-50/70 border border-amber-200 rounded-xl flex items-center justify-between">
-                <div>
-                  <h3 className="text-xs sm:text-sm font-bold text-amber-950 flex items-center gap-1.5">
-                    <Baby className="w-4 h-4 text-amber-700" />
-                    <span>Control de Rastra (Cría de este animal)</span>
-                  </h3>
-                </div>
-
-                <label className="flex items-center gap-2 cursor-pointer font-bold text-xs bg-white px-2.5 py-1.5 rounded-lg border border-amber-300 shadow-xs">
-                  <input
-                    type="checkbox"
-                    checked={hasRastra}
-                    onChange={(e) => {
-                      setHasRastra(e.target.checked);
-                      if (e.target.checked && !rastraPropietario) {
-                        setRastraPropietario(propietario);
-                      }
-                    }}
-                    className="w-4 h-4 text-amber-600 rounded focus:ring-amber-500"
-                  />
-                  <span>Tiene Rastra al pie</span>
-                </label>
-              </div>
-
-              {hasRastra ? (
-                <div className="space-y-4 p-4 bg-white border border-gray-200 rounded-xl">
-                  {/* Selector de Propietario de la Rastra con 3 opciones e iconos */}
-                  <div className="space-y-2.5">
-                    <label className="block text-xs font-bold text-gray-800">
-                      Propietario de la Rastra (Cría al pie)
-                    </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRastraOwnerMode('MISMO');
-                          setRastraPropietario(propietario);
-                        }}
-                        className={`flex items-start gap-2.5 p-3 rounded-xl border-2 text-left transition cursor-pointer ${
-                          rastraOwnerMode === 'MISMO'
-                            ? 'border-emerald-600 bg-emerald-50/70 text-emerald-950 shadow-xs'
-                            : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'
-                        }`}
-                      >
-                        <UserCheck className={`w-5 h-5 shrink-0 mt-0.5 ${rastraOwnerMode === 'MISMO' ? 'text-emerald-700' : 'text-gray-400'}`} />
-                        <div>
-                          <div className="text-xs font-bold leading-tight">Mismo que la madre</div>
-                          <div className="text-[11px] text-gray-500 mt-0.5">Titular oficial de la madre</div>
-                        </div>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRastraOwnerMode('OTRO_CAMPANA');
-                          if (rastraPropietario.trim().toUpperCase() === propietario.trim().toUpperCase()) {
-                            setRastraPropietario('');
-                          }
-                          setRastraOwnerSearch('');
-                          setShowRastraOwnerPickerModal(true);
-                        }}
-                        className={`flex items-start gap-2.5 p-3 rounded-xl border-2 text-left transition cursor-pointer ${
-                          rastraOwnerMode === 'OTRO_CAMPANA'
-                            ? 'border-amber-500 bg-amber-50/70 text-amber-950 shadow-xs'
-                            : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'
-                        }`}
-                      >
-                        <Users className={`w-5 h-5 shrink-0 mt-0.5 ${rastraOwnerMode === 'OTRO_CAMPANA' ? 'text-amber-700' : 'text-gray-400'}`} />
-                        <div>
-                          <div className="text-xs font-bold leading-tight">Otro ganadero (Campaña)</div>
-                          <div className="text-[11px] text-gray-500 mt-0.5">Elegir del censo actual</div>
-                        </div>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRastraOwnerMode('EXTERNO');
-                          if (rastraPropietario.trim().toUpperCase() === propietario.trim().toUpperCase()) {
-                            setRastraPropietario('');
-                          }
-                        }}
-                        className={`flex items-start gap-2.5 p-3 rounded-xl border-2 text-left transition cursor-pointer ${
-                          rastraOwnerMode === 'EXTERNO'
-                            ? 'border-amber-500 bg-amber-50/70 text-amber-950 shadow-xs'
-                            : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'
-                        }`}
-                      >
-                        <UserPlus className={`w-5 h-5 shrink-0 mt-0.5 ${rastraOwnerMode === 'EXTERNO' ? 'text-amber-700' : 'text-gray-400'}`} />
-                        <div>
-                          <div className="text-xs font-bold leading-tight">Persona externa</div>
-                          <div className="text-[11px] text-gray-500 mt-0.5">Introducir nombre manual</div>
-                        </div>
-                      </button>
-                    </div>
-
-                    {rastraOwnerMode === 'MISMO' && (
-                      <div className="px-3 py-2 bg-emerald-50/50 border border-emerald-200 rounded-lg text-xs font-semibold text-emerald-900">
-                        Propietario asignado: <span className="uppercase">{propietario || 'Sin titular asignado en la madre'}</span>
-                      </div>
-                    )}
-
-                    {rastraOwnerMode === 'OTRO_CAMPANA' && (
-                      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-amber-50/60 border border-amber-200 rounded-lg">
-                        <div className="text-xs font-semibold text-amber-950 truncate">
-                          {rastraPropietario ? (
-                            <>Propietario seleccionado: <span className="uppercase font-bold">{rastraPropietario}</span></>
-                          ) : (
-                            <span className="text-amber-700 font-normal">Ningún ganadero seleccionado todavía</span>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRastraOwnerSearch('');
-                            setShowRastraOwnerPickerModal(true);
-                          }}
-                          className="shrink-0 text-xs font-bold px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-md transition cursor-pointer"
-                        >
-                          {rastraPropietario ? 'Cambiar ganadero' : 'Elegir ganadero'}
-                        </button>
-                      </div>
-                    )}
-
-                    {rastraOwnerMode === 'EXTERNO' && (
-                      <input
-                        ref={rastraExternalOwnerRef}
-                        type="text"
-                        value={rastraPropietario}
-                        onChange={(e) => setRastraPropietario(e.target.value.toUpperCase())}
-                        placeholder="Nombre completo de la persona externa"
-                        className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white uppercase font-semibold text-gray-900 placeholder:text-gray-400 placeholder:font-normal placeholder:normal-case focus:ring-2 focus:ring-amber-500"
-                      />
-                    )}
-                  </div>
-
-                  <fieldset
-                    disabled={!rastraPropietario.trim()}
-                    className={`space-y-3 transition-opacity ${
-                      !rastraPropietario.trim() ? 'opacity-40 pointer-events-none select-none' : ''
-                    }`}
-                  >
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-bold text-gray-700 mb-1">
-                        {tipo === 'BOVINO' ? 'RASTRAS (Crotal Rastra) *' : 'RASTRA (Microchip Rastra) *'}
-                      </label>
-                      <input
-                        ref={rastraChipRef}
-                        type="text"
-                        required
-                        value={rastraChip}
-                        onChange={(e) => setRastraChip(e.target.value.toUpperCase())}
-                        placeholder="EJ. 724019010094786"
-                        className={`w-full text-sm px-3 py-2 border rounded-lg font-mono text-gray-900 placeholder:text-gray-400 placeholder:font-normal ${
-                          rastraChip.trim() &&
-                          rastraUeln.trim() &&
-                          rastraChip.trim().replace(/\s+/g, '').toUpperCase() ===
-                            rastraUeln.trim().replace(/\s+/g, '').toUpperCase()
-                            ? 'border-rose-500 bg-rose-50 text-rose-900'
-                            : 'border-gray-300 bg-white'
-                        }`}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-gray-700 mb-1">
-                        UELN Rastra
-                      </label>
-                      <input
-                        type="text"
-                        value={rastraUeln}
-                        onChange={(e) => setRastraUeln(e.target.value.toUpperCase())}
-                        placeholder="EJ. 724901000126052"
-                        className={`w-full text-sm px-3 py-2 border rounded-lg font-mono uppercase placeholder:normal-case text-gray-900 placeholder:text-gray-400 placeholder:font-normal ${
-                          rastraChip.trim() &&
-                          rastraUeln.trim() &&
-                          rastraChip.trim().replace(/\s+/g, '').toUpperCase() ===
-                            rastraUeln.trim().replace(/\s+/g, '').toUpperCase()
-                            ? 'border-rose-500 bg-rose-50 text-rose-900'
-                            : 'border-gray-300 bg-white'
-                        }`}
-                      />
-                    </div>
-                  </div>
-
-                  {rastraChip.trim() &&
-                    rastraUeln.trim() &&
-                    rastraChip.trim().replace(/\s+/g, '').toUpperCase() ===
-                      rastraUeln.trim().replace(/\s+/g, '').toUpperCase() && (
-                      <div className="text-xs text-rose-800 bg-rose-50 p-2.5 rounded-lg border border-rose-300 flex items-start gap-2">
-                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
-                        <p className="font-bold">
-                          {tipo === 'BOVINO'
-                            ? 'El Crotal Rastra y el UELN Rastra no pueden ser iguales.'
-                            : 'El Microchip Rastra y el UELN Rastra no pueden ser iguales.'}
-                        </p>
-                      </div>
-                    )}
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <div className="col-span-2 sm:col-span-1">
-                      <label className="block text-xs font-bold text-gray-700 mb-1">
-                        Nombre de la Rastra (Cría)
-                      </label>
-                      <input
-                        type="text"
-                        value={rastraNombre}
-                        onChange={(e) => setRastraNombre(e.target.value.toUpperCase())}
-                        placeholder="EJ. DUDOSO, JARDINERO JR..."
-                        className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg font-bold text-gray-900 uppercase placeholder:text-gray-400 placeholder:font-normal placeholder:normal-case"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-gray-700 mb-1">
-                        FN Rastra (Nacimiento)
-                      </label>
-                      <div className="relative flex items-center">
-                        <input
-                          ref={rastraDateInputRef}
-                          type="date"
-                          value={toInputDate(rastraFN)}
-                          onChange={(e) => {
-                            if (e.target.value) {
-                              setRastraFN(fromInputDate(e.target.value));
-                            } else {
-                              setRastraFN('');
-                            }
-                          }}
-                          onClick={(e) => {
-                            try {
-                              (e.currentTarget as any).showPicker?.();
-                            } catch {}
-                          }}
-                          className="w-full text-sm px-3 py-2 pr-10 border border-gray-300 rounded-lg font-mono focus:ring-2 focus:ring-emerald-500 cursor-pointer"
-                          title="Haz clic para abrir el calendario"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            try {
-                              rastraDateInputRef.current?.showPicker?.();
-                            } catch {
-                              rastraDateInputRef.current?.focus();
-                            }
-                          }}
-                          className="absolute right-2 p-1.5 text-gray-400 hover:text-emerald-700 transition"
-                          title="Abrir calendario"
-                        >
-                          <Calendar className="w-4 h-4 text-emerald-700" />
-                        </button>
-                      </div>
-                      {rastraFN && (
-                        <span className="text-[11px] text-emerald-700 font-mono mt-0.5 block">
-                          Registrado: {rastraFN}
-                        </span>
-                      )}
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-gray-700 mb-1">
-                        Capa Rastra
-                      </label>
-                      <select
-                        value={rastraCapa}
-                        onChange={(e) => setRastraCapa(e.target.value)}
-                        className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white font-semibold focus:ring-2 focus:ring-emerald-500 cursor-pointer"
-                      >
-                        <option value="">-- Seleccionar Capa Rastra --</option>
-                        {rastraCapa && !CAPAS_PELAJES.includes(rastraCapa) && (
-                          <option value={rastraCapa}>{rastraCapa} (Actual)</option>
-                        )}
-                        {CAPAS_PELAJES.map((item, idx) => (
-                          <option
-                            key={`${item}-${idx}`}
-                            value={item === '---------' ? '' : item}
-                            disabled={item === '---------'}
-                            className={item === '---------' ? 'font-bold text-gray-400 text-center tracking-widest' : ''}
-                          >
-                            {item}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-gray-700 mb-1">
-                        Sexo Rastra
-                      </label>
-                      <select
-                        value={rastraSexo}
-                        onChange={(e) => setRastraSexo(e.target.value as 'H' | 'M')}
-                        className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg bg-white font-semibold text-gray-900"
-                      >
-                        <option value="H">Hembra (H)</option>
-                        <option value="M">Macho (M)</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-gray-100">
-                    <div>
-                      <label className="block text-xs font-bold text-gray-700 mb-1">
-                        F ENTRD (Fecha Entrada Marisma)
-                      </label>
-                      <input
-                        type="text"
-                        value={rastraFechaEntrada}
-                        onChange={(e) => setRastraFechaEntrada(e.target.value.toUpperCase())}
-                        placeholder="DD/MM/AAAA"
-                        className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg font-mono uppercase placeholder:normal-case"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-gray-700 mb-1">
-                        F SALIDA (Fecha Salida Marisma)
-                      </label>
-                      <input
-                        type="text"
-                        value={rastraFechaSalida}
-                        onChange={(e) => setRastraFechaSalida(e.target.value.toUpperCase())}
-                        placeholder="DD/MM/AAAA (o vacío si sigue dentro)"
-                        className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg font-mono uppercase placeholder:normal-case"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">
-                      Observaciones de la Rastra
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={rastraObservaciones}
-                      onChange={(e) => setRastraObservaciones(e.target.value.toUpperCase())}
-                      placeholder="Anotaciones sobre la cría, estado sanitario, pendiente de marcaje o chip..."
-                      className="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg uppercase placeholder:normal-case"
-                    />
-                  </div>
-                  </fieldset>
-                </div>
-              ) : (
-                <div className="text-center py-10 bg-gray-50 rounded-xl border border-dashed border-gray-300 text-gray-500">
-                  <Baby className="w-10 h-10 text-gray-400 mx-auto mb-2 opacity-50" />
-                  <p className="text-sm font-semibold">Este animal no tiene rastra asignada actualmente</p>
-                  <p className="text-xs text-gray-400 mt-1">
-                    Marca la casilla superior si este animal tiene una cría al pie en la marisma.
-                  </p>
-                </div>
-              )}
-            </div>
+            <AnimalRastraTab
+              tipo={tipo}
+              propietario={propietario}
+              hasRastra={hasRastra}
+              setHasRastra={setHasRastra}
+              rastraOwnerMode={rastraOwnerMode}
+              setRastraOwnerMode={setRastraOwnerMode}
+              rastraPropietario={rastraPropietario}
+              setRastraPropietario={setRastraPropietario}
+              setRastraOwnerSearch={setRastraOwnerSearch}
+              setShowRastraOwnerPickerModal={setShowRastraOwnerPickerModal}
+              rastraExternalOwnerRef={rastraExternalOwnerRef}
+              rastraChipRef={rastraChipRef}
+              rastraDateInputRef={rastraDateInputRef}
+              rastraChip={rastraChip}
+              setRastraChip={setRastraChip}
+              rastraUeln={rastraUeln}
+              setRastraUeln={setRastraUeln}
+              rastraNombre={rastraNombre}
+              setRastraNombre={setRastraNombre}
+              rastraFN={rastraFN}
+              setRastraFN={setRastraFN}
+              rastraCapa={rastraCapa}
+              setRastraCapa={setRastraCapa}
+              rastraSexo={rastraSexo}
+              setRastraSexo={setRastraSexo}
+              rastraFechaEntrada={rastraFechaEntrada}
+              setRastraFechaEntrada={setRastraFechaEntrada}
+              rastraFechaSalida={rastraFechaSalida}
+              setRastraFechaSalida={setRastraFechaSalida}
+              rastraObservaciones={rastraObservaciones}
+              setRastraObservaciones={setRastraObservaciones}
+            />
           )}
 
           {/* TAB 3: DOCUMENTACIÓN ADJUNTA */}
           {activeTab === 'DOCUMENTOS' && (
-            <div className="space-y-4">
-              <div className="p-4 bg-blue-50/70 border border-blue-200 rounded-xl">
-                <h3 className="text-sm font-bold text-blue-950 flex items-center gap-1.5 mb-1">
-                  <FileText className="w-4 h-4 text-blue-700" />
-                  <span>Subir Documentos del Animal</span>
-                </h3>
-                <p className="text-xs text-blue-800">
-                  Pasaporte equino DIE, guía sanitaria de traslado, tarjeta de movimiento ganadero, certificado de saneamiento o fotografía del hierro.
-                </p>
-
-                <div className="mt-3 flex flex-wrap items-center gap-3">
-                  <select
-                    value={newDocTipo}
-                    onChange={(e) => setNewDocTipo(e.target.value as any)}
-                    className="text-xs px-3 py-2 bg-white border border-blue-300 rounded-lg font-medium"
-                  >
-                    <option value="PASAPORTE_DIE">Pasaporte Equino (DIE)</option>
-                    <option value="TARJETA_MOVIMIENTO">Tarjeta Movimiento / DIB</option>
-                    <option value="GUIA_SANITARIA">Guía Sanitaria de Traslado</option>
-                    <option value="CERTIFICADO_SANEAMIENTO">Certificado Saneamiento</option>
-                    <option value="FOTO_HIERRO">Fotografía del Hierro / Marca</option>
-                    <option value="OTRO">Otro documento</option>
-                  </select>
-
-                  <label
-                    className={`flex items-center gap-1.5 px-3 py-2 text-white rounded-lg text-xs font-bold transition shadow-xs ${
-                      isUploadingDoc
-                        ? 'bg-blue-400 cursor-not-allowed'
-                        : 'bg-blue-600 hover:bg-blue-700 cursor-pointer'
-                    }`}
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>
-                      {isUploadingDoc ? 'Subiendo archivo...' : 'Seleccionar Archivo (PDF, JPG, PNG)'}
-                    </span>
-                    <input
-                      type="file"
-                      onChange={handleFileUpload}
-                      disabled={isUploadingDoc}
-                      className="hidden"
-                      accept=".pdf,.jpg,.jpeg,.png"
-                    />
-                  </label>
-                </div>
-
-                {uploadError && (
-                  <p className="text-xs text-rose-600 mt-2 font-medium">{uploadError}</p>
-                )}
-              </div>
-
-              {/* Document List */}
-              <div className="space-y-2">
-                <h4 className="text-xs font-bold text-gray-700 uppercase tracking-wider">
-                  Documentos Registrados ({documentos.length})
-                </h4>
-
-                {documentos.length === 0 ? (
-                  <div className="text-center py-8 bg-gray-50 rounded-xl border border-gray-200 text-gray-500">
-                    <p className="text-xs font-medium">No hay documentos adjuntos para este animal</p>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 gap-2">
-                    {documentos.map((doc) => {
-                      const fromEntrada = isDocumentFromEntrada(doc);
-                      return (
-                        <div
-                          key={doc.id}
-                          className="flex items-center justify-between p-3 bg-white border border-gray-200 rounded-xl hover:border-emerald-400 transition shadow-xs group"
-                        >
-                          <div
-                            onClick={() => setViewingDoc(doc)}
-                            className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer"
-                            title="Haga clic para examinar el documento"
-                          >
-                            <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold text-xs shrink-0 border border-emerald-100 group-hover:bg-emerald-100 transition">
-                              <FileText className="w-4 h-4" />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <p className="text-xs font-bold text-gray-900 group-hover:text-emerald-800 transition truncate">{doc.nombre}</p>
-                                {fromEntrada && (
-                                  <span
-                                    className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-50 text-amber-800 px-1.5 py-0.5 rounded border border-amber-200 shrink-0"
-                                    title="Subido desde Permisos de Entrada: solo puede eliminarse desde esa solicitud"
-                                  >
-                                    <Lock className="w-2.5 h-2.5" />
-                                    <span>Subido desde Entradas</span>
-                                  </span>
-                                )}
-                              </div>
-                              <div className="flex items-center gap-2 text-[11px] text-gray-500 mt-0.5">
-                                <span className="font-semibold text-emerald-800 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
-                                  {doc.tipo.replace('_', ' ')}
-                                </span>
-                                <span>· Subido: {formatDateDDMMYYYY(doc.fechaSubida)}</span>
-                                <span>· {doc.tamano}</span>
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-1 shrink-0 ml-2">
-                            <button
-                              type="button"
-                              onClick={() => setViewingDoc(doc)}
-                              className="p-1.5 text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50 rounded-lg transition cursor-pointer"
-                              title="Examinar documento en pantalla"
-                            >
-                              <Eye className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDownloadDocument(doc)}
-                              className="p-1.5 text-gray-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition cursor-pointer"
-                              title="Descargar documento al ordenador"
-                            >
-                              <Download className="w-4 h-4" />
-                            </button>
-                            {currentUser?.rol === 'ADMINISTRADOR' && doc.url && onLinkDocumentToOthers && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (doc.url) unsavedDocUrlsRef.current.delete(doc.url);
-                                  onLinkDocumentToOthers(doc, propietario, draftAnimalId);
-                                }}
-                                className="p-1.5 text-indigo-600 hover:text-indigo-800 hover:bg-indigo-50 rounded-lg transition cursor-pointer"
-                                title="Vincular este mismo archivo a otros animales sin duplicar espacio"
-                              >
-                                <Link2 className="w-4 h-4" />
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteDocument(doc.id)}
-                              className={
-                                fromEntrada
-                                  ? 'p-1.5 text-amber-600 hover:text-amber-800 hover:bg-amber-50 rounded-lg transition cursor-not-allowed'
-                                  : 'p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition cursor-pointer'
-                              }
-                              title={
-                                fromEntrada
-                                  ? 'No se puede borrar desde la ficha: documento subido desde Entradas (pulse para ver detalle)'
-                                  : 'Eliminar documento'
-                              }
-                            >
-                              {fromEntrada ? <Lock className="w-4 h-4" /> : <Trash2 className="w-4 h-4" />}
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
+            <AnimalDocumentsTab
+              documentos={documentos}
+              newDocTipo={newDocTipo}
+              setNewDocTipo={setNewDocTipo}
+              isUploadingDoc={isUploadingDoc}
+              uploadError={uploadError}
+              onFileUpload={handleFileUpload}
+              isDocumentFromEntrada={isDocumentFromEntrada}
+              setViewingDoc={setViewingDoc}
+              onDownloadDocument={handleDownloadDocument}
+              onDeleteDocument={handleDeleteDocument}
+              currentUser={currentUser}
+              propietario={propietario}
+              draftAnimalId={draftAnimalId}
+              unsavedDocUrlsRef={unsavedDocUrlsRef}
+              onLinkDocumentToOthers={onLinkDocumentToOthers}
+            />
           )}
 
           {/* TAB 4: ANOTACIONES IMPORTANTES / CUADERNO DE CAMPO */}
           {activeTab === 'ANOTACIONES' && (
-            <div className="space-y-4">
-              <div className="p-4 bg-emerald-50/70 border border-emerald-200 rounded-xl">
-                <h3 className="text-sm font-bold text-emerald-950 flex items-center gap-1.5 mb-1">
-                  <MessageSquare className="w-4 h-4 text-emerald-700" />
-                  <span>Añadir Anotación / Cuaderno de Campo</span>
-                </h3>
-                <p className="text-xs text-emerald-800">
-                  Registra observaciones veterinarias, inspecciones de guardería o incidencias específicas sobre este animal.
-                </p>
-
-                <div className="mt-3 space-y-2">
-                  <div className="flex items-center gap-3">
-                    <span className="text-xs font-bold text-gray-700">Categoría:</span>
-                    <select
-                      value={newNoteCategoria}
-                      onChange={(e) => setNewNoteCategoria(e.target.value as any)}
-                      className="text-xs px-2.5 py-1.5 bg-white border border-emerald-300 rounded-lg font-medium"
-                    >
-                      <option value="REVISION">Revisión Censo</option>
-                      <option value="VETERINARIA">Veterinaria / Saneamiento</option>
-                      <option value="GUARDERIA">Inspección Guardería</option>
-                      <option value="DOCUMENTAL">Documental / Adjudicación</option>
-                      <option value="INCIDENCIA">Incidencia en Campo</option>
-                      <option value="OTROS">Otros / Observaciones generales</option>
-                    </select>
-                  </div>
-
-                  <div className="flex gap-2">
-                    <textarea
-                      rows={2}
-                      value={newNoteText}
-                      onChange={(e) => setNewNoteText(e.target.value.toUpperCase())}
-                      placeholder="Escribe aquí la anotación (EJ. REVISADO CHIP EN CERCADO NORTE, PENDIENTE DE VACUNAR LA RASTRA...)"
-                      className="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg uppercase placeholder:normal-case focus:ring-2 focus:ring-emerald-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleAddAnnotation}
-                      disabled={!newNoteText.trim()}
-                      className="px-4 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white rounded-lg text-xs font-bold transition flex items-center gap-1 self-stretch shrink-0"
-                    >
-                      <Plus className="w-4 h-4" />
-                      <span>Añadir</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Anotaciones List */}
-              <div className="space-y-2">
-                <h4 className="text-xs font-bold text-gray-700 uppercase tracking-wider">
-                  Histórico de Anotaciones ({anotaciones.length})
-                </h4>
-
-                {anotaciones.length === 0 ? (
-                  <div className="text-center py-8 bg-gray-50 rounded-xl border border-gray-200 text-gray-500">
-                    <p className="text-xs font-medium">No hay anotaciones registradas aún</p>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {anotaciones.map((note) => {
-                      const isEditingThis = editingNoteId === note.id;
-
-                      if (isEditingThis) {
-                        return (
-                          <div
-                            key={note.id}
-                            className="p-3 bg-amber-50/80 border-2 border-amber-400 rounded-xl space-y-2 shadow-xs transition"
-                          >
-                            <div className="flex items-center justify-between">
-                              <div className="flex items-center gap-2">
-                                <span className="text-xs font-bold text-amber-900 flex items-center gap-1">
-                                  <Pencil className="w-3.5 h-3.5 text-amber-700" />
-                                  Modificar Anotación
-                                </span>
-                                <span className="text-[11px] text-gray-500">
-                                  · {note.fecha} ({note.autor})
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={handleSaveEditAnnotation}
-                                  disabled={!editingNoteText.trim()}
-                                  className="px-2.5 py-1 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white rounded-lg text-xs font-bold flex items-center gap-1 transition"
-                                  title="Guardar cambios"
-                                >
-                                  <Check className="w-3.5 h-3.5" />
-                                  <span>Guardar</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={handleCancelEditAnnotation}
-                                  className="px-2.5 py-1 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-lg text-xs font-medium flex items-center gap-1 transition"
-                                  title="Cancelar edición"
-                                >
-                                  <X className="w-3.5 h-3.5" />
-                                  <span>Cancelar</span>
-                                </button>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs font-bold text-gray-700">Categoría:</span>
-                              <select
-                                value={editingNoteCategoria}
-                                onChange={(e) => setEditingNoteCategoria(e.target.value as any)}
-                                className="text-xs px-2.5 py-1 bg-white border border-amber-300 rounded-lg font-medium"
-                              >
-                                <option value="REVISION">Revisión Censo</option>
-                                <option value="VETERINARIA">Veterinaria / Saneamiento</option>
-                                <option value="GUARDERIA">Inspección Guardería</option>
-                                <option value="DOCUMENTAL">Documental / Adjudicación</option>
-                                <option value="INCIDENCIA">Incidencia en Campo</option>
-                                <option value="OTROS">Otros / Observaciones generales</option>
-                              </select>
-                            </div>
-
-                            <textarea
-                              rows={2}
-                              value={editingNoteText}
-                              onChange={(e) => setEditingNoteText(e.target.value.toUpperCase())}
-                              placeholder="Modifica el texto de la anotación..."
-                              className="w-full text-xs px-3 py-2 border border-amber-300 rounded-lg uppercase placeholder:normal-case focus:ring-2 focus:ring-amber-500 bg-white"
-                            />
-                          </div>
-                        );
-                      }
-
-                      return (
-                        <div
-                          key={note.id}
-                          className="p-3 bg-white border border-gray-200 rounded-xl space-y-1.5 hover:border-emerald-300 transition"
-                        >
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs font-bold text-emerald-900 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                                {note.categoria}
-                              </span>
-                              <span className="text-xs font-semibold text-gray-700">{note.autor}</span>
-                              <span className="text-[11px] text-gray-400">· {note.fecha}</span>
-                            </div>
-
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => handleStartEditAnnotation(note)}
-                                className="text-gray-400 hover:text-emerald-700 hover:bg-emerald-50 p-1 rounded transition"
-                                title="Editar anotación"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteAnnotation(note.id)}
-                                className="text-gray-400 hover:text-rose-600 hover:bg-rose-50 p-1 rounded transition"
-                                title="Eliminar anotación"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                          <p className="text-xs text-gray-800 leading-relaxed pl-1 whitespace-pre-wrap">{note.texto}</p>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
+            <AnimalAnnotationsTab
+              anotaciones={anotaciones}
+              newNoteCategoria={newNoteCategoria}
+              setNewNoteCategoria={setNewNoteCategoria}
+              newNoteText={newNoteText}
+              setNewNoteText={setNewNoteText}
+              onAddAnnotation={handleAddAnnotation}
+              editingNoteId={editingNoteId}
+              editingNoteText={editingNoteText}
+              setEditingNoteText={setEditingNoteText}
+              editingNoteCategoria={editingNoteCategoria}
+              setEditingNoteCategoria={setEditingNoteCategoria}
+              onStartEditAnnotation={handleStartEditAnnotation}
+              onSaveEditAnnotation={handleSaveEditAnnotation}
+              onCancelEditAnnotation={handleCancelEditAnnotation}
+              onDeleteAnnotation={handleDeleteAnnotation}
+            />
           )}
 
           {/* TAB 5: HISTORIAL DE MOVIMIENTOS DEL ANIMAL */}
           {activeTab === 'MOVIMIENTOS' && isEditing && (
-            <div className="space-y-4">
-              {currentUser?.rol === 'ADMINISTRADOR' && onRegisterMovement && initialAnimal && (
-                <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <p className="text-xs font-bold text-amber-950">
-                      Control de Presencia en Marisma ({initialAnimal.plazaNumero || 'SIN PLAZA'})
-                    </p>
-                    <p className="text-[11px] text-amber-800">
-                      Registra entradas o salidas en la campaña {initialAnimal.campana}.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {onReoccupyPlaza &&
-                      (initialAnimal.estadoPresencia === 'FUERA' || initialAnimal.esPlazaVacante) && (
-                        <button
-                          type="button"
-                          onClick={() => onReoccupyPlaza(initialAnimal)}
-                          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition shadow-xs cursor-pointer"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Reocupar Plaza</span>
-                        </button>
-                      )}
-                    <button
-                      type="button"
-                      onClick={() => onRegisterMovement(initialAnimal)}
-                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition shadow-xs cursor-pointer"
-                    >
-                      <ArrowLeftRight className="w-3.5 h-3.5" />
-                      <span>Registrar Entrada / Salida</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {animalMovements.length === 0 ? (
-                <div className="text-center py-10 text-gray-500 text-xs bg-gray-50 border border-dashed border-gray-300 rounded-xl">
-                  Este animal no tiene movimientos registrados todavía.
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {animalMovements.map((mov, index) => {
-                    const isLatest = index === 0;
-                    const isAdmin = currentUser?.rol === 'ADMINISTRADOR';
-                    const isEditingThis = editingMovementId === mov.id && editMovDraft;
-                    const isEntrada = mov.tipoMovimiento === 'ENTRADA';
-
-                    return (
-                      <div
-                        key={mov.id}
-                        className={`p-4 rounded-xl border transition ${
-                          isLatest
-                            ? 'bg-white border-emerald-300 shadow-xs'
-                            : 'bg-gray-50/80 border-gray-200 opacity-90'
-                        }`}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-gray-100">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span
-                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                                isEntrada
-                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                                  : 'bg-rose-100 text-rose-800 border border-rose-300'
-                              }`}
-                            >
-                              {isEntrada ? (
-                                <ArrowDownLeft className="w-3.5 h-3.5" />
-                              ) : (
-                                <ArrowUpRight className="w-3.5 h-3.5" />
-                              )}
-                              <span>{mov.tipoMovimiento}</span>
-                            </span>
-                            <span className="text-xs font-bold text-gray-900">
-                              {formatDateDDMMYY(mov.fecha)}
-                            </span>
-                            {mov.campana && (
-                              <span className="text-[11px] font-semibold bg-slate-100 text-slate-700 px-2 py-0.5 rounded border border-slate-200">
-                                Campaña {mov.campana}
-                              </span>
-                            )}
-                            {isLatest ? (
-                              <span className="text-[10px] font-bold uppercase tracking-wider bg-emerald-600 text-white px-2 py-0.5 rounded-full">
-                                Último movimiento
-                              </span>
-                            ) : (
-                              <span
-                                className="inline-flex items-center gap-1 text-[11px] text-gray-500 bg-gray-100 px-2 py-0.5 rounded border border-gray-200"
-                                title="Solo se puede editar o eliminar el último movimiento para evitar inconsistencias"
-                              >
-                                <Lock className="w-3 h-3 text-gray-400" />
-                                <span>Bloqueado</span>
-                              </span>
-                            )}
-                          </div>
-
-                          {isLatest && isAdmin && !isEditingThis && (
-                            <div className="flex items-center gap-1.5">
-                              {onUpdateMovement && (
-                                <button
-                                  type="button"
-                                  disabled={isProcessingMovement}
-                                  onClick={() => handleStartEditLatestMovement(mov)}
-                                  className="px-2.5 py-1 text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                                  title="Editar último movimiento"
-                                >
-                                  <Pencil className="w-3.5 h-3.5" />
-                                  <span>Editar</span>
-                                </button>
-                              )}
-                              {onDeleteMovement && (
-                                <button
-                                  type="button"
-                                  disabled={isProcessingMovement}
-                                  onClick={() => handleDeleteLatestMovement(mov)}
-                                  className="px-2.5 py-1 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-300 rounded-lg transition inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                                  title="Eliminar último movimiento y revertir estado"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                  <span>Eliminar</span>
-                                </button>
-                              )}
-                            </div>
-                          )}
-                        </div>
-
-                        {isEditingThis && editMovDraft ? (
-                          <div className="mt-3 space-y-3 bg-emerald-50/50 p-3.5 rounded-xl border border-emerald-200">
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                              <div>
-                                <label className="block font-bold text-gray-700 mb-1">Tipo</label>
-                                <select
-                                  value={editMovDraft.tipoMovimiento}
-                                  onChange={(e) =>
-                                    setEditMovDraft({
-                                      ...editMovDraft,
-                                      tipoMovimiento: e.target.value as 'ENTRADA' | 'SALIDA',
-                                      liberarPlaza:
-                                        e.target.value === 'SALIDA' ? editMovDraft.liberarPlaza : false,
-                                    })
-                                  }
-                                  className="w-full px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg font-medium"
-                                >
-                                  <option value="ENTRADA">ENTRADA</option>
-                                  <option value="SALIDA">SALIDA</option>
-                                </select>
-                              </div>
-
-                              <div>
-                                <label className="block font-bold text-gray-700 mb-1">Fecha</label>
-                                <input
-                                  type="date"
-                                  value={toInputDate(editMovDraft.fecha)}
-                                  onChange={(e) =>
-                                    setEditMovDraft({
-                                      ...editMovDraft,
-                                      fecha: fromInputDate(e.target.value) || e.target.value,
-                                    })
-                                  }
-                                  className="w-full px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg font-medium"
-                                />
-                              </div>
-
-                              <div>
-                                <label className="block font-bold text-gray-700 mb-1">Motivo</label>
-                                <select
-                                  value={editMovDraft.motivo}
-                                  onChange={(e) =>
-                                    setEditMovDraft({
-                                      ...editMovDraft,
-                                      motivo: e.target.value as Movement['motivo'],
-                                    })
-                                  }
-                                  className="w-full px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg font-medium"
-                                >
-                                  <option value="ADJUDICACION">Adjudicación</option>
-                                  <option value="SANEAMIENTO">Saneamiento</option>
-                                  <option value="VENTA">Venta</option>
-                                  <option value="PARIDERA">Paridera</option>
-                                  <option value="RETIRADA_TEMPORAL">Retirada Temporal</option>
-                                  <option value="TRASLADO_CUADRA">Traslado a Cuadra</option>
-                                  <option value="FALLECIMIENTO">Fallecimiento</option>
-                                  <option value="OTRO">Otro</option>
-                                </select>
-                              </div>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                              <div>
-                                <label className="block font-bold text-gray-700 mb-1">Nº Guía Sanitaria</label>
-                                <input
-                                  type="text"
-                                  value={editMovDraft.numeroGuia || ''}
-                                  onChange={(e) =>
-                                    setEditMovDraft({ ...editMovDraft, numeroGuia: e.target.value })
-                                  }
-                                  className="w-full px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg"
-                                  placeholder="Opcional"
-                                />
-                              </div>
-                              <div>
-                                <label className="block font-bold text-gray-700 mb-1">Guarda Responsable</label>
-                                <input
-                                  type="text"
-                                  value={editMovDraft.guardaResponsable || ''}
-                                  onChange={(e) =>
-                                    setEditMovDraft({
-                                      ...editMovDraft,
-                                      guardaResponsable: e.target.value,
-                                    })
-                                  }
-                                  className="w-full px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg"
-                                />
-                              </div>
-                            </div>
-
-                            {editMovDraft.tipoMovimiento === 'SALIDA' && (
-                              <label className="flex items-center gap-2 text-xs font-semibold text-rose-800 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={Boolean(editMovDraft.liberarPlaza)}
-                                  onChange={(e) =>
-                                    setEditMovDraft({
-                                      ...editMovDraft,
-                                      liberarPlaza: e.target.checked,
-                                    })
-                                  }
-                                  className="rounded border-rose-300 text-rose-600 focus:ring-rose-500"
-                                />
-                                <span>Liberar plaza municipal (baja definitiva en campaña)</span>
-                              </label>
-                            )}
-
-                            <div className="text-xs">
-                              <label className="block font-bold text-gray-700 mb-1">Observaciones</label>
-                              <textarea
-                                rows={2}
-                                value={editMovDraft.observaciones || ''}
-                                onChange={(e) =>
-                                  setEditMovDraft({
-                                    ...editMovDraft,
-                                    observaciones: e.target.value,
-                                  })
-                                }
-                                className="w-full px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg"
-                              />
-                            </div>
-
-                            <div className="flex justify-end gap-2 pt-1">
-                              <button
-                                type="button"
-                                disabled={isProcessingMovement}
-                                onClick={handleCancelEditLatestMovement}
-                                className="px-3 py-1.5 bg-white border border-gray-300 text-gray-700 hover:bg-gray-100 rounded-lg text-xs font-bold transition cursor-pointer"
-                              >
-                                Cancelar
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isProcessingMovement}
-                                onClick={handleSaveEditLatestMovement}
-                                className="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold transition inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                                <span>{isProcessingMovement ? 'Guardando...' : 'Guardar Movimiento'}</span>
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-gray-700">
-                            <div>
-                              <span className="font-semibold text-gray-500">Motivo:</span>{' '}
-                              <span className="font-bold text-gray-900">{mov.motivo}</span>
-                            </div>
-                            <div>
-                              <span className="font-semibold text-gray-500">Titular en fecha:</span>{' '}
-                              <span className="font-medium text-gray-900">{mov.propietario || '-'}</span>
-                            </div>
-                            <div>
-                              <span className="font-semibold text-gray-500">Plaza:</span>{' '}
-                              <span className="font-mono font-bold text-gray-900">{mov.plazaNumero}</span>
-                              {mov.liberarPlaza && (
-                                <span className="ml-2 text-[10px] text-rose-700 font-bold">(Plaza liberada)</span>
-                              )}
-                            </div>
-                            <div>
-                              <span className="font-semibold text-gray-500">Guía / Guarda:</span>{' '}
-                              <span>{mov.numeroGuia || 'Sin guía'}</span> ·{' '}
-                              <span>{mov.guardaResponsable || '-'}</span>
-                            </div>
-                            {mov.observaciones && (
-                              <div className="sm:col-span-2 bg-gray-50 p-2 rounded-lg border border-gray-100 text-gray-700 mt-1">
-                                <span className="font-semibold text-gray-500">Observaciones:</span>{' '}
-                                {mov.observaciones}
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            <AnimalMovementsTab
+              currentUser={currentUser}
+              initialAnimal={initialAnimal}
+              animalMovements={animalMovements}
+              editingMovementId={editingMovementId}
+              editMovDraft={editMovDraft}
+              setEditMovDraft={setEditMovDraft}
+              isProcessingMovement={isProcessingMovement}
+              onRegisterMovement={onRegisterMovement}
+              onReoccupyPlaza={onReoccupyPlaza}
+              onUpdateMovement={onUpdateMovement}
+              onDeleteMovement={onDeleteMovement}
+              onStartEditLatestMovement={handleStartEditLatestMovement}
+              onCancelEditLatestMovement={handleCancelEditLatestMovement}
+              onSaveEditLatestMovement={handleSaveEditLatestMovement}
+              onDeleteLatestMovement={handleDeleteLatestMovement}
+            />
           )}
 
           {/* Modal Footer Controls */}

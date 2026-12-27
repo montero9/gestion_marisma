@@ -50,32 +50,15 @@ import {
   UserPlus,
 } from 'lucide-react';
 
-const normalizeText = (s?: string | null): string =>
-  (s || '')
-    .trim()
-    .toUpperCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/\s+/g, ' ');
-
-const hasChangesAfterSent = (remesa: EntradaRemesa): boolean => {
-  if (remesa.estado !== 'ENVIADO' || !remesa.fechaEnvioEmail || !remesa.actualizadoEn) return false;
-  const sentMs = new Date(remesa.fechaEnvioEmail).getTime();
-  const updatedMs = new Date(remesa.actualizadoEn).getTime();
-  if (isNaN(sentMs) || isNaN(updatedMs)) return false;
-  return updatedMs - sentMs > 5000;
-};
-
-const formatFechaHora = (fechaIso?: string): string => {
-  if (!fechaIso) return '';
-  try {
-    const d = new Date(fechaIso);
-    if (isNaN(d.getTime())) return '';
-    return `${d.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit' })} · ${d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`;
-  } catch {
-    return '';
-  }
-};
+import {
+  normalizeText,
+  hasChangesAfterSent,
+  formatFechaHora,
+} from './entradas/entradaEditorHelpers';
+import { EntradaPaso1Dias } from './entradas/EntradaPaso1Dias';
+import { EntradaPaso3Acompanantes } from './entradas/EntradaPaso3Acompanantes';
+import { EntradaPreviewTable } from './entradas/EntradaPreviewTable';
+import { EntradaAcompananteManualModal } from './entradas/EntradaAcompananteManualModal';
 
 interface EntradaEditorModalProps {
   isOpen: boolean;
@@ -1257,6 +1240,7 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
       const res = await ApiService.uploadGuiaTraslado(file, {
         animalId: animalEntry.animalId ?? undefined,
         remesaId: formData.id,
+        campana: formData.campana || activeCampaign,
         personaEntradaId: personaId,
         faena: animalEntry.faena,
         plazaNumero: animalEntry.plazaNumero,
@@ -1914,222 +1898,18 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
 
               {/* ================= PASO 1: DÍAS DE ENTRADA ================= */}
               {wizardStep === 1 && (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-base sm:text-lg font-black text-gray-900">
-                      ¿Para qué días es esta solicitud?
-                    </h3>
-                    <span className="text-xs font-bold text-emerald-800 bg-emerald-100 border border-emerald-200 px-3 py-1 rounded-full">
-                      Campaña {formData.campana}
-                    </span>
-                  </div>
-
-                  {/* 3 Tarjetas Visuales Grandes para Selección de Jornada */}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                    {/* Tarjeta 1: Miércoles y Jueves */}
-                    <button
-                      type="button"
-                      disabled={readOnly}
-                      onClick={() => applyScheduleType('MIE_JUE')}
-                      className={`relative p-4 rounded-xl border-2 text-left transition cursor-pointer flex flex-col justify-between gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:cursor-default ${
-                        selectedScheduleType === 'MIE_JUE'
-                          ? 'border-[#008744] bg-emerald-50/70 shadow-sm'
-                          : 'border-gray-200 bg-white hover:border-emerald-300 hover:bg-gray-50/60'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2 w-full">
-                        <div className={`p-2 rounded-lg ${selectedScheduleType === 'MIE_JUE' ? 'bg-[#008744] text-white' : 'bg-gray-100 text-gray-600'}`}>
-                          <Calendar className="w-5 h-5" aria-hidden="true" />
-                        </div>
-                        {selectedScheduleType === 'MIE_JUE' && (
-                          <span className="w-6 h-6 rounded-full bg-[#008744] text-white flex items-center justify-center">
-                            <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
-                          </span>
-                        )}
-                      </div>
-                      <div>
-                        <p className="text-sm font-black text-gray-900">Miércoles y Jueves</p>
-                        <p className="inline-block mt-1 text-xs font-bold text-emerald-800 bg-emerald-100/80 px-2 py-0.5 rounded-md">
-                          {scheduleCardsInfo.MIE_JUE.shortRangeLabel}
-                        </p>
-                        <p className="text-xs text-gray-500 mt-1.5">Turno ordinario entre semana</p>
-                      </div>
-                    </button>
-
-                    {/* Tarjeta 2: Sábado y Domingo */}
-                    <button
-                      type="button"
-                      disabled={readOnly}
-                      onClick={() => applyScheduleType('SAB_DOM')}
-                      className={`relative p-4 rounded-xl border-2 text-left transition cursor-pointer flex flex-col justify-between gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:cursor-default ${
-                        selectedScheduleType === 'SAB_DOM'
-                          ? 'border-[#008744] bg-emerald-50/70 shadow-sm'
-                          : 'border-gray-200 bg-white hover:border-emerald-300 hover:bg-gray-50/60'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2 w-full">
-                        <div className={`p-2 rounded-lg ${selectedScheduleType === 'SAB_DOM' ? 'bg-[#008744] text-white' : 'bg-gray-100 text-gray-600'}`}>
-                          <Calendar className="w-5 h-5" aria-hidden="true" />
-                        </div>
-                        {selectedScheduleType === 'SAB_DOM' && (
-                          <span className="w-6 h-6 rounded-full bg-[#008744] text-white flex items-center justify-center">
-                            <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
-                          </span>
-                        )}
-                      </div>
-                      <div>
-                        <p className="text-sm font-black text-gray-900">Sábado y Domingo</p>
-                        <p className="inline-block mt-1 text-xs font-bold text-emerald-800 bg-emerald-100/80 px-2 py-0.5 rounded-md">
-                          {scheduleCardsInfo.SAB_DOM.shortRangeLabel}
-                        </p>
-                        <p className="text-xs text-gray-500 mt-1.5">Turno ordinario fin de semana</p>
-                      </div>
-                    </button>
-
-                    {/* Tarjeta 3: Día Extraordinario */}
-                    <div
-                      onClick={() => !readOnly && applyScheduleType('LIBRE', extraDate)}
-                      className={`relative p-4 rounded-xl border-2 text-left transition flex flex-col justify-between gap-2.5 ${
-                        readOnly ? '' : 'cursor-pointer'
-                      } ${
-                        selectedScheduleType === 'LIBRE'
-                          ? 'border-[#008744] bg-emerald-50/70 shadow-sm'
-                          : 'border-gray-200 bg-white hover:border-emerald-300 hover:bg-gray-50/60'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2 w-full">
-                        <div className={`p-2 rounded-lg ${selectedScheduleType === 'LIBRE' ? 'bg-[#008744] text-white' : 'bg-gray-100 text-gray-600'}`}>
-                          <Star className="w-5 h-5" aria-hidden="true" />
-                        </div>
-                        {selectedScheduleType === 'LIBRE' && (
-                          <span className="w-6 h-6 rounded-full bg-[#008744] text-white flex items-center justify-center">
-                            <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
-                          </span>
-                        )}
-                      </div>
-                      <div>
-                        <p className="text-sm font-black text-gray-900">Día Extraordinario</p>
-                        {selectedScheduleType === 'LIBRE' ? (
-                          <div className="mt-1.5" onClick={(e) => e.stopPropagation()}>
-                            <label htmlFor="extra-date-picker" className="sr-only">
-                              Seleccionar fecha extraordinaria
-                            </label>
-                            <input
-                              id="extra-date-picker"
-                              type="date"
-                              disabled={readOnly}
-                              value={extraDate}
-                              onChange={(e) => {
-                                if (e.target.value) applyScheduleType('LIBRE', e.target.value);
-                              }}
-                              className="w-full text-xs font-bold px-2.5 py-1 bg-white border border-emerald-400 rounded-md text-emerald-950 focus:ring-2 focus:ring-emerald-600"
-                            />
-                          </div>
-                        ) : (
-                          <p className="inline-block mt-1 text-xs font-bold text-gray-600 bg-gray-100 px-2 py-0.5 rounded-md">
-                            Fecha personalizada
-                          </p>
-                        )}
-                        <p className="text-xs text-gray-500 mt-1.5">Autorización especial fuera de turno</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Previsualización y edición del Título Oficial XLSX */}
-                  <div className="bg-gray-50 border border-gray-200 rounded-xl p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label htmlFor="titulo-oficial-ods" className="block text-xs font-bold text-gray-700 mb-1">
-                        Título Oficial en el Archivo XLSX
-                      </label>
-                      <input
-                        id="titulo-oficial-ods"
-                        type="text"
-                        disabled={readOnly}
-                        value={formData.tituloOficial}
-                        onChange={(e) => setFormData({ ...formData, tituloOficial: e.target.value.toUpperCase() })}
-                        className="w-full text-xs px-3 py-2 bg-white border border-gray-300 rounded-lg font-bold text-gray-900 focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 uppercase placeholder:normal-case disabled:bg-gray-100"
-                      />
-                    </div>
-
-                    <div>
-                      <label htmlFor="descripcion-dias-autorizados" className="block text-xs font-bold text-gray-700 mb-1">
-                        Descripción de Días Autorizados
-                      </label>
-                      <input
-                        id="descripcion-dias-autorizados"
-                        type="text"
-                        disabled={readOnly}
-                        value={formData.diasTexto}
-                        onChange={(e) => setFormData({ ...formData, diasTexto: e.target.value })}
-                        className="w-full text-xs px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 disabled:bg-gray-100"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Aviso / Bloqueo si ya existe una remesa para estas fechas */}
-                  {!readOnly && dateConflictInfo.sentConflict && (
-                    <div className="p-4 bg-rose-50 border-2 border-rose-300 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="flex items-start gap-2.5">
-                        <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
-                        <div className="space-y-0.5">
-                          <p className="text-xs sm:text-sm font-black text-rose-950">
-                            Ya existe una solicitud ENVIADA para estas fechas
-                          </p>
-                          <p className="text-xs text-rose-800">
-                            Remesa existente: <strong>{dateConflictInfo.sentConflict.tituloOficial}</strong>. Para añadir o cambiar datos de esos días, edita la remesa ya enviada en lugar de crear una duplicada.
-                          </p>
-                        </div>
-                      </div>
-                      {onSwitchToRemesa && (
-                        <button
-                          type="button"
-                          onClick={() => onSwitchToRemesa(dateConflictInfo.sentConflict!)}
-                          className="px-3.5 py-2 bg-rose-700 hover:bg-rose-800 text-white rounded-lg text-xs font-bold transition shrink-0 cursor-pointer shadow-xs"
-                        >
-                          Abrir remesa enviada para editar
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {!readOnly && !dateConflictInfo.sentConflict && dateConflictInfo.draftConflict && (
-                    <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="flex items-start gap-2.5">
-                        <AlertCircle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
-                        <div>
-                          <p className="text-xs font-bold text-amber-950">
-                            Ya existe un borrador para estas fechas ({dateConflictInfo.draftConflict.tituloOficial})
-                          </p>
-                          <p className="text-[11px] text-amber-800">
-                            Puedes abrir ese borrador existente para continuar trabajando en la misma solicitud.
-                          </p>
-                        </div>
-                      </div>
-                      {onSwitchToRemesa && (
-                        <button
-                          type="button"
-                          onClick={() => onSwitchToRemesa(dateConflictInfo.draftConflict!)}
-                          className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition shrink-0 cursor-pointer"
-                        >
-                          Abrir borrador existente
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Botón Siguiente del Paso 1 */}
-                  <div className="flex justify-end pt-1">
-                    <button
-                      type="button"
-                      disabled={!readOnly && Boolean(dateConflictInfo.sentConflict)}
-                      onClick={() => handleGoToStep(2)}
-                      className="px-5 py-2.5 bg-[#008744] hover:bg-[#00743a] disabled:bg-gray-300 disabled:text-gray-500 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm transition flex items-center gap-2 cursor-pointer"
-                    >
-                      <span>Siguiente: Titular y Vehículo</span>
-                      <ChevronRight className="w-4 h-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
+                <EntradaPaso1Dias
+                  formData={formData}
+                  setFormData={setFormData}
+                  readOnly={readOnly}
+                  selectedScheduleType={selectedScheduleType}
+                  scheduleCardsInfo={scheduleCardsInfo}
+                  extraDate={extraDate}
+                  applyScheduleType={applyScheduleType}
+                  dateConflictInfo={dateConflictInfo}
+                  onSwitchToRemesa={onSwitchToRemesa}
+                  onGoToStep2={() => handleGoToStep(2)}
+                />
               )}
 
               {/* ================= PASOS 2, 3 y 4 ================= */}
@@ -2490,203 +2270,27 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
                       )}
 
                       {/* ================= PASO 3: ACOMPAÑANTES ================= */}
-                      {wizardStep === 3 && (() => {
-                        const acompList = getAcompanantesForTitular(activeTitular.id);
-                        const cupoPct = Math.min(100, Math.round((cupoCount / 7) * 100));
-                        return (
-                          <div className="space-y-4">
-                            {/* Barra Visual de Progreso del Cupo */}
-                            <div className={`p-3 rounded-xl border ${cupoExcedido ? 'bg-amber-50 border-amber-300' : 'bg-emerald-50/70 border-emerald-200'}`}>
-                              <div className="flex items-center justify-between text-xs font-bold mb-1.5">
-                                <span className={cupoExcedido ? 'text-amber-900' : 'text-emerald-950'}>
-                                  Cupo {currentDay?.label}: {cupoCount} / 7 personas ocupadas {cupoExcedido && '(Excepcional)'}
-                                </span>
-                                <span className={cupoExcedido ? 'text-amber-700' : 'text-emerald-700'}>{cupoPct}%</span>
-                              </div>
-                              <div className="w-full h-2 bg-white/80 rounded-full overflow-hidden border border-gray-200/80">
-                                <div
-                                  className={`h-full transition-all duration-300 ${cupoExcedido ? 'bg-amber-500' : 'bg-[#008744]'}`}
-                                  style={{ width: `${cupoPct}%` }}
-                                />
-                              </div>
-                            </div>
-
-                            <div className="rounded-2xl border border-gray-200 bg-white shadow-xs p-4 sm:p-5 space-y-4">
-                              <div className="border-b border-gray-100 pb-2.5">
-                                <h3 className="text-sm sm:text-base font-black text-gray-900">
-                                  ¿Viajan acompañantes con {activeTitular.nombreApellidos || 'este titular'}?
-                                </h3>
-                              </div>
-
-                              {/* Buscador Inline Único para Acompañantes */}
-                              {!readOnly && (
-                                <div ref={acompDropdownRef} className="relative">
-                                  <div className="flex items-center gap-2">
-                                    <div className="relative flex-1">
-                                      <Search className="w-4 h-4 text-emerald-700 absolute left-3 top-2.5 pointer-events-none" aria-hidden="true" />
-                                      <input
-                                        type="text"
-                                        role="combobox"
-                                        aria-autocomplete="list"
-                                        aria-expanded={isAcompDropdownOpen}
-                                        id={`fld-${autofillNonce}-acomp-s`}
-                                        name={`fld-${autofillNonce}-acomp-s`}
-                                        autoComplete="one-time-code"
-                                        data-lpignore="true"
-                                        data-form-type="other"
-                                        spellCheck={false}
-                                        aria-label="Buscar acompañante en el censo o escribir nombre nuevo"
-                                        value={acompananteQuery}
-                                        onFocus={() => setIsAcompDropdownOpen(true)}
-                                        onClick={() => setIsAcompDropdownOpen(true)}
-                                        onChange={(e) => {
-                                          setAcompananteQuery(e.target.value.toUpperCase());
-                                          setIsAcompDropdownOpen(true);
-                                        }}
-                                        onKeyDown={(e) => {
-                                          if (e.key === 'Enter' && acompananteQuery.trim()) {
-                                            e.preventDefault();
-                                            handleAddAcompananteWithName(activeTitular, acompananteQuery);
-                                          }
-                                        }}
-                                        placeholder="Buscar acompañante en censo o escribir nombre nuevo..."
-                                        className="w-full text-xs sm:text-sm pl-9 pr-3 py-2 bg-white border border-gray-300 rounded-xl uppercase placeholder:normal-case focus:ring-2 focus:ring-emerald-600"
-                                      />
-                                    </div>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        if (acompananteQuery.trim()) {
-                                          handleAddAcompananteWithName(activeTitular, acompananteQuery);
-                                        } else {
-                                          setIsAcompDropdownOpen((prev) => !prev);
-                                        }
-                                      }}
-                                      className="px-4 py-2 bg-[#008744] hover:bg-[#00743a] text-white text-xs font-bold rounded-xl shadow-xs transition flex items-center gap-1.5 shrink-0 cursor-pointer"
-                                    >
-                                      <Plus className="w-4 h-4" aria-hidden="true" />
-                                      <span>Añadir</span>
-                                    </button>
-                                  </div>
-
-                                  {isAcompDropdownOpen && filteredAcompOwners.length > 0 && (
-                                    <div className="absolute z-20 mt-1 w-full bg-white border border-emerald-200 rounded-xl shadow-lg max-h-52 overflow-y-auto divide-y divide-gray-100">
-                                      <div className="px-3 py-1.5 bg-emerald-50/80 text-[11px] font-bold text-emerald-900 sticky top-0">
-                                        Ganaderos censados disponibles (pulse para añadir como acompañante):
-                                      </div>
-                                      {filteredAcompOwners.map((owner) => (
-                                        <button
-                                          key={owner.id}
-                                          type="button"
-                                          onMouseDown={(e) => {
-                                            e.preventDefault();
-                                            handleAddAcompananteWithName(activeTitular, owner.nombreCompleto, owner);
-                                            setIsAcompDropdownOpen(false);
-                                          }}
-                                          className="w-full px-3 py-2 text-left hover:bg-emerald-50 transition flex items-center justify-between gap-2 cursor-pointer"
-                                        >
-                                          <div>
-                                            <p className="text-xs font-bold text-gray-900">{owner.nombreCompleto}</p>
-                                            <p className="text-[11px] text-gray-500 font-mono">
-                                              {owner.dniCif ? `DNI: ${owner.dniCif}` : 'Sin DNI'}
-                                            </p>
-                                          </div>
-                                          <Plus className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
-                                        </button>
-                                      ))}
-                                    </div>
-                                  )}
-                                </div>
-                              )}
-
-                              {/* Lista de Acompañantes Añadidos */}
-                              {acompList.length === 0 ? (
-                                <div className="p-4 bg-gray-50 border border-dashed border-gray-300 rounded-xl text-center">
-                                  <p className="text-xs text-gray-500 italic">
-                                    No viajan acompañantes en este vehículo. Si viaja solo, pulsa directamente en Siguiente.
-                                  </p>
-                                </div>
-                              ) : (
-                                <div className="space-y-2">
-                                  {acompList.map((acomp) => (
-                                    <div
-                                      key={acomp.id}
-                                      className="p-3 bg-emerald-50/40 border border-emerald-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
-                                    >
-                                      <div className="flex items-center gap-2.5 min-w-0">
-                                        <div className="w-7 h-7 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
-                                          <Users className="w-3.5 h-3.5" aria-hidden="true" />
-                                        </div>
-                                        <div className="min-w-0">
-                                          <p className="text-xs sm:text-sm font-bold text-gray-900 truncate">
-                                            {acomp.nombreApellidos}
-                                          </p>
-                                          <span className="text-[10px] font-bold text-emerald-700">
-                                            {acomp.ownerId ? 'Socio Censado' : 'Acompañante Manual'}
-                                          </span>
-                                        </div>
-                                      </div>
-
-                                      <div className="flex items-center gap-2 shrink-0">
-                                        <input
-                                          type="text"
-                                          id={`fld-${autofillNonce}-acomp-dni-${acomp.id}`}
-                                          name={`fld-${autofillNonce}-acomp-dni-${acomp.id}`}
-                                          autoComplete="one-time-code"
-                                          data-lpignore="true"
-                                          data-form-type="other"
-                                          disabled={readOnly}
-                                          aria-label={`DNI de ${acomp.nombreApellidos}`}
-                                          value={acomp.dni || ''}
-                                          onChange={(e) => handleUpdatePersona(acomp.id, { dni: e.target.value.toUpperCase() })}
-                                          placeholder="Sin DNI (opcional)"
-                                          className={`w-36 text-xs px-2.5 py-1.5 border rounded-lg focus:ring-2 font-mono uppercase disabled:bg-gray-50 placeholder:normal-case ${
-                                            !acomp.dni?.trim()
-                                              ? 'border-amber-400 bg-amber-50/80 text-amber-950 placeholder:text-amber-700/80 focus:ring-amber-500'
-                                              : 'border-gray-300 bg-white text-gray-900 focus:ring-emerald-600'
-                                          }`}
-                                        />
-                                        {!readOnly && (
-                                          <button
-                                            type="button"
-                                            aria-label={`Eliminar acompañante ${acomp.nombreApellidos}`}
-                                            onClick={() => handleRemovePersona(acomp.id)}
-                                            className="p-1.5 text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded-lg transition cursor-pointer"
-                                            title="Eliminar acompañante"
-                                          >
-                                            <Trash2 className="w-4 h-4" aria-hidden="true" />
-                                          </button>
-                                        )}
-                                      </div>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-
-                              {/* Navegación Paso 3 */}
-                              <div className="pt-3 border-t border-gray-100 flex items-center justify-between gap-3">
-                                <button
-                                  type="button"
-                                  onClick={() => handleGoToStep(2)}
-                                  className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs sm:text-sm font-bold rounded-xl transition flex items-center gap-1.5 cursor-pointer"
-                                >
-                                  <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-                                  <span>Anterior</span>
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() => handleGoToStep(4)}
-                                  className="px-5 py-2 bg-[#008744] hover:bg-[#00743a] text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm transition flex items-center gap-1.5 cursor-pointer"
-                                >
-                                  <span>Siguiente: Ganado y Guías</span>
-                                  <ChevronRight className="w-4 h-4" aria-hidden="true" />
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })()}
+                      {wizardStep === 3 && (
+                        <EntradaPaso3Acompanantes
+                          activeTitular={activeTitular}
+                          acompList={getAcompanantesForTitular(activeTitular.id)}
+                          currentDayLabel={currentDay?.label}
+                          cupoCount={cupoCount}
+                          cupoExcedido={cupoExcedido}
+                          readOnly={readOnly}
+                          autofillNonce={autofillNonce}
+                          acompDropdownRef={acompDropdownRef}
+                          isAcompDropdownOpen={isAcompDropdownOpen}
+                          setIsAcompDropdownOpen={setIsAcompDropdownOpen}
+                          acompananteQuery={acompananteQuery}
+                          setAcompananteQuery={setAcompananteQuery}
+                          filteredAcompOwners={filteredAcompOwners}
+                          onAddAcompananteWithName={handleAddAcompananteWithName}
+                          onUpdatePersona={handleUpdatePersona}
+                          onRemovePersona={handleRemovePersona}
+                          onGoToStep={handleGoToStep}
+                        />
+                      )}
 
                       {/* ================= PASO 4: GANADO Y GUÍAS SANITARIAS ================= */}
                       {wizardStep === 4 && (() => {
@@ -3516,93 +3120,12 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
               </div>
 
               {/* Tabla estética idéntica al XLSX oficial */}
-              <div className="border-2 border-gray-800 rounded-xl overflow-hidden shadow-xs bg-white">
-                {/* Cabecera del Documento */}
-                <div className="pt-2.5 pb-1 text-center bg-white">
-                  <span className="font-bold underline text-xs sm:text-sm text-gray-900 tracking-wide uppercase">
-                    AYUNTAMIENTO DE HINOJOS
-                  </span>
-                </div>
-                <div className="bg-[#FF8000] px-3 py-1.5 text-center border-y border-gray-800 mx-4 mb-2">
-                  <span className="font-bold text-xs sm:text-sm text-gray-900 tracking-wide uppercase">
-                    {formData.tituloOficial || 'PERMISOS DE ENTRADA DE GANADEROS A LA MARISMA DE HINOJOS'}
-                  </span>
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs text-center border-collapse">
-                    <thead className="bg-[#FF8000] text-gray-900 font-bold border-y-2 border-gray-800 text-[11px]">
-                      <tr>
-                        <th className="p-2 border-r-2 border-gray-800 underline">DIA ENTRADA</th>
-                        <th className="p-2 border-r-2 border-gray-800 underline">DNI</th>
-                        <th className="p-2 border-r-2 border-gray-800 underline">NOMBRE Y APELLIDOS</th>
-                        <th className="p-2 border-r-2 border-gray-800 underline">FAENA</th>
-                        <th className="p-2 border-r-2 border-gray-800 underline">PLAZA/S</th>
-                        <th className="p-2 border-r-2 border-gray-800 underline">MICROCHIP/CROTAL</th>
-                        <th className="p-2 border-r-2 border-gray-800 underline">FINCA</th>
-                        <th className="p-2 underline">OBSERVACIONES</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(() => {
-                        const dayGroups = activeDays.length > 0
-                          ? activeDays.map((d) => ({
-                              key: d.fecha,
-                              diaLabel: d.diaSemana,
-                              personas: cleanedPersonasForPreview.filter((p) => p.fecha === d.fecha),
-                            }))
-                          : [{ key: 'ALL', diaLabel: '', personas: cleanedPersonasForPreview }];
-
-                        const rows: React.ReactNode[] = [];
-                        dayGroups.forEach((group, gIdx) => {
-                          const totalSlots = Math.max(7, group.personas.length);
-                          for (let i = 0; i < totalSlots; i++) {
-                            const p = group.personas[i];
-                            const isDayDivider = gIdx > 0 && i === 0;
-                            const ownerDni = p?.ownerId
-                              ? owners.find((o) => o.id === p.ownerId)?.dniCif || ''
-                              : '';
-                            const dniStr = p ? (p.dni || ownerDni).toUpperCase() : '';
-                            const nombreStr = p ? (p.nombreApellidos || '').toUpperCase() : '';
-                            const faenaStr = p ? formatFaenaXlsx(p) : '';
-                            const plazasStr = p ? formatPlazasXlsx(p) : '';
-                            const chipsStr = p ? formatChipsXlsx(p) : '';
-                            const rawMat = p ? (p.matriculas || '').trim().toUpperCase() : '';
-                            const matFormatted = rawMat
-                              ? rawMat.startsWith('MATRICULA')
-                                ? rawMat
-                                : `MATRICULAS: ${rawMat}`
-                              : '';
-                            const obsStr =
-                              p && p.esTitular
-                                ? [matFormatted, (p.observacionesRaw || '').trim().toUpperCase()]
-                                    .filter(Boolean)
-                                    .join(' · ')
-                                : '';
-
-                            rows.push(
-                              <tr
-                                key={`${group.key}-${i}`}
-                                className={`hover:bg-gray-50/80 ${isDayDivider ? 'border-t-2 border-gray-500' : 'border-t border-gray-200'}`}
-                              >
-                                <td className="p-2 border-r-2 border-gray-800">{group.diaLabel}</td>
-                                <td className="p-2 border-r-2 border-gray-800 font-mono text-[11px]">{dniStr}</td>
-                                <td className="p-2 border-r-2 border-gray-800 font-medium">{nombreStr}</td>
-                                <td className="p-2 border-r-2 border-gray-800 font-medium whitespace-pre-line align-middle">{faenaStr}</td>
-                                <td className="p-2 border-r-2 border-gray-800 font-mono text-[11px] whitespace-pre-line align-middle">{plazasStr}</td>
-                                <td className="p-2 border-r-2 border-gray-800 font-mono text-[11px] whitespace-pre-line align-middle">{chipsStr}</td>
-                                <td className="p-2 border-r-2 border-gray-800">MARISMA DE HINOJOS</td>
-                                <td className="p-2 text-center font-bold text-[11px] text-gray-800">{obsStr}</td>
-                              </tr>
-                            );
-                          }
-                        });
-                        return rows;
-                      })()}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+              <EntradaPreviewTable
+                formData={formData}
+                activeDays={activeDays}
+                cleanedPersonasForPreview={cleanedPersonasForPreview}
+                owners={owners}
+              />
             </div>
           )}
         </div>
@@ -3745,108 +3268,14 @@ export const EntradaEditorModal: React.FC<EntradaEditorModalProps> = ({
 
       {/* Submodal Opción 1: Acompañante Manual (No censado) con DNI opcional */}
       {manualAcompModal && (
-        <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
-          onClick={() => setManualAcompModal(null)}
-        >
-          <div
-            className="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-md overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-5 py-3.5 bg-[#0b5333] text-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <UserPlus className="w-5 h-5 text-emerald-200" aria-hidden="true" />
-                <h3 className="text-sm sm:text-base font-bold">
-                  Acompañante Manual (No censado)
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setManualAcompModal(null)}
-                className="p-1 rounded-lg text-emerald-200 hover:text-white hover:bg-emerald-800 transition cursor-pointer"
-                aria-label="Cerrar submodal de acompañante manual"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4">
-              <div>
-                <span className="block text-xs font-bold text-gray-700 mb-1">
-                  Nombre y Apellidos *
-                </span>
-                <input
-                  type="text"
-                  autoComplete="one-time-code"
-                  data-lpignore="true"
-                  data-form-type="other"
-                  value={manualAcompModal.nombre}
-                  onChange={(e) =>
-                    setManualAcompModal((prev) =>
-                      prev ? { ...prev, nombre: e.target.value.toUpperCase() } : null
-                    )
-                  }
-                  className="w-full text-sm px-3.5 py-2 bg-gray-50 border border-gray-300 rounded-xl font-bold text-gray-900 uppercase focus:ring-2 focus:ring-emerald-600 focus:bg-white focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <span className="block text-xs font-bold text-gray-700 mb-1">
-                  DNI / NIE (opcional)
-                </span>
-                <input
-                  ref={manualAcompDniRef}
-                  type="text"
-                  autoComplete="one-time-code"
-                  data-lpignore="true"
-                  data-form-type="other"
-                  value={manualAcompModal.dni}
-                  onChange={(e) =>
-                    setManualAcompModal((prev) =>
-                      prev ? { ...prev, dni: e.target.value.toUpperCase() } : null
-                    )
-                  }
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && manualAcompModal.nombre.trim()) {
-                      e.preventDefault();
-                      const { titular, nombre, dni } = manualAcompModal;
-                      setManualAcompModal(null);
-                      handleAddAcompananteWithName(titular, nombre, undefined, dni);
-                    }
-                  }}
-                  placeholder="EJ. 12345678A"
-                  className="w-full text-sm px-3.5 py-2 bg-white border-2 border-emerald-500 rounded-xl font-mono font-semibold text-gray-900 uppercase placeholder:normal-case placeholder:font-normal placeholder:text-gray-400 focus:ring-2 focus:ring-emerald-600 focus:outline-none"
-                />
-                <p className="mt-1.5 text-[11px] text-gray-500">
-                  Si no dispones del DNI puedes dejarlo en blanco.
-                </p>
-              </div>
-            </div>
-
-            <div className="px-5 py-3.5 bg-gray-50 border-t border-gray-200 flex items-center justify-end gap-2.5">
-              <button
-                type="button"
-                onClick={() => setManualAcompModal(null)}
-                className="px-4 py-2 bg-white hover:bg-gray-100 text-gray-700 border border-gray-300 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={!manualAcompModal.nombre.trim()}
-                onClick={() => {
-                  const { titular, nombre, dni } = manualAcompModal;
-                  setManualAcompModal(null);
-                  handleAddAcompananteWithName(titular, nombre, undefined, dni);
-                }}
-                className="px-4 py-2 bg-[#008744] hover:bg-[#00743a] text-white rounded-xl text-xs sm:text-sm font-bold transition shadow-xs disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
-              >
-                <Check className="w-4 h-4" aria-hidden="true" />
-                <span>Confirmar y Añadir</span>
-              </button>
-            </div>
-          </div>
-        </div>
+        <EntradaAcompananteManualModal
+          modalState={manualAcompModal}
+          setModalState={setManualAcompModal}
+          dniInputRef={manualAcompDniRef}
+          onConfirm={(titular, nombre, dni) =>
+            handleAddAcompananteWithName(titular, nombre, undefined, dni)
+          }
+        />
       )}
     </div>
   );

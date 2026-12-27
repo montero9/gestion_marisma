@@ -1,26 +1,16 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, Suspense, useRef, useCallback } from 'react';
 import { Animal, AnimalDocument, AnimalType, Owner, Stallion, Movement, User, Association } from './types/marisma';
-import { StorageService } from './services/storageService';
+import { exportAnimalsToExcelCSV } from './utils/csvExport';
 import { ApiService } from './services/apiService';
 import { notifyTabsDataChanged, subscribeToTabSync, TabSyncScope } from './utils/tabSync';
 import { Header, NavTab } from './components/Header';
 import { Footer } from './components/Footer';
 import { AnimalTable } from './components/AnimalTable';
-import { AnimalModal, PlazaPrefillData } from './components/AnimalModal';
-import { ReorderPlazasPayload } from './components/ReorderPlazasModal';
-import { AnimalDetailModal } from './components/AnimalDetailModal';
-import { MovementModal } from './components/MovementModal';
-import { BatchDocumentModal } from './components/BatchDocumentModal';
-import { OwnersView } from './components/OwnersView';
-import { StallionsView } from './components/StallionsView';
-import { HistoryMovementsView } from './components/HistoryMovementsView';
-import { EntradasView } from './components/EntradasView';
-import { PigganView, PigganTopTab, PigganSpeciesSubTab } from './components/PigganView';
-import { SettingsView, SettingsSection } from './components/SettingsView';
+import type { PlazaPrefillData } from './components/AnimalModal';
+import type { ReorderPlazasPayload } from './components/ReorderPlazasModal';
+import type { PigganTopTab, PigganSpeciesSubTab } from './components/PigganView';
+import type { SettingsSection } from './components/SettingsView';
 import { LoginModal } from './components/LoginModal';
-import { AssignPlazaModal } from './components/AssignPlazaModal';
-import { RestoreAnimalModal } from './components/RestoreAnimalModal';
-import { CampaignMigrationWizard } from './components/CampaignMigrationWizard';
 import { ServerStatusBanner } from './components/ServerStatusBanner';
 import { HinojosLogo } from './components/HinojosLogo';
 import { MunicipalModal } from './components/MunicipalModal';
@@ -32,6 +22,65 @@ import {
   SubView,
 } from './utils/navigation';
 import { Loader2 } from 'lucide-react';
+
+// Vistas y modales pesados cargados bajo demanda (Code Splitting - B6)
+const AnimalModal = React.lazy(() =>
+  import('./components/AnimalModal').then((m) => ({ default: m.AnimalModal }))
+);
+const AnimalDetailModal = React.lazy(() =>
+  import('./components/AnimalDetailModal').then((m) => ({ default: m.AnimalDetailModal }))
+);
+const MovementModal = React.lazy(() =>
+  import('./components/MovementModal').then((m) => ({ default: m.MovementModal }))
+);
+const BatchDocumentModal = React.lazy(() =>
+  import('./components/BatchDocumentModal').then((m) => ({ default: m.BatchDocumentModal }))
+);
+const OwnersView = React.lazy(() =>
+  import('./components/OwnersView').then((m) => ({ default: m.OwnersView }))
+);
+const StallionsView = React.lazy(() =>
+  import('./components/StallionsView').then((m) => ({ default: m.StallionsView }))
+);
+const HistoryMovementsView = React.lazy(() =>
+  import('./components/HistoryMovementsView').then((m) => ({ default: m.HistoryMovementsView }))
+);
+const EntradasView = React.lazy(() =>
+  import('./components/EntradasView').then((m) => ({ default: m.EntradasView }))
+);
+const PigganView = React.lazy(() =>
+  import('./components/PigganView').then((m) => ({ default: m.PigganView }))
+);
+const SettingsView = React.lazy(() =>
+  import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const AssignPlazaModal = React.lazy(() =>
+  import('./components/AssignPlazaModal').then((m) => ({ default: m.AssignPlazaModal }))
+);
+const RestoreAnimalModal = React.lazy(() =>
+  import('./components/RestoreAnimalModal').then((m) => ({ default: m.RestoreAnimalModal }))
+);
+const CampaignMigrationWizard = React.lazy(() =>
+  import('./components/CampaignMigrationWizard').then((m) => ({ default: m.CampaignMigrationWizard }))
+);
+
+const TabLoadingFallback: React.FC = () => (
+  <div className="flex items-center justify-center py-20 text-emerald-800">
+    <div className="flex items-center gap-3 bg-white border border-gray-200 px-5 py-3.5 rounded-xl shadow-xs">
+      <Loader2 className="w-5 h-5 animate-spin text-emerald-700" aria-hidden="true" />
+      <span className="text-sm font-semibold text-gray-700">Cargando módulo…</span>
+    </div>
+  </div>
+);
+
+const ModalLoadingFallback: React.FC = () => (
+  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-[1px]">
+    <div className="flex items-center gap-2.5 bg-white border border-gray-200 px-4 py-3 rounded-xl shadow-lg">
+      <Loader2 className="w-4 h-4 animate-spin text-emerald-700" aria-hidden="true" />
+      <span className="text-xs font-bold text-gray-700">Abriendo ventana…</span>
+    </div>
+  </div>
+);
 
 export default function App() {
   // Navigation & Routing - Soporte para URLs limpias y persistencia solo de sesión
@@ -185,63 +234,92 @@ export default function App() {
   const [isNewCampaignWizardOpen, setIsNewCampaignWizardOpen] = useState(false);
   const [wizardInitialCampaignName, setWizardInitialCampaignName] = useState('');
 
-  // Load data exclusively from SQLite via ApiService (Fuente única de verdad)
-  const loadAllData = async (isInitial = false) => {
+  // Control de carga por campaña activa vs histórico completo (B9)
+  const allCampaignsLoadedRef = useRef<boolean>(false);
+  const loadingAllRef = useRef<Promise<void> | null>(null);
+  const isAuthenticatedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    isAuthenticatedRef.current = Boolean(currentUser);
+  }, [currentUser]);
+
+  const getCampaignFilterForRefresh = () =>
+    allCampaignsLoadedRef.current ? undefined : activeCampaign;
+
+  const getBootstrapScopeForRefresh = (): 'active' | 'all' =>
+    allCampaignsLoadedRef.current ? 'all' : 'active';
+
+  // Cargar datos desde Supabase PostgreSQL vía ApiService (Fuente única de verdad)
+  // La sesión se valida siempre contra el backend mediante cookie HttpOnly (marisma_session).
+  const loadAllData = async (
+    isInitial = false,
+    options?: { campana?: string; scope?: 'active' | 'all' }
+  ) => {
     if (isInitial) {
       setIsLoading(true);
     }
     try {
-      // No se solicita ningún dato municipal hasta disponer de una sesión
-      // válida. La pantalla de acceso es la única vía pública de la SPA.
-      const token = ApiService.getToken();
       const savedUser = ApiService.getCurrentUser();
-      if (!token || !savedUser) {
+      let validUser: User | null = null;
+
+      try {
+        const authRes = isInitial
+          ? await ApiService.getMe({ timeoutMs: 8000, maxRetries: 2 })
+          : await ApiService.getMe();
+        const me = (authRes as any)?.user || authRes;
+        if (me && me.id) {
+          validUser = me;
+          setCurrentUser(me);
+          ApiService.setCurrentUser(me);
+          isAuthenticatedRef.current = true;
+        }
+      } catch (authErr: any) {
+        const status = authErr?.status;
+        if (status === 401 || status === 403) {
+          ApiService.setCurrentUser(null);
+          setCurrentUser(null);
+          isAuthenticatedRef.current = false;
+          allCampaignsLoadedRef.current = false;
+          return;
+        }
+        // Error de red o transitorio: si existía sesión local previa, conservarla temporalmente
+        if (!savedUser) {
+          setCurrentUser(null);
+          isAuthenticatedRef.current = false;
+          allCampaignsLoadedRef.current = false;
+          return;
+        }
+        validUser = savedUser;
+        setCurrentUser(savedUser);
+        isAuthenticatedRef.current = true;
+      }
+
+      if (!validUser) {
+        ApiService.setCurrentUser(null);
         setCurrentUser(null);
+        isAuthenticatedRef.current = false;
+        allCampaignsLoadedRef.current = false;
         return;
       }
-      const data = await ApiService.getBootstrap();
+
+      const requestedScope = options?.scope ?? (allCampaignsLoadedRef.current ? 'all' : 'active');
+      const data = await ApiService.getBootstrap({
+        campana: options?.campana || validUser.campanaActiva,
+        scope: requestedScope,
+      });
+      allCampaignsLoadedRef.current = data.scope === 'all' || data.campaigns.length <= 1;
       setAnimals(data.animals);
       setOwners(data.owners);
       setAssociations(data.associations);
       setStallions(data.stallions);
       setMovements(data.movements);
       setCampaigns(data.campaigns);
-      // Comprobar si hay sesión real activa verificando con el backend
       setUsers(data.users);
+
       let effectiveActiveCamp = data.activeCampaign;
-
-      if (token && savedUser) {
-        try {
-          const authRes = await ApiService.getMe();
-          const validUser = (authRes as any)?.user || authRes;
-          if (validUser && validUser.id) {
-            setCurrentUser(validUser);
-            ApiService.setCurrentUser(validUser);
-            if (validUser.campanaActiva && data.campaigns.includes(validUser.campanaActiva)) {
-              effectiveActiveCamp = validUser.campanaActiva;
-            }
-          } else {
-            setCurrentUser(savedUser);
-          }
-        } catch (authErr: any) {
-          console.warn('Error verificando sesión con el servidor:', authErr);
-          const status = authErr?.status;
-          if (status === 401 || status === 403) {
-            // Token definitivamente inválido o revocado
-            await ApiService.logout();
-            setCurrentUser(null);
-          } else {
-            // Error de conexión o transitorio: mantener la sesión local guardada
-            setCurrentUser(savedUser);
-          }
-        }
-      } else {
-        // No hay sesión activa o falta token: limpiar por completo
-        await ApiService.logout();
-        setCurrentUser(null);
+      if (validUser.campanaActiva && data.campaigns.includes(validUser.campanaActiva)) {
+        effectiveActiveCamp = validUser.campanaActiva;
       }
-
-      // IMPORTANTE: Garantizar que la campaña activa siempre sea una existente
       if (!data.campaigns.includes(effectiveActiveCamp) && data.campaigns.length > 0) {
         effectiveActiveCamp = data.campaigns[0];
       }
@@ -249,6 +327,11 @@ export default function App() {
       setActiveCampaign(effectiveActiveCamp);
     } catch (err) {
       console.error('Error al conectar con la base de datos municipal:', err);
+      if (isInitial) {
+        setCurrentUser(null);
+        isAuthenticatedRef.current = false;
+        allCampaignsLoadedRef.current = false;
+      }
     } finally {
       if (isInitial) {
         setIsLoading(false);
@@ -256,9 +339,60 @@ export default function App() {
     }
   };
 
-  useEffect(() => {
-    loadAllData(true);
+  const ensureAllCampaignsLoaded = useCallback(async () => {
+    if (allCampaignsLoadedRef.current || !isAuthenticatedRef.current) return;
+    if (loadingAllRef.current) {
+      await loadingAllRef.current;
+      return;
+    }
+
+    loadingAllRef.current = (async () => {
+      try {
+        const data = await ApiService.getBootstrap({ scope: 'all' });
+        setAnimals(data.animals);
+        setOwners(data.owners);
+        setAssociations(data.associations);
+        setStallions(data.stallions);
+        setMovements(data.movements);
+        setCampaigns(data.campaigns);
+        setUsers(data.users);
+        allCampaignsLoadedRef.current = true;
+      } catch (err) {
+        console.warn('Error cargando el histórico completo de campañas:', err);
+      } finally {
+        loadingAllRef.current = null;
+      }
+    })();
+
+    await loadingAllRef.current;
   }, []);
+
+  useEffect(() => {
+    loadAllData(true, { scope: 'active' });
+  }, []);
+
+  // Cargar histórico completo bajo demanda solo en vistas/modales que cruzan campañas
+  useEffect(() => {
+    if (!currentUser || allCampaignsLoadedRef.current || campaigns.length <= 1) return;
+    const needsAll =
+      currentTab === 'HISTORICO' ||
+      currentTab === 'AJUSTES' ||
+      currentTab === 'PROPIETARIOS' ||
+      (currentTab === 'EQUINO' && equinoSubView === 'SEMENTALES') ||
+      (currentTab === 'BOVINO' && bovinoSubView === 'SEMENTALES') ||
+      isAnimalModalOpen;
+    if (needsAll) {
+      ensureAllCampaignsLoaded();
+    }
+  }, [
+    currentUser,
+    campaigns.length,
+    currentTab,
+    equinoSubView,
+    bovinoSubView,
+    isAnimalModalOpen,
+    ensureAllCampaignsLoaded,
+  ]);
 
   // Handler for campaign switch
   const handleChangeCampaign = async (campana: string) => {
@@ -273,6 +407,18 @@ export default function App() {
       }
       // 2. Mantener también sincronizada la configuración general
       await ApiService.setActiveCampaign(campana);
+      // 3. Si aún no están cargadas todas las campañas en memoria, traer solo la campaña elegida
+      if (!allCampaignsLoadedRef.current) {
+        const b = await ApiService.getBootstrap({ campana, scope: 'active' });
+        setAnimals(b.animals);
+        setOwners(b.owners);
+        setStallions(b.stallions);
+        setMovements(b.movements);
+        setAssociations(b.associations);
+        setCampaigns(b.campaigns);
+        setUsers(b.users);
+        allCampaignsLoadedRef.current = b.scope === 'all' || b.campaigns.length <= 1;
+      }
     } catch (e) {
       console.warn('Error al sincronizar campaña activa:', e);
     }
@@ -294,10 +440,31 @@ export default function App() {
         pendingSyncScopesRef.current.clear();
         syncTimerRef.current = null;
 
-        if (!ApiService.getToken()) return;
+        if (requested.has('auth_logout')) {
+          ApiService.setCurrentUser(null);
+          setCurrentUser(null);
+          isAuthenticatedRef.current = false;
+          allCampaignsLoadedRef.current = false;
+          loadingAllRef.current = null;
+          setCurrentTab('EQUINO');
+          setEquinoSubView('TABLA');
+          updateBrowserUrl({ tab: 'EQUINO', subView: 'TABLA' }, true);
+          return;
+        }
+        if (requested.has('auth_changed')) {
+          allCampaignsLoadedRef.current = false;
+          await loadAllData(false, { scope: 'active' });
+          return;
+        }
+
+        if (!isAuthenticatedRef.current) return;
         try {
+          const campFilter = getCampaignFilterForRefresh();
           if (requested.has('all')) {
-            const b = await ApiService.getBootstrap();
+            const b = await ApiService.getBootstrap({
+              campana: campFilter,
+              scope: getBootstrapScopeForRefresh(),
+            });
             setAnimals(b.animals);
             setOwners(b.owners);
             setAssociations(b.associations);
@@ -305,21 +472,22 @@ export default function App() {
             setMovements(b.movements);
             setCampaigns(b.campaigns);
             setUsers(b.users);
+            allCampaignsLoadedRef.current = b.scope === 'all' || b.campaigns.length <= 1;
             return;
           }
 
           const tasks: Promise<void>[] = [];
           if (requested.has('animals')) {
-            tasks.push(ApiService.getAnimals().then(setAnimals));
+            tasks.push(ApiService.getAnimals(campFilter).then(setAnimals));
           }
           if (requested.has('owners')) {
-            tasks.push(ApiService.getOwners().then(setOwners));
+            tasks.push(ApiService.getOwners(campFilter).then(setOwners));
           }
           if (requested.has('stallions')) {
-            tasks.push(ApiService.getStallions().then(setStallions));
+            tasks.push(ApiService.getStallions(campFilter).then(setStallions));
           }
           if (requested.has('movements')) {
-            tasks.push(ApiService.getMovements().then(setMovements));
+            tasks.push(ApiService.getMovements(campFilter).then(setMovements));
           }
           if (requested.has('associations')) {
             tasks.push(ApiService.getAssociations().then(setAssociations));
@@ -330,7 +498,7 @@ export default function App() {
         }
       }, 150);
     });
-  }, [currentUser]);
+  }, [currentUser, activeCampaign]);
 
   const handleAddCampaign = async (
     campana: string,
@@ -373,17 +541,14 @@ export default function App() {
     try {
       const res = await ApiService.deleteCampaign(campana);
 
-      // 1. Sincronizar en StorageService
-      StorageService.deleteCampaign(campana);
-
-      // 2. Determinar la siguiente campaña activa válida
+      // 1. Determinar la siguiente campaña activa válida
       const remainingCampaigns = campaigns.filter((c) => c !== campana);
       const nextActiveCampaign =
         res?.nuevaCampanaActiva ||
         remainingCampaigns[0] ||
         '2025-2026';
 
-      // 3. Si la campaña eliminada era la activa en pantalla o ya no existe
+      // 2. Si la campaña eliminada era la activa en pantalla o ya no existe
       if (activeCampaign === campana || !remainingCampaigns.includes(activeCampaign)) {
         setActiveCampaign(nextActiveCampaign);
         if (currentUser) {
@@ -447,7 +612,7 @@ export default function App() {
       setIsAnimalModalOpen(false);
       setAnimalModalPrefill(null);
 
-      const updatedList = await ApiService.getAnimals();
+      const updatedList = await ApiService.getAnimals(getCampaignFilterForRefresh());
       setAnimals(updatedList);
       notifyTabsDataChanged(['animals']);
 
@@ -475,7 +640,10 @@ export default function App() {
   const handleSaveMovement = async (movement: Movement) => {
     try {
       await ApiService.registerMovement(movement);
-      const b = await ApiService.getBootstrap();
+      const b = await ApiService.getBootstrap({
+        campana: getCampaignFilterForRefresh(),
+        scope: getBootstrapScopeForRefresh(),
+      });
       setAnimals(b.animals);
       setStallions(b.stallions);
       setMovements(b.movements);
@@ -492,7 +660,10 @@ export default function App() {
   const handleUpdateMovement = async (movement: Movement) => {
     try {
       await ApiService.updateMovement(movement);
-      const b = await ApiService.getBootstrap();
+      const b = await ApiService.getBootstrap({
+        campana: getCampaignFilterForRefresh(),
+        scope: getBootstrapScopeForRefresh(),
+      });
       setAnimals(b.animals);
       setStallions(b.stallions);
       setMovements(b.movements);
@@ -511,7 +682,10 @@ export default function App() {
   const handleDeleteMovement = async (movementId: string) => {
     try {
       await ApiService.deleteMovement(movementId);
-      const b = await ApiService.getBootstrap();
+      const b = await ApiService.getBootstrap({
+        campana: getCampaignFilterForRefresh(),
+        scope: getBootstrapScopeForRefresh(),
+      });
       setAnimals(b.animals);
       setStallions(b.stallions);
       setMovements(b.movements);
@@ -582,7 +756,10 @@ export default function App() {
         }${observaciones ? ' ' + observaciones : ''}`,
       });
 
-      const b = await ApiService.getBootstrap();
+      const b = await ApiService.getBootstrap({
+        campana: getCampaignFilterForRefresh(),
+        scope: getBootstrapScopeForRefresh(),
+      });
       setAnimals(b.animals);
       setMovements(b.movements);
       notifyTabsDataChanged(['animals', 'movements']);
@@ -604,7 +781,10 @@ export default function App() {
       }
       await ApiService.upsertAnimal(updatedAnimal);
       await ApiService.registerMovement(newMovement);
-      const b = await ApiService.getBootstrap();
+      const b = await ApiService.getBootstrap({
+        campana: getCampaignFilterForRefresh(),
+        scope: getBootstrapScopeForRefresh(),
+      });
       setAnimals(b.animals);
       setMovements(b.movements);
       notifyTabsDataChanged(['animals', 'movements']);
@@ -647,7 +827,7 @@ export default function App() {
       const res = await ApiService.reservePlazas(payload);
       setIsAnimalModalOpen(false);
       setAnimalModalPrefill(null);
-      const updatedList = await ApiService.getAnimals();
+      const updatedList = await ApiService.getAnimals(getCampaignFilterForRefresh());
       setAnimals(updatedList);
       notifyTabsDataChanged(['animals']);
       const codes = res.reserved.map((a) => a.plazaNumero).join(', ');
@@ -676,7 +856,7 @@ export default function App() {
         reserveSlot: payload.reserveSlot,
         stopAtNumber: payload.stopAtNumber,
       });
-      const updatedList = await ApiService.getAnimals();
+      const updatedList = await ApiService.getAnimals(getCampaignFilterForRefresh());
       setAnimals(updatedList);
       notifyTabsDataChanged(['animals']);
 
@@ -733,11 +913,12 @@ export default function App() {
     try {
       await ApiService.upsertOwner(owner);
       // Recargar propietarios, animales, sementales y movimientos por actualización en cascada
+      const campFilter = getCampaignFilterForRefresh();
       const [updatedOwners, updatedAnimals, updatedStallions, updatedMovements] = await Promise.all([
-        ApiService.getOwners(),
-        ApiService.getAnimals(),
-        ApiService.getStallions(),
-        ApiService.getMovements(),
+        ApiService.getOwners(campFilter),
+        ApiService.getAnimals(campFilter),
+        ApiService.getStallions(campFilter),
+        ApiService.getMovements(campFilter),
       ]);
       setOwners(updatedOwners);
       setAnimals(updatedAnimals);
@@ -746,7 +927,7 @@ export default function App() {
       notifyTabsDataChanged(['owners', 'animals', 'stallions', 'movements']);
     } catch (e: any) {
       console.warn('Error al guardar propietario en backend:', e);
-      try { setOwners(await ApiService.getOwners()); } catch {}
+      try { setOwners(await ApiService.getOwners(getCampaignFilterForRefresh())); } catch {}
       throw e;
     }
   };
@@ -755,10 +936,11 @@ export default function App() {
     try {
       await ApiService.deleteOwner(ownerId, reassignAnimalesTo);
       // Recargar propietarios, animales y sementales tras la reasignación
+      const campFilter = getCampaignFilterForRefresh();
       const [updatedOwners, updatedAnimals, updatedStallions] = await Promise.all([
-        ApiService.getOwners(),
-        ApiService.getAnimals(),
-        ApiService.getStallions(),
+        ApiService.getOwners(campFilter),
+        ApiService.getAnimals(campFilter),
+        ApiService.getStallions(campFilter),
       ]);
       setOwners(updatedOwners);
       setAnimals(updatedAnimals);
@@ -766,7 +948,7 @@ export default function App() {
       notifyTabsDataChanged(['owners', 'animals', 'stallions']);
     } catch (e: any) {
       console.warn('Error al eliminar propietario en backend:', e);
-      try { setOwners(await ApiService.getOwners()); } catch {}
+      try { setOwners(await ApiService.getOwners(getCampaignFilterForRefresh())); } catch {}
       throw e;
     }
   };
@@ -782,7 +964,7 @@ export default function App() {
       // Recargar asociaciones y propietarios (por si se actualizaron en cascada)
       const [updatedAsocs, updatedOwners] = await Promise.all([
         ApiService.getAssociations(),
-        ApiService.getOwners(),
+        ApiService.getOwners(getCampaignFilterForRefresh()),
       ]);
       setAssociations(updatedAsocs);
       setOwners(updatedOwners);
@@ -804,7 +986,7 @@ export default function App() {
       // Recargar asociaciones y propietarios tras la reasignación
       const [updatedAsocs, updatedOwners] = await Promise.all([
         ApiService.getAssociations(),
-        ApiService.getOwners(),
+        ApiService.getOwners(getCampaignFilterForRefresh()),
       ]);
       setAssociations(updatedAsocs);
       setOwners(updatedOwners);
@@ -832,12 +1014,12 @@ export default function App() {
     });
     try {
       await ApiService.upsertStallion(stallion);
-      const updated = await ApiService.getStallions();
+      const updated = await ApiService.getStallions(getCampaignFilterForRefresh());
       setStallions(updated);
       notifyTabsDataChanged(['stallions']);
     } catch (e) {
       console.warn('Error al guardar semental en backend:', e);
-      try { setStallions(await ApiService.getStallions()); } catch {}
+      try { setStallions(await ApiService.getStallions(getCampaignFilterForRefresh())); } catch {}
     }
   };
 
@@ -853,7 +1035,7 @@ export default function App() {
       );
     } catch (e) {
       console.warn('Error al eliminar semental en backend:', e);
-      try { setStallions(await ApiService.getStallions()); } catch {}
+      try { setStallions(await ApiService.getStallions(getCampaignFilterForRefresh())); } catch {}
       dialogService.showError('No se pudo eliminar el semental en el servidor municipal.', 'Error al Eliminar');
     }
   };
@@ -928,7 +1110,10 @@ export default function App() {
   const handleSwitchUser = async (user: User) => {
     try {
       const res = await ApiService.switchUser(user.id);
+      allCampaignsLoadedRef.current = false;
       handleLogin(res.user);
+      await loadAllData(false, { campana: res.user.campanaActiva, scope: 'active' });
+      notifyTabsDataChanged(['auth_changed']);
     } catch (err: any) {
       console.error('Error al cambiar de cuenta:', err);
       dialogService.showError(err.message || 'No se pudo cambiar de cuenta. Verifique sus permisos.');
@@ -941,6 +1126,9 @@ export default function App() {
       await ApiService.logout();
     } catch {}
     setCurrentUser(null);
+    isAuthenticatedRef.current = false;
+    allCampaignsLoadedRef.current = false;
+    loadingAllRef.current = null;
     setCurrentTab('EQUINO');
     setEquinoSubView('TABLA');
     updateBrowserUrl({ tab: 'EQUINO', subView: 'TABLA' }, true);
@@ -951,6 +1139,7 @@ export default function App() {
       localStorage.removeItem('marisma_settings_section');
       sessionStorage.clear();
     } catch {}
+    notifyTabsDataChanged(['auth_logout']);
   };
 
   // Export for current table (ODS oficial para EQUINO y BOVINO)
@@ -961,7 +1150,7 @@ export default function App() {
       } catch (err) {
         console.error('Error generando libro ODS de equinos, recurriendo a CSV:', err);
         const list = animals.filter((a) => a.tipo === tipo && a.campana === activeCampaign);
-        StorageService.exportToExcelCSV(list, tipo, activeCampaign);
+        exportAnimalsToExcelCSV(list, tipo, activeCampaign);
       }
     } else {
       try {
@@ -969,7 +1158,7 @@ export default function App() {
       } catch (err) {
         console.error('Error generando libro ODS de bovinos, recurriendo a CSV:', err);
         const list = animals.filter((a) => a.tipo === tipo && a.campana === activeCampaign);
-        StorageService.exportToExcelCSV(list, tipo, activeCampaign);
+        exportAnimalsToExcelCSV(list, tipo, activeCampaign);
       }
     }
   };
@@ -1008,8 +1197,11 @@ export default function App() {
           isOpen={true}
           isMandatory={true}
           onLoginSuccess={(user) => {
+            allCampaignsLoadedRef.current = false;
+            isAuthenticatedRef.current = true;
             handleLogin(user);
-            loadAllData(false);
+            loadAllData(false, { campana: user.campanaActiva, scope: 'active' });
+            notifyTabsDataChanged(['auth_changed']);
           }}
         />
       </div>
@@ -1043,6 +1235,7 @@ export default function App() {
         tabIndex={-1}
         className={`flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-6 sm:py-8 focus:outline-none ${isDetailModalOpen ? 'print:hidden' : ''}`}
       >
+        <Suspense fallback={<TabLoadingFallback />}>
         {/* TAB: EQUINO */}
         {currentTab === 'EQUINO' && (
           <>
@@ -1209,7 +1402,7 @@ export default function App() {
             onOpenAnimalDetail={handleViewAnimalClick}
             onAnimalsUpdated={async () => {
               try {
-                const updated = await ApiService.getAnimals();
+                const updated = await ApiService.getAnimals(getCampaignFilterForRefresh());
                 setAnimals(updated);
                 notifyTabsDataChanged(['animals']);
               } catch {}
@@ -1331,9 +1524,11 @@ export default function App() {
             />
           )
         )}
+        </Suspense>
       </main>
 
-      {/* Modals */}
+      {/* Modals (cargados bajo demanda con Suspense) */}
+      <Suspense fallback={<ModalLoadingFallback />}>
       {/* 1. Animal Create/Edit Modal */}
       {isAnimalModalOpen && (
         <AnimalModal
@@ -1490,6 +1685,7 @@ export default function App() {
           }}
         />
       )}
+      </Suspense>
 
       {/* Bottom Municipal Footer */}
       <div className="print:hidden">

@@ -21,7 +21,7 @@ const CURRENT_USER_KEY = 'marisma_hinojos_current_user_v1';
 
 export const ApiService = {
   // 1. Carga inicial unificada (Bootstrap)
-  async getBootstrap(): Promise<{
+  async getBootstrap(options?: { campana?: string; scope?: 'active' | 'all' }): Promise<{
     animals: Animal[];
     owners: Owner[];
     associations: Association[];
@@ -30,8 +30,23 @@ export const ApiService = {
     campaigns: string[];
     activeCampaign: string;
     users: User[];
+    scope?: 'active' | 'all';
   }> {
-    return apiClient.request('/api/bootstrap');
+    const params = new URLSearchParams();
+    if (options?.campana) params.append('campana', options.campana);
+    if (options?.scope) params.append('scope', options.scope);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return apiClient.request(`/api/bootstrap${qs}`);
+  },
+
+  async lookupHistorical(
+    type: 'animal' | 'owner' | 'stallion',
+    identifier: string,
+    excludeCampana?: string
+  ): Promise<{ record: Animal | Owner | Stallion | null }> {
+    const params = new URLSearchParams({ type, identifier });
+    if (excludeCampana) params.append('excludeCampana', excludeCampana);
+    return apiClient.request(`/api/lookup/historical?${params.toString()}`);
   },
 
   // 2. Animales y Plazas
@@ -369,8 +384,9 @@ export const ApiService = {
   },
 
   // 6. Movimientos
-  async getMovements(): Promise<Movement[]> {
-    return apiClient.request<Movement[]>('/api/movements');
+  async getMovements(campana?: string): Promise<Movement[]> {
+    const qs = campana ? `?campana=${encodeURIComponent(campana)}` : '';
+    return apiClient.request<Movement[]>(`/api/movements${qs}`);
   },
 
   async registerMovement(movement: Movement): Promise<Movement> {
@@ -450,51 +466,46 @@ export const ApiService = {
   },
 
   // 8. Usuarios y Autenticación
-  async login(username: string, password: string): Promise<{ token: string; user: User }> {
-    const res = await apiClient.request<{ token: string; user: User }>('/api/auth/login', {
+  async login(username: string, password: string): Promise<{ user: User }> {
+    const res = await apiClient.request<{ user: User }>('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password }),
     });
-    apiClient.setToken(res.token);
     this.setCurrentUser(res.user);
     return res;
   },
 
-  async switchUser(targetUserId: string): Promise<{ token: string; user: User }> {
-    const res = await apiClient.request<{ token: string; user: User }>('/api/auth/switch-user', {
+  async switchUser(targetUserId: string): Promise<{ user: User }> {
+    const res = await apiClient.request<{ user: User }>('/api/auth/switch-user', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ targetUserId }),
     });
-    apiClient.setToken(res.token);
     this.setCurrentUser(res.user);
     return res;
   },
 
-  async getMe(): Promise<{ user: User }> {
-    return apiClient.request<{ user: User }>('/api/auth/me');
+  async getMe(options?: { timeoutMs?: number; maxRetries?: number }): Promise<{ user: User }> {
+    return apiClient.request<{ user: User }>(
+      '/api/auth/me',
+      { timeoutMs: options?.timeoutMs },
+      options?.maxRetries
+    );
   },
 
-  async changePassword(oldPassword: string, newPassword: string): Promise<{ success: boolean; message: string; token?: string }> {
-    const res = await apiClient.request<{ success: boolean; message: string; token?: string }>('/api/auth/change-password', {
+  async changePassword(oldPassword: string, newPassword: string): Promise<{ success: boolean; message: string }> {
+    return apiClient.request<{ success: boolean; message: string }>('/api/auth/change-password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ oldPassword, newPassword }),
     });
-    if (res.token) {
-      apiClient.setToken(res.token);
-    }
-    return res;
   },
 
   async logout(): Promise<void> {
     try {
-      if (apiClient.getToken()) {
-        await apiClient.request('/api/auth/logout', { method: 'POST' }).catch(() => {});
-      }
+      await apiClient.request('/api/auth/logout', { method: 'POST' }).catch(() => {});
     } catch {}
-    apiClient.setToken(null);
     this.setCurrentUser(null);
     try {
       localStorage.removeItem('marisma_auth_token');
@@ -504,26 +515,16 @@ export const ApiService = {
     } catch {}
   },
 
-  getToken(): string | null {
-    return apiClient.getToken();
-  },
-
   async getUsers(): Promise<User[]> {
     return apiClient.request<User[]>('/api/users');
   },
 
   async saveUser(user: User & { password?: string }): Promise<User> {
-    const res = await apiClient.request<User & { token?: string }>('/api/users', {
+    return apiClient.request<User>('/api/users', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(user),
     });
-    if (res.token) {
-      apiClient.setToken(res.token);
-      const { token: _token, ...cleanUser } = res;
-      return cleanUser;
-    }
-    return res;
   },
 
   async deleteUser(id: string): Promise<{ success: boolean; id: string }> {
@@ -567,11 +568,7 @@ export const ApiService = {
   // 10. Exportación de Libro ODS Maestro para Equinos (4 hojas con formato oficial)
   async exportEquinosODS(campaign: string): Promise<void> {
     const url = `${apiClient.getBaseUrl()}/api/export/equinos-ods?campana=${encodeURIComponent(campaign)}`;
-    const token = apiClient.getToken();
-    const headers: Record<string, string> = {};
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-
-    const res = await fetch(url, { headers });
+    const res = await fetch(url, { credentials: 'include' });
     if (!res.ok) {
       throw new Error(`Error ${res.status}: no se pudo generar el archivo ODS`);
     }
@@ -590,11 +587,7 @@ export const ApiService = {
   // 11. Exportación de Libro ODS Oficial para Bovinos (1 hoja réplica exacta de plantilla)
   async exportBovinosODS(campaign: string): Promise<void> {
     const url = `${apiClient.getBaseUrl()}/api/export/bovinos-ods?campana=${encodeURIComponent(campaign)}`;
-    const token = apiClient.getToken();
-    const headers: Record<string, string> = {};
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-
-    const res = await fetch(url, { headers });
+    const res = await fetch(url, { credentials: 'include' });
     if (!res.ok) {
       throw new Error(`Error ${res.status}: no se pudo generar el archivo ODS de bovinos`);
     }
@@ -733,11 +726,7 @@ export const ApiService = {
 
   async downloadEntradaOds(id: string, defaultFilename?: string): Promise<void> {
     const url = `${apiClient.getBaseUrl()}/api/entradas/${id}/download-xlsx`;
-    const token = apiClient.getToken();
-    const headers: Record<string, string> = {};
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-
-    const res = await fetch(url, { headers });
+    const res = await fetch(url, { credentials: 'include' });
     if (!res.ok) {
       throw new Error(`Error ${res.status}: no se pudo descargar el archivo XLSX`);
     }
@@ -771,6 +760,7 @@ export const ApiService = {
     metadata: {
       animalId?: string;
       remesaId?: string;
+      campana?: string;
       personaEntradaId?: string;
       faena?: string;
       plazaNumero?: string;

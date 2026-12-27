@@ -27,7 +27,6 @@ import {
   Mail,
 } from 'lucide-react';
 import { Animal, Owner, Stallion, Movement, User, Association } from '../types/marisma';
-import { StorageService } from '../services/storageService';
 import { ApiService } from '../services/apiService';
 import { dialogService } from '../services/dialogService';
 import { UsersView } from './UsersView';
@@ -580,55 +579,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setNewCampaignName('');
     setIsWizardOpen(false);
     setTimeout(() => setFeedbackMsg(''), 5000);
-  };
-
-  const handleBackupExport = async () => {
-    try {
-      const backup = await ApiService.exportBackup();
-      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `backup_marisma_hinojos_${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch {
-      StorageService.exportBackupJSON();
-    }
-  };
-
-  const handleRestoreImport = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async () => {
-      try {
-        const parsed = JSON.parse(reader.result as string);
-        await ApiService.restoreBackup(parsed);
-        setFeedbackMsg('Copia de seguridad restaurada correctamente en el servidor.');
-        onReloadAllData();
-      } catch (err: any) {
-        dialogService.showError('Error al restaurar la copia de seguridad: ' + err.message);
-      }
-    };
-    reader.readAsText(file);
-    e.target.value = '';
-  };
-
-  const handleResetDefaults = async () => {
-    const confirmed = await dialogService.confirm({
-      title: 'Restablecer Plantilla Original',
-      message: '¿Desea restablecer todos los datos a la plantilla original de la Marisma de Hinojos (según la captura de Excel)? Los cambios no respaldados se perderán.',
-      isDestructive: true,
-      confirmText: 'Restablecer',
-    });
-
-    if (confirmed) {
-      StorageService.resetToFactoryDefaults();
-      onReloadAllData();
-      setFeedbackMsg('Datos restablecidos con éxito a la hoja original de Hinojos.');
-      setTimeout(() => setFeedbackMsg(''), 4000);
-    }
   };
 
   return (

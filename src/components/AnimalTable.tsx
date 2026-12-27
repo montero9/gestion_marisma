@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useDeferredValue } from 'react';
 import { Animal, AnimalType, Movement, Owner, User } from '../types/marisma';
 import { CAPAS_PELAJES } from '../constants/capas';
 import {
@@ -15,6 +15,8 @@ import {
   Calendar,
   Baby,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   X,
   Award,
   Repeat,
@@ -72,7 +74,11 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
 }) => {
   const isReadOnly = currentUser?.rol !== 'ADMINISTRADOR';
   // Filters state
+  const ITEMS_PER_PAGE = 9;
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [showAll, setShowAll] = useState(false);
   const [selectedStatusTab, setSelectedStatusTab] = useState<'TODOS' | 'DENTRO' | 'FUERA' | 'VACANTES' | 'CON_RASTRA'>('TODOS');
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [animalToDelete, setAnimalToDelete] = useState<Animal | null>(null);
@@ -178,9 +184,9 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
       if (selectedStatusTab === 'VACANTES' && !animal.esPlazaVacante && animal.estadoPresencia !== 'PLAZA_VACANTE') return false;
       if (selectedStatusTab === 'CON_RASTRA' && !animal.rastra) return false;
 
-      // Global text query
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase().trim();
+      // Global text query (deferred para escritura fluida incluso en modo "Ver todo")
+      if (deferredSearchQuery.trim()) {
+        const query = deferredSearchQuery.toLowerCase().trim();
         const matchGlobal =
           animal.plazaNumero.toLowerCase().includes(query) ||
           animal.propietario.toLowerCase().includes(query) ||
@@ -211,7 +217,7 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
   }, [
     campaignAnimals,
     selectedStatusTab,
-    searchQuery,
+    deferredSearchQuery,
     filterPlaza,
     filterPropietario,
     filterId1,
@@ -221,6 +227,35 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
     filterCapa,
     filterRastra,
   ]);
+
+  // Reiniciar a la página 1 al cambiar cualquier filtro, pestaña, ordenación o campaña
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [
+    tipo,
+    activeCampaign,
+    selectedStatusTab,
+    deferredSearchQuery,
+    filterPlaza,
+    filterPropietario,
+    filterId1,
+    filterId2,
+    filterNombre,
+    filterSexo,
+    filterCapa,
+    filterRastra,
+    sortBy,
+    sortDirection,
+    showAll,
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredAnimals.length / ITEMS_PER_PAGE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedAnimals = useMemo(() => {
+    if (showAll) return filteredAnimals;
+    const start = (safePage - 1) * ITEMS_PER_PAGE;
+    return filteredAnimals.slice(start, start + ITEMS_PER_PAGE);
+  }, [filteredAnimals, showAll, safePage]);
 
   // Statistics counts for the tabs
   const counts = useMemo(() => {
@@ -781,8 +816,8 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
                   </td>
                 </tr>
               ) : (
-                filteredAnimals.map((animal, idx) => {
-                  const prevAnimal = idx > 0 ? filteredAnimals[idx - 1] : null;
+                paginatedAnimals.map((animal, idx) => {
+                  const prevAnimal = idx > 0 ? paginatedAnimals[idx - 1] : null;
                   const isNewOwner =
                     !prevAnimal ||
                     prevAnimal.propietario.trim().toLowerCase() !== animal.propietario.trim().toLowerCase();
@@ -1118,10 +1153,71 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
           </table>
         </div>
 
+        {/* Paginación de 9 en 9 + botón Ver todo */}
+        {filteredAnimals.length > ITEMS_PER_PAGE && (
+          <div className="px-4 py-3 bg-white border-t border-gray-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+            <span className="text-gray-500 font-medium">
+              {showAll ? (
+                <>
+                  Mostrando todos los <span className="font-bold text-gray-800">{filteredAnimals.length}</span> animales
+                </>
+              ) : (
+                <>
+                  Mostrando{' '}
+                  <span className="font-bold text-gray-800">{(safePage - 1) * ITEMS_PER_PAGE + 1}</span> a{' '}
+                  <span className="font-bold text-gray-800">
+                    {Math.min(safePage * ITEMS_PER_PAGE, filteredAnimals.length)}
+                  </span>{' '}
+                  de <span className="font-bold text-gray-800">{filteredAnimals.length}</span> animales
+                </>
+              )}
+            </span>
+
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              {!showAll && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    disabled={safePage === 1}
+                    className="px-3 py-1.5 border border-gray-300 rounded-lg text-xs font-bold text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Anterior</span>
+                  </button>
+                  <span className="px-2 font-semibold text-gray-600 whitespace-nowrap">
+                    Página {safePage} de {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    disabled={safePage === totalPages}
+                    className="px-3 py-1.5 border border-gray-300 rounded-lg text-xs font-bold text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Siguiente</span>
+                    <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowAll((prev) => !prev)}
+                className={`px-3 py-1.5 border rounded-lg text-xs font-bold transition cursor-pointer ${
+                  showAll
+                    ? 'border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                    : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                }`}
+              >
+                {showAll ? `Paginar (${ITEMS_PER_PAGE})` : 'Ver todo'}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Table footer info */}
         <div className="bg-gray-50 px-4 py-3 border-t border-gray-200 flex flex-col sm:flex-row items-center justify-between text-xs text-gray-500 gap-2">
           <div>
-            Mostrando <strong>{filteredAnimals.length}</strong> de <strong>{campaignAnimals.length}</strong> animales en la campaña <strong>{activeCampaign}</strong>
+            Total filtrado: <strong>{filteredAnimals.length}</strong> de <strong>{campaignAnimals.length}</strong> animales en la campaña <strong>{activeCampaign}</strong>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <span className="flex items-center gap-1">

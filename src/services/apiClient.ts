@@ -9,35 +9,16 @@ export type ServerConnectionStatus = 'ONLINE' | 'WAKING_UP' | 'OFFLINE';
 type StatusListener = (status: ServerConnectionStatus, message?: string) => void;
 
 class ApiClient {
-  private baseUrl = window.location.port === '3000' 
-    ? `http://${window.location.hostname || 'localhost'}:3001` 
-    : '';
+  private baseUrl = '';
   private status: ServerConnectionStatus = 'ONLINE';
   private listeners: Set<StatusListener> = new Set();
-  private heartbeatTimer: any = null;
   private isWakingUp = false;
-  private token: string | null = null;
 
   constructor() {
+    // Limpiar cualquier token heredado de la versión anterior basada en localStorage
     try {
-      this.token = localStorage.getItem('marisma_auth_token');
+      localStorage.removeItem('marisma_auth_token');
     } catch {}
-    this.startHeartbeat();
-  }
-
-  public setToken(token: string | null) {
-    this.token = token;
-    try {
-      if (token) {
-        localStorage.setItem('marisma_auth_token', token);
-      } else {
-        localStorage.removeItem('marisma_auth_token');
-      }
-    } catch {}
-  }
-
-  public getToken(): string | null {
-    return this.token;
   }
 
   public getBaseUrl(): string {
@@ -45,14 +26,14 @@ class ApiClient {
   }
 
   /**
-   * Obtiene el Blob de un documento autenticado enviando el JWT en la cabecera Authorization
-   * (nunca en la query string de la URL).
+   * Obtiene el Blob de un documento autenticado mediante cookie HttpOnly (same-origin)
+   * y descarga el binario desde la URL prefirmada de R2 sin enviar credenciales.
    */
   public async fetchDocumentBlob(url: string): Promise<{ blob: Blob; contentType: string }> {
     const fullUrl = url.startsWith('http') ? url : `${this.baseUrl}${url}`;
     const urlLookup = `${fullUrl}${fullUrl.includes('?') ? '&' : '?'}mode=url`;
     const response = await fetch(urlLookup, {
-      headers: this.token ? { Authorization: `Bearer ${this.token}` } : {},
+      credentials: 'include',
     });
 
     if (!response.ok) {
@@ -90,7 +71,7 @@ class ApiClient {
     const separator = fullUrl.includes('?') ? '&' : '?';
     const lookupUrl = `${fullUrl}${separator}download=1&name=${encodeURIComponent(filename)}&mode=url`;
     const response = await fetch(lookupUrl, {
-      headers: this.token ? { Authorization: `Bearer ${this.token}` } : {},
+      credentials: 'include',
     });
 
     if (!response.ok) {
@@ -153,6 +134,7 @@ class ApiClient {
 
         const response = await fetch(`${this.baseUrl}/api/health`, {
           signal: controller.signal,
+          credentials: 'include',
           cache: 'no-store',
         });
         clearTimeout(timeoutId);
@@ -195,13 +177,10 @@ class ApiClient {
           ...(options.headers as Record<string, string>),
         };
 
-        if (this.token && !headers['Authorization']) {
-          headers['Authorization'] = `Bearer ${this.token}`;
-        }
-
         const response = await fetch(url, {
           ...options,
           headers,
+          credentials: options.credentials ?? 'include',
           signal: controller.signal,
         });
 
@@ -246,8 +225,8 @@ class ApiClient {
           throw error;
         }
 
-        // Espera progresiva antes de reintentar (2s, 3s, 4s...)
-        const delay = Math.min(2000 * Math.pow(1.2, retries), 8000);
+        // Espera progresiva (primer reintento rápido de 500ms ante reinicios o 502 transitorios del proxy)
+        const delay = retries === 1 ? 500 : Math.min(1500 * Math.pow(1.6, retries - 2), 8000);
         await new Promise((r) => setTimeout(r, delay));
       }
     }
@@ -266,25 +245,6 @@ class ApiClient {
       method: 'POST',
       body: formData,
     });
-  }
-
-  /**
-   * Heartbeat para evitar que el servidor gratuito entre en suspensión mientras la app está abierta
-   */
-  private startHeartbeat() {
-    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
-    // Cada 4 minutos (los hosting suelen suspender a los 15 minutos de inactividad)
-    this.heartbeatTimer = setInterval(async () => {
-      // Solo hacer ping si la ventana está activa
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        try {
-          await fetch(`${this.baseUrl}/api/health`, { cache: 'no-store' });
-          if (this.status !== 'ONLINE') this.setStatus('ONLINE');
-        } catch {
-          // Si falla, el siguiente request gestionará el reintento
-        }
-      }
-    }, 4 * 60 * 1000);
   }
 }
 

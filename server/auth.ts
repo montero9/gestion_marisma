@@ -97,23 +97,94 @@ export interface AuthenticatedRequest extends Request {
   user?: { id: string; username: string; rol: string; tv?: number };
 }
 
+export const AUTH_COOKIE_NAME = 'marisma_session';
+const AUTH_COOKIE_MAX_AGE_SECONDS = 24 * 60 * 60;
+
+function parseCookies(cookieHeader?: string): Record<string, string> {
+  const cookies: Record<string, string> = {};
+  if (!cookieHeader || typeof cookieHeader !== 'string') return cookies;
+  const pairs = cookieHeader.split(';');
+  for (const pair of pairs) {
+    const idx = pair.indexOf('=');
+    if (idx === -1) continue;
+    const key = pair.slice(0, idx).trim();
+    const rawVal = pair.slice(idx + 1).trim();
+    if (!key) continue;
+    try {
+      cookies[key] = decodeURIComponent(rawVal);
+    } catch {
+      cookies[key] = rawVal;
+    }
+  }
+  return cookies;
+}
+
+function isSecureCookieEnv(req?: Request): boolean {
+  return (
+    process.env.NODE_ENV === 'production' ||
+    Boolean(process.env.VERCEL) ||
+    req?.headers['x-forwarded-proto'] === 'https'
+  );
+}
+
 /**
- * Middleware de Autenticación: exige un token Bearer válido en la cabecera Authorization
- * (no acepta tokens en la query string para evitar exposición en URLs/logs/historial)
+ * Emite el JWT de sesión en una cookie HttpOnly segura (inaccesible desde JavaScript)
+ */
+export function setAuthCookie(res: Response, token: string, req?: Request): void {
+  const parts = [
+    `${AUTH_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${AUTH_COOKIE_MAX_AGE_SECONDS}`,
+  ];
+  if (isSecureCookieEnv(req)) {
+    parts.push('Secure');
+  }
+  res.append('Set-Cookie', parts.join('; '));
+}
+
+/**
+ * Elimina la cookie HttpOnly de sesión en el navegador
+ */
+export function clearAuthCookie(res: Response, req?: Request): void {
+  const parts = [
+    `${AUTH_COOKIE_NAME}=`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    'Max-Age=0',
+    'Expires=Thu, 01 Jan 1970 00:00:00 GMT',
+  ];
+  if (isSecureCookieEnv(req)) {
+    parts.push('Secure');
+  }
+  res.append('Set-Cookie', parts.join('; '));
+}
+
+/**
+ * Middleware de Autenticación: prioriza la cookie HttpOnly marisma_session y
+ * mantiene compatibilidad opcional con cabecera Authorization: Bearer para scripts.
+ * (No acepta tokens en la query string para evitar exposición en URLs/logs/historial.)
  */
 export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-  let token: string | null = null;
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    token = authHeader.slice('Bearer '.length).trim() || null;
+  const cookies = parseCookies(req.headers.cookie);
+  let token: string | null = cookies[AUTH_COOKIE_NAME] || null;
+
+  if (!token) {
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      token = authHeader.slice('Bearer '.length).trim() || null;
+    }
   }
 
   if (!token) {
-    return res.status(401).json({ error: 'Acceso no autorizado: Se requiere token de sesión' });
+    return res.status(401).json({ error: 'Acceso no autorizado: Se requiere sesión activa' });
   }
 
   const payload = verifyToken(token);
   if (!payload) {
+    clearAuthCookie(res, req);
     return res.status(401).json({ error: 'Sesión expirada o token inválido' });
   }
 

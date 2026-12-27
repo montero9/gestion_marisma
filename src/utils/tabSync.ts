@@ -4,7 +4,9 @@ export type TabSyncScope =
   | 'stallions'
   | 'movements'
   | 'associations'
-  | 'all';
+  | 'all'
+  | 'auth_logout'
+  | 'auth_changed';
 
 interface TabSyncMessage {
   scopes: TabSyncScope[];
