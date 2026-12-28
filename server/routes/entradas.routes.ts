@@ -9,6 +9,7 @@ import {
   getSmtpConfig,
   encryptPassword,
   isSafeSmtpHost,
+  isAllowedSmtpPort,
 } from '../services/emailService.js';
 import type {
   Animal,
@@ -20,6 +21,8 @@ import type {
 import { requireAdmin, type AuthenticatedRequest } from '../auth.js';
 import {
   auditLog,
+  sendSafeError,
+  extensionMatchesMime,
   ALLOWED_DOC_MIME_TYPES,
   MAX_DOC_SIZE_BYTES,
   formatFileSize,
@@ -37,8 +40,7 @@ app.get('/api/entradas', async (req: AuthenticatedRequest, res) => {
     const remesas = await dataAdapter.getEntradasRemesas(campana);
     res.json(remesas);
   } catch (error: any) {
-    console.error('Error en GET /api/entradas:', error);
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error consultando las remesas de entrada');
   }
 });
 
@@ -49,8 +51,7 @@ app.get('/api/entradas/:id', async (req: AuthenticatedRequest, res) => {
     if (!remesa) return res.status(404).json({ error: 'Remesa de entrada no encontrada' });
     res.json(remesa);
   } catch (error: any) {
-    console.error('Error en GET /api/entradas/:id:', error);
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error consultando la remesa de entrada');
   }
 });
 
@@ -109,8 +110,7 @@ app.post('/api/entradas', async (req: AuthenticatedRequest, res) => {
 
     res.status(201).json(saved);
   } catch (error: any) {
-    console.error('Error en POST /api/entradas:', error);
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error guardando la remesa de entrada');
   }
 });
 
@@ -123,8 +123,7 @@ app.delete('/api/entradas/:id', async (req: AuthenticatedRequest, res) => {
     await auditLog(req, 'ELIMINAR_ENTRADA', 'ENTRADA', id, {});
     res.json({ success: true });
   } catch (error: any) {
-    console.error('Error en DELETE /api/entradas/:id:', error);
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error eliminando la remesa de entrada');
   }
 });
 
@@ -159,8 +158,7 @@ const handleDownloadEntradaXlsx = async (req: AuthenticatedRequest, res: express
     );
     res.send(buffer);
   } catch (error: any) {
-    console.error('Error descargando XLSX de entrada:', error);
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error generando el archivo XLSX de entrada');
   }
 };
 
@@ -187,8 +185,13 @@ app.post('/api/entradas/:id/enviar-email', async (req: AuthenticatedRequest, res
 
     const previousEstado = (remesa.estado === 'ENVIANDO' ? 'BORRADOR' : remesa.estado) || 'BORRADOR';
 
-    // BLOQUEO PREVENTIVO: Marcar en base de datos como ENVIANDO de inmediato
-    await dataAdapter.updateEntradaRemesaEstado(remesa.id, { estado: 'ENVIANDO' });
+    // BLOQUEO ATÓMICO PREVENTIVO (CAS): evita doble envío concurrente
+    const lockAcquired = await dataAdapter.acquireEntradaSendingLock(remesa.id);
+    if (!lockAcquired) {
+      return res.status(409).json({
+        error: 'La remesa ya se está enviando a Doñana en este momento. Por favor, espere unos segundos a que finalice el proceso.',
+      });
+    }
     remesa.estado = 'ENVIANDO';
 
     try {
@@ -246,14 +249,13 @@ app.post('/api/entradas/:id/enviar-email', async (req: AuthenticatedRequest, res
       res.json({ success: true, remesa, sendResult });
     } catch (sendError: any) {
       console.error('Error durante el envío de la remesa, revirtiendo estado en BD:', sendError);
-      await dataAdapter.updateEntradaRemesaEstado(remesa.id, { estado: previousEstado }).catch((revErr) => {
+      await dataAdapter.revertEntradaSendingLock(remesa.id, previousEstado).catch((revErr) => {
         console.error('Error al revertir estado de remesa:', revErr);
       });
       throw sendError;
     }
   } catch (error: any) {
-    console.error('Error enviando remesa por email:', error);
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error enviando la remesa por correo electrónico');
   }
 });
 
@@ -358,14 +360,20 @@ app.post('/api/entradas/upload-guia/presign', async (req: AuthenticatedRequest, 
     if (!ALLOWED_DOC_MIME_TYPES.has(contentType)) {
       return res.status(400).json({ error: 'El archivo debe ser un PDF, JPG o PNG válido' });
     }
-    if (typeof size === 'number' && size > MAX_DOC_SIZE_BYTES) {
+    if (!extensionMatchesMime(filename, contentType)) {
+      return res.status(400).json({ error: 'La extensión del archivo no coincide con el tipo MIME indicado' });
+    }
+    if (typeof size !== 'number' || !Number.isInteger(size) || size <= 0) {
+      return res.status(400).json({ error: 'Debe indicar el tamaño exacto del archivo en bytes' });
+    }
+    if (size > MAX_DOC_SIZE_BYTES) {
       return res.status(400).json({ error: 'El archivo excede el límite máximo permitido de 25 MB' });
     }
 
     const cleanName = sanitizeStorageSegment(path.basename(filename)) || 'guia';
     const cleanAnimal = sanitizeStorageSegment(animalId || 'externo') || 'externo';
     const storageFilename = `guia_${cleanAnimal}_${Date.now()}_${cleanName}`;
-    const uploadUrl = await dataAdapter.getPresignedUploadUrl(storageFilename, contentType, 300);
+    const uploadUrl = await dataAdapter.getPresignedUploadUrl(storageFilename, contentType, 300, size);
 
     res.json({
       uploadUrl,
@@ -407,8 +415,12 @@ app.post('/api/entradas/upload-guia/confirm', async (req: AuthenticatedRequest, 
 
     res.status(201).json(result);
   } catch (error: any) {
-    console.error('Error confirmando guía de traslado:', error);
-    res.status(error.message?.includes('formato') ? 400 : 500).json({ error: error.message });
+    return sendSafeError(
+      res,
+      error,
+      'Error confirmando la guía de traslado',
+      error?.message?.includes('formato') ? 400 : 500
+    );
   }
 });
 
@@ -420,8 +432,8 @@ app.post('/api/entradas/cleanup-guia', async (req: AuthenticatedRequest, res) =>
       return res.status(400).json({ error: 'Falta guiaArchivoUrl' });
     }
     const filename = path.basename(guiaArchivoUrl.split('?')[0]);
-    if (!filename.startsWith('guia_')) {
-      return res.status(400).json({ error: 'Ruta de guía no válida' });
+    if (!filename || !/^[a-zA-Z0-9._-]+$/.test(filename)) {
+      return res.status(400).json({ error: 'Ruta de documento no válida' });
     }
 
     const deleted = await dataAdapter.cleanupGuiaArchivo({
@@ -440,8 +452,7 @@ app.post('/api/entradas/cleanup-guia', async (req: AuthenticatedRequest, res) =>
 
     res.json({ success: true, deleted });
   } catch (error: any) {
-    console.error('Error limpiando guía de traslado:', error);
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error limpiando la guía de traslado');
   }
 });
 
@@ -474,8 +485,7 @@ app.post('/api/entradas/upload-guia', uploadMemory.single('file'), async (req: A
 
     res.status(201).json(result);
   } catch (error: any) {
-    console.error('Error subiendo guía de traslado:', error);
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error subiendo la guía de traslado');
   }
 });
 
@@ -485,8 +495,7 @@ app.get('/api/entradas/animal/:animalId', async (req: AuthenticatedRequest, res)
     const list = await dataAdapter.getEntradasByAnimalId(req.params.animalId);
     res.json(list);
   } catch (error: any) {
-    console.error('Error en GET /api/entradas/animal/:animalId:', error);
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error consultando el historial de entradas del animal');
   }
 });
 
@@ -500,46 +509,64 @@ app.get('/api/settings/smtp', requireAdmin, async (_req: AuthenticatedRequest, r
       hasPass: Boolean(config.pass),
     });
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error obteniendo la configuración SMTP');
   }
 });
 
 app.post('/api/settings/smtp', requireAdmin, async (req: AuthenticatedRequest, res) => {
   try {
-    const { host, port, secure, user, pass, fromName, destinatarios, bcc } = req.body;
+    const { host, port, secure, user, pass, fromName, destinatarios, bcc } = req.body || {};
+    const storedSmtp = await getSmtpConfig();
 
-    if (host !== undefined && String(host).trim() && !isSafeSmtpHost(String(host).trim())) {
+    const effectiveHost = host !== undefined ? String(host).trim() : (storedSmtp.host || '').trim();
+    const effectivePort =
+      port !== undefined && String(port).trim() !== ''
+        ? Number(port)
+        : Number(storedSmtp.port || 587);
+    const effectiveUser = user !== undefined ? String(user).trim() : (storedSmtp.user || '').trim();
+
+    if (effectiveHost && !isSafeSmtpHost(effectiveHost)) {
       return res.status(400).json({ error: 'El servidor SMTP especificado no es una dirección externa válida o está restringida.' });
     }
-    if (port !== undefined && String(port).trim() !== '') {
-      const parsedPort = Number(port);
-      if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
-        return res.status(400).json({ error: 'El puerto SMTP debe ser un número entero válido entre 1 y 65535.' });
-      }
+    if (port !== undefined && String(port).trim() !== '' && !isAllowedSmtpPort(effectivePort)) {
+      return res.status(400).json({ error: 'El puerto SMTP no está permitido. Use 25, 465, 587 o 2525.' });
     }
 
-    if (host !== undefined) await dataAdapter.setSetting('entradas_smtp_host', host.trim());
-    if (port !== undefined) await dataAdapter.setSetting('entradas_smtp_port', String(port).trim());
+    const hasExplicitNewPass = Boolean(pass && pass !== '••••••••' && pass !== '********');
+    const destinationChanged =
+      effectiveHost.toLowerCase() !== (storedSmtp.host || '').trim().toLowerCase() ||
+      effectivePort !== Number(storedSmtp.port || 587) ||
+      effectiveUser.toLowerCase() !== (storedSmtp.user || '').trim().toLowerCase();
+
+    if (destinationChanged && !hasExplicitNewPass && storedSmtp.pass) {
+      return res.status(400).json({
+        error: 'Por seguridad, debe introducir nuevamente la contraseña SMTP al cambiar el servidor, puerto o usuario.',
+      });
+    }
+
+    if (host !== undefined) await dataAdapter.setSetting('entradas_smtp_host', effectiveHost);
+    if (port !== undefined) await dataAdapter.setSetting('entradas_smtp_port', String(effectivePort));
     if (secure !== undefined) await dataAdapter.setSetting('entradas_smtp_secure', String(Boolean(secure)));
-    if (user !== undefined) await dataAdapter.setSetting('entradas_smtp_user', user.trim());
-    if (pass && pass !== '••••••••' && pass !== '********') {
-      const encrypted = encryptPassword(pass.trim());
+    if (user !== undefined) await dataAdapter.setSetting('entradas_smtp_user', effectiveUser);
+    if (hasExplicitNewPass) {
+      const encrypted = encryptPassword(String(pass).trim());
       await dataAdapter.setSetting('entradas_smtp_pass', encrypted);
     }
-    if (fromName !== undefined) await dataAdapter.setSetting('entradas_smtp_from_name', fromName.trim());
-    if (destinatarios !== undefined) await dataAdapter.setSetting('entradas_email_destinatarios', destinatarios.trim());
-    if (bcc !== undefined) await dataAdapter.setSetting('entradas_email_bcc', bcc.trim());
+    if (fromName !== undefined) await dataAdapter.setSetting('entradas_smtp_from_name', String(fromName).trim());
+    if (destinatarios !== undefined) await dataAdapter.setSetting('entradas_email_destinatarios', String(destinatarios).trim());
+    if (bcc !== undefined) await dataAdapter.setSetting('entradas_email_bcc', String(bcc).trim());
 
     await auditLog(req, 'MODIFICACION', 'SISTEMA', 'config-smtp', {
-      host,
-      user,
+      host: effectiveHost,
+      port: effectivePort,
+      user: effectiveUser,
       destinatarios,
       bcc,
     });
 
     res.json({ success: true });
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error guardando la configuración SMTP');
   }
 });
 
@@ -586,8 +613,7 @@ app.post('/api/settings/smtp-test', requireAdmin, async (req: AuthenticatedReque
     const result = await testSmtpConnection(config, testRecipient);
     res.json(result);
   } catch (error: any) {
-    console.error('Error probando SMTP:', error);
-    res.status(400).json({ error: error.message });
+    return sendSafeError(res, error, 'Error probando la conexión SMTP', 400);
   }
 });
 

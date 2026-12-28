@@ -9,6 +9,7 @@ import {
   formatChipsXlsx,
   countWrappedLines,
 } from '../../src/utils/entradaFormatting.js';
+import { escapeSpreadsheetXml } from '../../src/utils/spreadsheetSafety.js';
 import { PLANTILLA_ENTRADAS_XLSX_BASE64 } from '../templates/embeddedTemplates.js';
 
 export { formatFaenaXlsx, formatPlazasXlsx, formatChipsXlsx };
@@ -42,13 +43,7 @@ function getTemplateBuffer(): Buffer {
 }
 
 function escapeXml(str: unknown): string {
-  if (str === null || str === undefined) return '';
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
+  return escapeSpreadsheetXml(str);
 }
 
 function buildInlineCell(ref: string, styleId: number, value: string): string {
@@ -131,7 +126,7 @@ export async function generateEntradaXlsx(
 
   headerRows[3] = headerRows[3].replace(
     /<c r="D4" s="10"[^>]*>(?:<v>.*?<\/v>)?<\/c>/,
-    buildInlineCell('D4', 10, tituloOficial)
+    () => buildInlineCell('D4', 10, tituloOficial)
   );
 
   // Ordenar personas dentro de cada día: cada Titular seguido inmediatamente de sus propios Acompañantes

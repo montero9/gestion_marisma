@@ -1,5 +1,15 @@
 import crypto from 'node:crypto';
+import { promisify } from 'node:util';
 import type { Request, Response, NextFunction } from 'express';
+
+const scryptAsync = promisify(crypto.scrypt) as (
+  password: string | Buffer,
+  salt: string | Buffer,
+  keylen: number
+) => Promise<Buffer>;
+
+export const MIN_PASSWORD_LENGTH = 12;
+export const MAX_PASSWORD_LENGTH = 128;
 
 // El secreto nunca puede tener un valor público o predecible. En desarrollo se
 // genera uno efímero; en producción la aplicación no arranca sin configurarlo.
@@ -7,7 +17,7 @@ const developmentSecret = crypto.randomBytes(48).toString('base64url');
 function getSecret(): string {
   const secret = process.env.JWT_SECRET;
   if (secret && secret.length >= 16) return secret;
-  if (process.env.NODE_ENV === 'production') {
+  if (process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL)) {
     throw new Error('[SEGURIDAD CRÍTICA] JWT_SECRET es obligatorio en producción y debe tener al menos 16 caracteres.');
   }
   return developmentSecret;
@@ -17,6 +27,9 @@ function getSecret(): string {
  * Hashea una contraseña con salt aleatorio de 16 bytes usando crypto.scrypt nativo
  */
 export function hashPassword(password: string): string {
+  if (typeof password !== 'string' || password.length === 0 || password.length > MAX_PASSWORD_LENGTH) {
+    throw new Error(`La contraseña debe ser texto válido de hasta ${MAX_PASSWORD_LENGTH} caracteres.`);
+  }
   const salt = crypto.randomBytes(16).toString('hex');
   const derivedKey = crypto.scryptSync(password, salt, 64);
   return `${salt}:${derivedKey.toString('hex')}`;
@@ -27,15 +40,54 @@ export function hashPassword(password: string): string {
  */
 export function verifyPassword(password: string, storedHash: string): boolean {
   try {
+    if (typeof password !== 'string' || password.length === 0 || password.length > MAX_PASSWORD_LENGTH) {
+      return false;
+    }
     const [salt, key] = storedHash.split(':');
     if (!salt || !key) return false;
     const derivedKey = crypto.scryptSync(password, salt, 64);
     const keyBuffer = Buffer.from(key, 'hex');
+    if (derivedKey.length !== keyBuffer.length) return false;
     return crypto.timingSafeEqual(derivedKey, keyBuffer);
   } catch {
     return false;
   }
 }
+
+/**
+ * Versión asíncrona no bloqueante de hashPassword (evita bloquear el event loop)
+ */
+export async function hashPasswordAsync(password: string): Promise<string> {
+  if (typeof password !== 'string' || password.length === 0 || password.length > MAX_PASSWORD_LENGTH) {
+    throw new Error(`La contraseña debe ser texto válido de hasta ${MAX_PASSWORD_LENGTH} caracteres.`);
+  }
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derivedKey = await scryptAsync(password, salt, 64);
+  return `${salt}:${derivedKey.toString('hex')}`;
+}
+
+/**
+ * Versión asíncrona no bloqueante de verifyPassword con comparación en tiempo constante
+ */
+export async function verifyPasswordAsync(password: string, storedHash: string): Promise<boolean> {
+  try {
+    if (typeof password !== 'string' || password.length === 0 || password.length > MAX_PASSWORD_LENGTH) {
+      return false;
+    }
+    if (typeof storedHash !== 'string' || !storedHash) return false;
+    const [salt, key] = storedHash.split(':');
+    if (!salt || !key) return false;
+    const derivedKey = await scryptAsync(password, salt, 64);
+    const keyBuffer = Buffer.from(key, 'hex');
+    if (derivedKey.length !== keyBuffer.length) return false;
+    return crypto.timingSafeEqual(derivedKey, keyBuffer);
+  } catch {
+    return false;
+  }
+}
+
+// Hash ficticio precalculado para igualar tiempos de respuesta ante usuarios inexistentes/inactivos
+export const DUMMY_PASSWORD_HASH = hashPassword(crypto.randomBytes(24).toString('base64url'));
 
 /**
  * Genera un token HMAC firmado (HS256) con vigencia de 24 horas y versión de sesión

@@ -1,9 +1,8 @@
-import path from 'node:path';
 import type { Express } from 'express';
 import { dataAdapter } from '../dataAdapter.js';
 import type { Animal } from '../../src/types/marisma.js';
 import type { AuthenticatedRequest } from '../auth.js';
-import { auditLog, isEntradaLinkedDocument, getTodayDDMMYYYY } from '../utils/routeHelpers.js';
+import { auditLog, isEntradaLinkedDocument, getTodayDDMMYYYY, sendSafeError } from '../utils/routeHelpers.js';
 
 export function registerAnimalsRoutes(app: Express) {
 app.get('/api/animals', async (req, res) => {
@@ -12,7 +11,7 @@ app.get('/api/animals', async (req, res) => {
     const animals = await dataAdapter.getAnimals(campana, tipo);
     res.json(animals);
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error consultando los animales');
   }
 });
 
@@ -22,7 +21,7 @@ app.get('/api/animals/:id', async (req, res) => {
     if (!animal) return res.status(404).json({ error: 'Animal no encontrado' });
     res.json(animal);
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error consultando el animal');
   }
 });
 
@@ -32,9 +31,37 @@ async function saveAnimalWithLifecycle(
   a: Animal,
   replacePlazaId?: string
 ): Promise<{ status: number; body: any }> {
+  if (a.tipo !== 'EQUINO' && a.tipo !== 'BOVINO') {
+    return { status: 400, body: { error: 'La especie del animal debe ser EQUINO o BOVINO.' } };
+  }
+  if (typeof a.campana !== 'string' || !a.campana.trim()) {
+    return { status: 400, body: { error: 'La campaña del animal es obligatoria.' } };
+  }
   if (a.tipo === 'BOVINO') a.nombreAnimal = '';
 
+  const existing = a.id ? await dataAdapter.getAnimalById(a.id) : null;
+  if (existing && Array.isArray(existing.documentos)) {
+    const nextIds = new Set((a.documentos || []).map((d) => d.id).filter(Boolean));
+    const nextUrls = new Set((a.documentos || []).map((d) => d.url).filter(Boolean));
+
+    for (const oldDoc of existing.documentos) {
+      const stillPresent =
+        (oldDoc.id && nextIds.has(oldDoc.id)) || (oldDoc.url && nextUrls.has(oldDoc.url));
+      if (!stillPresent && isEntradaLinkedDocument(oldDoc)) {
+        return {
+          status: 400,
+          body: {
+            error:
+              'No se puede eliminar desde la ficha del animal un documento subido desde Permisos de Entrada. Debe retirarlo desde la solicitud correspondiente en el módulo de Entradas.',
+          },
+        };
+      }
+    }
+  }
+
+  // Validar conflictos de plaza ANTES de borrar ningún registro reemplazable
   const cleanPlaza = (a.plazaNumero || '').trim().toUpperCase();
+  let replaceableConflicts: Animal[] = [];
   if (cleanPlaza && !a.esPlazaVacante && a.estadoPresencia !== 'PLAZA_VACANTE') {
     const campaignAnimals = await dataAdapter.getAnimals(a.campana);
     const conflictingAnimals = campaignAnimals.filter(
@@ -64,29 +91,7 @@ async function saveAnimalWithLifecycle(
       };
     }
 
-    for (const replaceable of conflictingAnimals) {
-      await dataAdapter.deleteAnimal(replaceable.id);
-    }
-  }
-
-  const existing = a.id ? await dataAdapter.getAnimalById(a.id) : null;
-  if (existing && Array.isArray(existing.documentos)) {
-    const nextIds = new Set((a.documentos || []).map((d) => d.id).filter(Boolean));
-    const nextUrls = new Set((a.documentos || []).map((d) => d.url).filter(Boolean));
-
-    for (const oldDoc of existing.documentos) {
-      const stillPresent =
-        (oldDoc.id && nextIds.has(oldDoc.id)) || (oldDoc.url && nextUrls.has(oldDoc.url));
-      if (!stillPresent && isEntradaLinkedDocument(oldDoc)) {
-        return {
-          status: 400,
-          body: {
-            error:
-              'No se puede eliminar desde la ficha del animal un documento subido desde Permisos de Entrada. Debe retirarlo desde la solicitud correspondiente en el módulo de Entradas.',
-          },
-        };
-      }
-    }
+    replaceableConflicts = conflictingAnimals;
   }
 
   // Detectar cambio manual de propietario (para mantener misma trazabilidad que una permuta)
@@ -114,19 +119,13 @@ async function saveAnimalWithLifecycle(
     ];
   }
 
-  const saved = await dataAdapter.saveAnimal(a);
-
-  if (existing && Array.isArray(existing.documentos)) {
-    const nextUrls = new Set((a.documentos || []).map((d) => d.url).filter(Boolean));
-    for (const oldDoc of existing.documentos) {
-      if (oldDoc?.url && oldDoc.url.startsWith('/uploads/documents/') && !nextUrls.has(oldDoc.url)) {
-        const filename = path.basename(oldDoc.url.split('?')[0]);
-        if (filename && !filename.startsWith('guia_')) {
-          await dataAdapter.deleteDocument(filename).catch(() => {});
-        }
-      }
-    }
+  // Eliminar registros reemplazables solo tras pasar todas las validaciones previas
+  for (const replaceable of replaceableConflicts) {
+    await dataAdapter.deleteAnimal(replaceable.id);
   }
+
+  // La limpieza segura en R2 (con comprobación de referencias) se realiza dentro de animalsRepo.saveAnimal
+  const saved = await dataAdapter.saveAnimal(a);
 
   if (!existing) {
     await auditLog(req, 'ALTA', 'ANIMAL', saved.plazaNumero || saved.id, {
@@ -170,8 +169,7 @@ app.post('/api/animals', async (req: AuthenticatedRequest, res) => {
     const result = await saveAnimalWithLifecycle(req, animalPayload as Animal, replacePlazaId);
     res.status(result.status).json(result.body);
   } catch (error: any) {
-    console.error('Error en POST /api/animals:', error);
-    res.status(error?.statusCode === 409 ? 409 : 500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error guardando el animal', error?.statusCode === 409 ? 409 : 500);
   }
 });
 
@@ -185,7 +183,7 @@ app.put('/api/animals/:id', async (req: AuthenticatedRequest, res) => {
     const result = await saveAnimalWithLifecycle(req, a, replacePlazaId);
     res.status(result.status).json(result.body);
   } catch (error: any) {
-    res.status(error?.statusCode === 409 ? 409 : 500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error actualizando el animal', error?.statusCode === 409 ? 409 : 500);
   }
 });
 
@@ -205,16 +203,16 @@ app.delete('/api/animals/:id', async (req: AuthenticatedRequest, res) => {
     }
     res.json({ success: true, id: req.params.id });
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error eliminando el animal');
   }
 });
 
 app.post('/api/animals/swap', async (req: AuthenticatedRequest, res) => {
   try {
-    const { animalAId, animalBId, motivo } = req.body;
+    const { animalAId, animalBId, motivo } = req.body || {};
     const autorVerificado = req.user?.username || 'Administrador';
-    if (!animalAId || !animalBId) {
-      return res.status(400).json({ error: 'Se requieren animalAId y animalBId' });
+    if (!animalAId || !animalBId || animalAId === animalBId) {
+      return res.status(400).json({ error: 'Se requieren dos animales distintos (animalAId y animalBId)' });
     }
 
     const animalA = await dataAdapter.getAnimalById(animalAId);
@@ -222,6 +220,12 @@ app.post('/api/animals/swap', async (req: AuthenticatedRequest, res) => {
 
     if (!animalA || !animalB) {
       return res.status(404).json({ error: 'Uno o ambos animales no existen' });
+    }
+    if (animalA.campana !== animalB.campana) {
+      return res.status(400).json({ error: 'No se pueden permutar plazas entre campañas distintas.' });
+    }
+    if (animalA.tipo !== animalB.tipo) {
+      return res.status(400).json({ error: 'No se pueden permutar plazas entre especies distintas.' });
     }
 
     const plazaA = animalA.plazaNumero;
@@ -273,7 +277,7 @@ app.post('/api/animals/swap', async (req: AuthenticatedRequest, res) => {
 
     res.json({ success: true, animalA: updatedA, animalB: updatedB });
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error permutando las plazas');
   }
 });
 
@@ -422,8 +426,7 @@ app.post('/api/animals/reserve-plazas', async (req: AuthenticatedRequest, res) =
 
     res.status(201).json({ success: true, reserved });
   } catch (error: any) {
-    console.error('Error en POST /api/animals/reserve-plazas:', error);
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error reservando las plazas');
   }
 });
 
@@ -640,8 +643,7 @@ app.post('/api/animals/reorder-plazas', async (req: AuthenticatedRequest, res) =
       shiftedCount,
     });
   } catch (error: any) {
-    console.error('Error en POST /api/animals/reorder-plazas:', error);
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error reordenando las plazas');
   }
 });
 }

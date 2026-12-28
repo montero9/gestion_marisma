@@ -6,6 +6,7 @@ import {
   toUpperNullable,
   normalizeCapa,
   extractStorageFilename,
+  sanitizeAnimalDocuments,
   fetchAllPages,
   resolveOwnerIdByName,
 } from './helpers.js';
@@ -40,8 +41,9 @@ export const stallionsRepo = {
         .map((d) => extractStorageFilename(d?.url))
         .filter(Boolean)
     );
+    const sanitizedDocs = sanitizeAnimalDocuments(stallion.documentos);
     const nextDocFiles = new Set(
-      (stallion.documentos || [])
+      sanitizedDocs
         .map((d) => extractStorageFilename(d?.url))
         .filter(Boolean)
     );
@@ -72,7 +74,7 @@ export const stallionsRepo = {
       numero_yeguas_cubiertas: stallion.numeroYeguasCubiertas || 0,
       zona_marisma: toUpperClean(stallion.zonaMarisma),
       observaciones: toUpperClean(stallion.observaciones),
-      documentos_json: JSON.stringify(stallion.documentos || []),
+      documentos_json: JSON.stringify(sanitizedDocs),
       anotaciones_json: JSON.stringify(normalizedAnotaciones),
     };
     const { data, error } = await supabase.from('stallions').upsert(row).select().single();

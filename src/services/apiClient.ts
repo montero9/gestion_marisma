@@ -25,12 +25,37 @@ class ApiClient {
     return this.baseUrl;
   }
 
+  private isSafeInternalDocPath(url: string): boolean {
+    const clean = String(url || '').split('?')[0].trim();
+    if (!clean || clean.includes('..') || clean.includes('\\')) return false;
+    return (
+      /^\/uploads\/documents\/[a-zA-Z0-9._-]+$/.test(clean) ||
+      /^\/api\/uploads\/documents\/[a-zA-Z0-9._-]+$/.test(clean)
+    );
+  }
+
+  private isSafePresignedR2Url(rawUrl: string): boolean {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.origin === window.location.origin) return true;
+      return (
+        parsed.protocol === 'https:' &&
+        parsed.hostname.toLowerCase().endsWith('.r2.cloudflarestorage.com')
+      );
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * Obtiene el Blob de un documento autenticado mediante cookie HttpOnly (same-origin)
    * y descarga el binario desde la URL prefirmada de R2 sin enviar credenciales.
    */
   public async fetchDocumentBlob(url: string): Promise<{ blob: Blob; contentType: string }> {
-    const fullUrl = url.startsWith('http') ? url : `${this.baseUrl}${url}`;
+    if (!this.isSafeInternalDocPath(url)) {
+      throw new Error('Ruta de documento no permitida por seguridad.');
+    }
+    const fullUrl = `${this.baseUrl}${url}`;
     const urlLookup = `${fullUrl}${fullUrl.includes('?') ? '&' : '?'}mode=url`;
     const response = await fetch(urlLookup, {
       credentials: 'include',
@@ -45,7 +70,10 @@ class ApiClient {
     const respType = response.headers.get('content-type') || '';
     if (respType.includes('application/json')) {
       const payload = await response.json();
-      const r2Res = await fetch(payload.url);
+      if (typeof payload?.url !== 'string' || !this.isSafePresignedR2Url(payload.url)) {
+        throw new Error('URL de descarga remota no autorizada.');
+      }
+      const r2Res = await fetch(payload.url, { credentials: 'omit' });
       if (!r2Res.ok) {
         throw new Error(`Error ${r2Res.status} al descargar el documento desde R2`);
       }
@@ -67,7 +95,10 @@ class ApiClient {
    * Descarga un documento autenticado sin exponer el token JWT en la URL.
    */
   public async downloadDocumentSecurely(url: string, filename: string): Promise<void> {
-    const fullUrl = url.startsWith('http') ? url : `${this.baseUrl}${url}`;
+    if (!this.isSafeInternalDocPath(url)) {
+      throw new Error('Ruta de documento no permitida por seguridad.');
+    }
+    const fullUrl = `${this.baseUrl}${url}`;
     const separator = fullUrl.includes('?') ? '&' : '?';
     const lookupUrl = `${fullUrl}${separator}download=1&name=${encodeURIComponent(filename)}&mode=url`;
     const response = await fetch(lookupUrl, {
@@ -83,6 +114,9 @@ class ApiClient {
     const respType = response.headers.get('content-type') || '';
     if (respType.includes('application/json')) {
       const payload = await response.json();
+      if (typeof payload?.url !== 'string' || !this.isSafePresignedR2Url(payload.url)) {
+        throw new Error('URL de descarga remota no autorizada.');
+      }
       const a = document.createElement('a');
       a.href = payload.url;
       a.download = filename;

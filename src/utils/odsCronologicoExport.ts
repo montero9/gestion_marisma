@@ -1,14 +1,9 @@
 import JSZip from 'jszip';
 import { Movement, Animal } from '../types/marisma';
+import { escapeSpreadsheetXml } from './spreadsheetSafety';
 
 function escapeXml(str: any): string {
-  if (str === null || str === undefined) return '';
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
+  return escapeSpreadsheetXml(str);
 }
 
 /**

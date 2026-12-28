@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
 import { Animal, Stallion, Movement, Owner, Rastra } from '../../src/types/marisma';
+import { escapeSpreadsheetXml } from '../../src/utils/spreadsheetSafety.js';
 import { PLANTILLA_EQUINO_BASE64, PLANTILLA_BOVINO_BASE64 } from '../templates/embeddedTemplates.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -66,22 +67,16 @@ function resetSettingsXmlToA1(settingsXml: string, activeTableName?: string): st
   if (activeTableName) {
     out = out.replace(
       /(<config:config-item[^>]*config:name="ActiveTable"[^>]*>)[^<]*(<\/config:config-item>)/g,
-      `$1${escapeXml(activeTableName)}$2`
+      (_m, openTag, closeTag) => `${openTag}${escapeXml(activeTableName)}${closeTag}`
     );
   }
 
   return out;
 }
 
-// Helper to escape XML special characters
+// Helper to escape XML special characters & neutralize spreadsheet formula injection
 function escapeXml(str: any): string {
-  if (str === null || str === undefined) return '';
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
+  return escapeSpreadsheetXml(str);
 }
 
 // Parse YYYY-MM-DD or DD/MM/YYYY(YY) into a comparable numeric timestamp

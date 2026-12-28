@@ -1,8 +1,63 @@
 import multer from 'multer';
 import path from 'node:path';
+import type { Response } from 'express';
 import { dataAdapter } from '../dataAdapter.js';
 import type { AnimalDocument } from '../../src/types/marisma.js';
 import type { AuthenticatedRequest } from '../auth.js';
+
+export function isProductionEnv(): boolean {
+  return process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+}
+
+/**
+ * Envía errores al cliente sin filtrar detalles internos de BD, R2 o stack traces en producción.
+ */
+export function sendSafeError(
+  res: Response,
+  err: any,
+  fallbackMessage = 'Error interno procesando la solicitud',
+  defaultStatus = 500
+) {
+  const rawStatus =
+    typeof err?.statusCode === 'number'
+      ? err.statusCode
+      : typeof err?.status === 'number'
+      ? err.status
+      : defaultStatus;
+  const status = rawStatus >= 400 && rawStatus <= 599 ? rawStatus : 500;
+
+  if (status >= 500) {
+    console.error('[SERVER ERROR]:', err?.message || err);
+  }
+
+  const shouldExpose = Boolean(err?.expose) || (status >= 400 && status < 500);
+  if (shouldExpose && typeof err?.message === 'string' && err.message.trim()) {
+    return res.status(status).json({ error: err.message });
+  }
+
+  if (!isProductionEnv() && typeof err?.message === 'string' && err.message.trim()) {
+    return res.status(status).json({ error: err.message });
+  }
+
+  return res.status(status).json({ error: fallbackMessage });
+}
+
+const MIME_ALLOWED_EXTENSIONS: Record<string, string[]> = {
+  'application/pdf': ['.pdf'],
+  'image/jpeg': ['.jpg', '.jpeg'],
+  'image/png': ['.png'],
+  'application/zip': ['.zip'],
+};
+
+/**
+ * Verifica que la extensión del nombre de archivo corresponda al MIME declarado.
+ */
+export function extensionMatchesMime(filename: string, mimeType: string): boolean {
+  const ext = path.extname(String(filename || '').trim().toLowerCase());
+  const allowed = MIME_ALLOWED_EXTENSIONS[String(mimeType || '').trim().toLowerCase()];
+  if (!ext || !allowed) return false;
+  return allowed.includes(ext);
+}
 
 export async function auditLog(req: AuthenticatedRequest, accion: string, entidad: string, entidadId: string, detalles: any) {
   await dataAdapter.recordAudit({

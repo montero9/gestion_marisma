@@ -259,7 +259,6 @@ export default function App() {
       setIsLoading(true);
     }
     try {
-      const savedUser = ApiService.getCurrentUser();
       let validUser: User | null = null;
 
       try {
@@ -275,23 +274,22 @@ export default function App() {
         }
       } catch (authErr: any) {
         const status = authErr?.status;
-        if (status === 401 || status === 403) {
+        if (status === 401 || status === 403 || !isAuthenticatedRef.current) {
           ApiService.setCurrentUser(null);
           setCurrentUser(null);
           isAuthenticatedRef.current = false;
           allCampaignsLoadedRef.current = false;
           return;
         }
-        // Error de red o transitorio: si existía sesión local previa, conservarla temporalmente
-        if (!savedUser) {
+        // Si ya había una sesión autenticada en memoria en esta pestaña y hay microcorte, conservarla
+        const activeMemUser = ApiService.getCurrentUser();
+        if (!activeMemUser) {
           setCurrentUser(null);
           isAuthenticatedRef.current = false;
           allCampaignsLoadedRef.current = false;
           return;
         }
-        validUser = savedUser;
-        setCurrentUser(savedUser);
-        isAuthenticatedRef.current = true;
+        validUser = activeMemUser;
       }
 
       if (!validUser) {
@@ -1064,17 +1062,16 @@ export default function App() {
     const isCurrent = currentUser?.id === userId;
     setUsers((prev) => prev.filter((u) => u.id !== userId));
 
-    if (isCurrent) {
-      const remaining = users.filter((u) => u.id !== userId);
-      if (remaining.length > 0) {
-        const next = remaining[0];
-        setCurrentUser(next);
-        ApiService.setCurrentUser(next);
-      }
-    }
-
     try {
       await ApiService.deleteUser(userId);
+      if (isCurrent) {
+        dialogService.showSuccess(
+          'Tu cuenta ha sido eliminada correctamente. La sesión se cerrará ahora.',
+          'Usuario Eliminado'
+        );
+        await handleLogout();
+        return;
+      }
       dialogService.showSuccess(
         `El usuario "${userToDelete?.nombreCompleto || userToDelete?.username || 'seleccionado'}" ha sido eliminado del sistema.`,
         'Usuario Eliminado'
@@ -1101,22 +1098,7 @@ export default function App() {
         setEquinoSubView('TABLA');
         updateBrowserUrl({ tab: 'EQUINO', subView: 'TABLA' }, true);
       }
-      try {
-        localStorage.setItem('marisma_settings_section', 'ESTADISTICAS');
-      } catch {}
-    }
-  };
-
-  const handleSwitchUser = async (user: User) => {
-    try {
-      const res = await ApiService.switchUser(user.id);
-      allCampaignsLoadedRef.current = false;
-      handleLogin(res.user);
-      await loadAllData(false, { campana: res.user.campanaActiva, scope: 'active' });
-      notifyTabsDataChanged(['auth_changed']);
-    } catch (err: any) {
-      console.error('Error al cambiar de cuenta:', err);
-      dialogService.showError(err.message || 'No se pudo cambiar de cuenta. Verifique sus permisos.');
+      setSettingsSection('ESTADISTICAS');
     }
   };
 
@@ -1516,7 +1498,6 @@ export default function App() {
               currentUser={currentUser}
               onSaveUser={handleSaveUser}
               onDeleteUser={handleDeleteUser}
-              onSelectUserToLogin={handleSwitchUser}
               onOpenNewCampaignWizard={(initialName) => {
                 setWizardInitialCampaignName(initialName || '');
                 setIsNewCampaignWizardOpen(true);

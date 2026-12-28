@@ -1,6 +1,7 @@
 import type { Express } from 'express';
 import { dataAdapter } from '../dataAdapter.js';
 import type { AuthenticatedRequest } from '../auth.js';
+import { sendSafeError } from '../utils/routeHelpers.js';
 
 export function registerBootstrapRoutes(app: Express) {
 app.get('/api/health', (_req, res) => {
@@ -8,7 +9,6 @@ app.get('/api/health', (_req, res) => {
     status: 'ok',
     timestamp: new Date().toISOString(),
     server: 'Sistema Ganadero Marisma de Hinojos API',
-    database: 'Supabase PostgreSQL + Cloudflare R2',
   });
 });
 
@@ -35,8 +35,7 @@ app.get('/api/bootstrap', async (req: AuthenticatedRequest, res) => {
     });
     res.json(data);
   } catch (error: any) {
-    console.error('Error en /api/bootstrap:', error);
-    res.status(500).json({ error: error.message || 'Error al obtener datos iniciales' });
+    return sendSafeError(res, error, 'Error al obtener datos iniciales');
   }
 });
 
@@ -62,7 +61,7 @@ app.get('/api/lookup/historical', async (req: AuthenticatedRequest, res) => {
     });
     res.json({ record });
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error en la búsqueda histórica');
   }
 });
 

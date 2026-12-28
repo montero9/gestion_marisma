@@ -22,7 +22,6 @@ interface UsersViewProps {
   currentUser: User;
   onSaveUser: (user: User & { password?: string }) => Promise<void> | void;
   onDeleteUser: (userId: string) => void;
-  onSelectUserToLogin: (user: User) => void;
 }
 
 export const UsersView: React.FC<UsersViewProps> = ({
@@ -30,7 +29,6 @@ export const UsersView: React.FC<UsersViewProps> = ({
   currentUser,
   onSaveUser,
   onDeleteUser,
-  onSelectUserToLogin,
 }) => {
   // Defensa en profundidad: Si un usuario que no es ADMINISTRADOR intenta acceder a este componente, no renderizar nada
   if (currentUser.rol !== 'ADMINISTRADOR') {
@@ -179,12 +177,9 @@ export const UsersView: React.FC<UsersViewProps> = ({
                     <span>Sesión actual</span>
                   </span>
                 ) : (
-                  <button
-                    onClick={() => onSelectUserToLogin(u)}
-                    className="text-xs text-emerald-700 hover:text-emerald-900 font-bold hover:underline"
-                  >
-                    Cambiar a esta cuenta →
-                  </button>
+                  <span className="text-xs text-gray-400 font-medium">
+                    {u.activo ? 'Cuenta activa' : 'Cuenta inactiva'}
+                  </span>
                 )}
 
                 <div className="flex items-center gap-1">
@@ -256,7 +251,6 @@ export const UsersView: React.FC<UsersViewProps> = ({
             isCurrentUser={userToDelete.id === currentUser.id}
             canDelete={canDelete}
             isLastAdmin={isLastAdmin}
-            nextUser={users.find((u) => u.id !== userToDelete.id)}
             onClose={() => setUserToDelete(null)}
             onConfirm={() => handleConfirmDelete(userToDelete)}
           />
@@ -271,7 +265,6 @@ interface UserDeleteModalProps {
   isCurrentUser: boolean;
   canDelete: boolean;
   isLastAdmin?: boolean;
-  nextUser?: User;
   onClose: () => void;
   onConfirm: () => void;
 }
@@ -281,7 +274,6 @@ const UserDeleteModal: React.FC<UserDeleteModalProps> = ({
   isCurrentUser,
   canDelete,
   isLastAdmin = false,
-  nextUser,
   onClose,
   onConfirm,
 }) => {
@@ -344,7 +336,7 @@ const UserDeleteModal: React.FC<UserDeleteModalProps> = ({
                     <span>Estás eliminando tu propia sesión actual</span>
                   </div>
                   <p className="text-xs text-amber-700 leading-relaxed">
-                    Al confirmar la eliminación, tu sesión activa finalizará y cambiará automáticamente a la cuenta de <strong>{nextUser?.nombreCompleto || 'otro usuario registrado'}</strong>.
+                    Al confirmar la eliminación, tu sesión activa finalizará y volverás automáticamente a la pantalla de inicio de sesión.
                   </p>
                 </div>
               )}

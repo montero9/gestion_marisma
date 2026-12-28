@@ -205,7 +205,10 @@ export const AnimalDetailModal: React.FC<AnimalDetailModalProps> = ({
     }
     const a = document.createElement('a');
     if (fileData) {
-      a.href = fileData;
+      if (!/^data:(application\/pdf|image\/(png|jpeg|jpg|webp));base64,/i.test(fileData.trim())) {
+        return;
+      }
+      a.href = fileData.trim();
     } else {
       const blob = new Blob([`Documento oficial censo ganadero Hinojos: ${docName}`], {
         type: 'text/plain',

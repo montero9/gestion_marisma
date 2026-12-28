@@ -13,7 +13,7 @@ import type {
   PigganImportMeta,
 } from '../../src/types/marisma.js';
 import { requireAdmin, type AuthenticatedRequest } from '../auth.js';
-import { auditLog } from '../utils/routeHelpers.js';
+import { auditLog, sendSafeError } from '../utils/routeHelpers.js';
 
 export function registerPigganRoutes(app: Express) {
 app.get('/api/piggan/ai-config', requireAdmin, async (_req: AuthenticatedRequest, res) => {
@@ -27,7 +27,7 @@ app.get('/api/piggan/ai-config', requireAdmin, async (_req: AuthenticatedRequest
       hasApiKey: Boolean(config.apiKey),
     });
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error consultando la configuración de IA');
   }
 });
 
@@ -45,7 +45,7 @@ app.post('/api/piggan/ai-config', requireAdmin, async (req: AuthenticatedRequest
 
     res.json({ success: true });
   } catch (error: any) {
-    res.status(400).json({ error: error.message });
+    return sendSafeError(res, error, 'Error guardando la configuración de IA', 400);
   }
 });
 
@@ -60,8 +60,7 @@ app.post('/api/piggan/ai-test', requireAdmin, async (req: AuthenticatedRequest, 
     const result = await testPigganAiConnection({ provider, model, baseUrl, apiKey });
     res.json(result);
   } catch (error: any) {
-    console.error('Error probando API IA PIGGAN:', error);
-    res.status(400).json({ error: error.message });
+    return sendSafeError(res, error, 'Error probando la conexión con la IA', 400);
   }
 });
 
@@ -84,9 +83,8 @@ app.post('/api/piggan/extract-batch', requireAdmin, async (req: AuthenticatedReq
 
     res.json(result);
   } catch (error: any) {
-    console.error('Error extrayendo lote PIGGAN con IA:', error);
     const isTimeout = error?.name === 'TimeoutError' || /timeout/i.test(error?.message || '');
-    res.status(isTimeout ? 504 : 400).json({ error: error.message || 'Error al analizar el lote con la IA.' });
+    return sendSafeError(res, error, 'Error al analizar el lote con la IA.', isTimeout ? 504 : 400);
   }
 });
 
@@ -103,9 +101,8 @@ app.post('/api/piggan/chat', requireAdmin, async (req: AuthenticatedRequest, res
     const result = await chatWithPigganAi({ contextText, messages });
     res.json(result);
   } catch (error: any) {
-    console.error('Error en chat IA PIGGAN:', error);
     const isTimeout = error?.name === 'TimeoutError' || /timeout/i.test(error?.message || '');
-    res.status(isTimeout ? 504 : 400).json({ error: error.message || 'Error al consultar al asistente IA.' });
+    return sendSafeError(res, error, 'Error al consultar al asistente IA.', isTimeout ? 504 : 400);
   }
 });
 
@@ -117,8 +114,7 @@ app.get('/api/piggan/data', requireAdmin, async (_req: AuthenticatedRequest, res
     ]);
     res.json({ equino, bovino });
   } catch (error: any) {
-    console.error('Error cargando datos PIGGAN:', error);
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error cargando los datos de PIGGAN');
   }
 });
 
@@ -131,8 +127,7 @@ app.get('/api/piggan/records', requireAdmin, async (req: AuthenticatedRequest, r
     const result = await dataAdapter.getPigganLookupRecords(especie as AnimalType);
     res.json(result);
   } catch (error: any) {
-    console.error('Error consultando registros PIGGAN para autorrelleno:', error);
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error consultando registros PIGGAN');
   }
 });
 
@@ -176,8 +171,7 @@ app.post('/api/piggan/save', requireAdmin, async (req: AuthenticatedRequest, res
     const saved = await dataAdapter.getPigganSnapshot(cleanMeta.especie);
     res.json({ success: true, snapshot: saved });
   } catch (error: any) {
-    console.error('Error guardando snapshot PIGGAN:', error);
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error guardando la importación PIGGAN');
   }
 });
 
@@ -194,7 +188,7 @@ app.delete('/api/piggan/:especie', requireAdmin, async (req: AuthenticatedReques
     });
     res.json({ success: true });
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error eliminando los datos de PIGGAN');
   }
 });
 }

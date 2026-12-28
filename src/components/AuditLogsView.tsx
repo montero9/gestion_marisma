@@ -315,16 +315,7 @@ export const AuditLogsView: React.FC = () => {
     setCurrentPage(1);
   }, [filterCategory, searchTerm]);
 
-  // Escape HTML entities to prevent XSS inside generated PDF iframe markup
-  const escapeHtml = (value: unknown): string =>
-    String(value ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-
-  // Generar y descargar informe de auditoría en formato PDF oficial (sin abrir pestaña nueva)
+  // Generar y descargar informe de auditoría en formato PDF oficial mediante DOM seguro (sin document.write)
   const handleExportPdf = () => {
     const existingIframe = document.getElementById('audit-pdf-print-iframe');
     if (existingIframe) {
@@ -349,87 +340,121 @@ export const AuditLogsView: React.FC = () => {
       return;
     }
 
-    const rowsHtml = filteredLogs
-      .map((log) => {
-        const badge = getActionBadge(log.accion);
-        const elem = getFriendlyElement(log);
-        const { summary } = parseDetailsSummary(log);
-        return `
-          <tr>
-            <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb; font-size: 11px; white-space: nowrap; font-family: monospace;">${escapeHtml(formatDateTime(log.fecha))}</td>
-            <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb; font-size: 11px; font-weight: bold;">${escapeHtml(log.usuarioNombre || 'Sistema')}</td>
-            <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb; font-size: 11px;">
-              <span style="display: inline-block; padding: 2px 8px; border-radius: 9999px; font-size: 10px; font-weight: bold; ${badge.pdfStyle}">
-                ${escapeHtml(badge.label)}
-              </span>
-            </td>
-            <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb; font-size: 11px;">
-              <div style="font-weight: bold; color: #111827;">${escapeHtml(elem.principal)}</div>
-              ${elem.secundario ? `<div style="color: #6b7280; font-size: 10px;">${escapeHtml(elem.secundario)}</div>` : ''}
-            </td>
-            <td style="padding: 8px 10px; border-bottom: 1px solid #e5e7eb; font-size: 11px; color: #374151;">${escapeHtml(summary)}</td>
-          </tr>
-        `;
-      })
-      .join('');
+    printDoc.documentElement.lang = 'es';
+    printDoc.title = 'Informe Oficial de Auditoría - Marisma de Hinojos';
 
-    const htmlContent = `
-      <!DOCTYPE html>
-      <html lang="es">
-      <head>
-        <meta charset="UTF-8">
-        <title>Informe Oficial de Auditoría - Marisma de Hinojos</title>
-        <style>
-          @page { size: A4 landscape; margin: 15mm; }
-          body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #111827; margin: 0; padding: 20px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-          span { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-          .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #047857; padding-bottom: 12px; margin-bottom: 15px; }
-          .title-area h1 { margin: 0; font-size: 18px; color: #047857; text-transform: uppercase; }
-          .title-area p { margin: 3px 0 0; font-size: 12px; color: #4b5563; }
-          .meta-area { text-align: right; font-size: 11px; color: #6b7280; }
-          table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-          th { background: #f3f4f6; color: #374151; text-align: left; padding: 8px 10px; font-size: 11px; font-weight: bold; text-transform: uppercase; border-bottom: 2px solid #d1d5db; }
-          .footer { margin-top: 25px; padding-top: 10px; border-top: 1px solid #e5e7eb; font-size: 10px; color: #9ca3af; display: flex; justify-content: space-between; }
-        </style>
-      </head>
-      <body>
-        <div class="header">
-          <div class="title-area">
-            <h1>Ayuntamiento de Hinojos · Control Ganadero</h1>
-            <p>Informe Oficial de Registro de Actividad y Auditoría · Marisma de Hinojos (Doñana)</p>
-          </div>
-          <div class="meta-area">
-            <div><strong>Fecha de emisión:</strong> ${new Date().toLocaleDateString('es-ES')} ${new Date().toLocaleTimeString('es-ES')}</div>
-            <div><strong>Total eventos registrados:</strong> ${filteredLogs.length}</div>
-          </div>
-        </div>
-
-        <table>
-          <thead>
-            <tr>
-              <th style="width: 140px;">Fecha y Hora</th>
-              <th style="width: 120px;">Responsable</th>
-              <th style="width: 130px;">Acción</th>
-              <th style="width: 180px;">Elemento</th>
-              <th>Descripción y Detalles</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${rowsHtml}
-          </tbody>
-        </table>
-
-        <div class="footer">
-          <div>Documento emitido por el Sistema de Gestión Municipal de la Marisma de Hinojos.</div>
-          <div>Página 1 de 1</div>
-        </div>
-      </body>
-      </html>
+    const styleEl = printDoc.createElement('style');
+    styleEl.textContent = `
+      @page { size: A4 landscape; margin: 15mm; }
+      body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #111827; margin: 0; padding: 20px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      span { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #047857; padding-bottom: 12px; margin-bottom: 15px; }
+      .title-area h1 { margin: 0; font-size: 18px; color: #047857; text-transform: uppercase; }
+      .title-area p { margin: 3px 0 0; font-size: 12px; color: #4b5563; }
+      .meta-area { text-align: right; font-size: 11px; color: #6b7280; }
+      table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+      th { background: #f3f4f6; color: #374151; text-align: left; padding: 8px 10px; font-size: 11px; font-weight: bold; text-transform: uppercase; border-bottom: 2px solid #d1d5db; }
+      td { padding: 8px 10px; border-bottom: 1px solid #e5e7eb; font-size: 11px; }
+      .footer { margin-top: 25px; padding-top: 10px; border-top: 1px solid #e5e7eb; font-size: 10px; color: #9ca3af; display: flex; justify-content: space-between; }
     `;
+    printDoc.head.replaceChildren(styleEl);
 
-    printDoc.open();
-    printDoc.write(htmlContent);
-    printDoc.close();
+    const header = printDoc.createElement('div');
+    header.className = 'header';
+    const titleArea = printDoc.createElement('div');
+    titleArea.className = 'title-area';
+    const h1 = printDoc.createElement('h1');
+    h1.textContent = 'Ayuntamiento de Hinojos · Control Ganadero';
+    const subtitle = printDoc.createElement('p');
+    subtitle.textContent = 'Informe Oficial de Registro de Actividad y Auditoría · Marisma de Hinojos (Doñana)';
+    titleArea.append(h1, subtitle);
+
+    const metaArea = printDoc.createElement('div');
+    metaArea.className = 'meta-area';
+    const metaDate = printDoc.createElement('div');
+    const metaDateStrong = printDoc.createElement('strong');
+    metaDateStrong.textContent = 'Fecha de emisión: ';
+    metaDate.append(metaDateStrong, printDoc.createTextNode(`${new Date().toLocaleDateString('es-ES')} ${new Date().toLocaleTimeString('es-ES')}`));
+    const metaCount = printDoc.createElement('div');
+    const metaCountStrong = printDoc.createElement('strong');
+    metaCountStrong.textContent = 'Total eventos registrados: ';
+    metaCount.append(metaCountStrong, printDoc.createTextNode(String(filteredLogs.length)));
+    metaArea.append(metaDate, metaCount);
+    header.append(titleArea, metaArea);
+
+    const table = printDoc.createElement('table');
+    const thead = printDoc.createElement('thead');
+    const headRow = printDoc.createElement('tr');
+    const columns: Array<{ label: string; width?: string }> = [
+      { label: 'Fecha y Hora', width: '140px' },
+      { label: 'Responsable', width: '120px' },
+      { label: 'Acción', width: '130px' },
+      { label: 'Elemento', width: '180px' },
+      { label: 'Descripción y Detalles' },
+    ];
+    for (const col of columns) {
+      const th = printDoc.createElement('th');
+      th.textContent = col.label;
+      if (col.width) th.style.width = col.width;
+      headRow.appendChild(th);
+    }
+    thead.appendChild(headRow);
+
+    const tbody = printDoc.createElement('tbody');
+    for (const log of filteredLogs) {
+      const badge = getActionBadge(log.accion);
+      const elem = getFriendlyElement(log);
+      const { summary } = parseDetailsSummary(log);
+
+      const tr = printDoc.createElement('tr');
+
+      const tdFecha = printDoc.createElement('td');
+      tdFecha.style.whiteSpace = 'nowrap';
+      tdFecha.style.fontFamily = 'monospace';
+      tdFecha.textContent = formatDateTime(log.fecha);
+
+      const tdUser = printDoc.createElement('td');
+      tdUser.style.fontWeight = 'bold';
+      tdUser.textContent = log.usuarioNombre || 'Sistema';
+
+      const tdAccion = printDoc.createElement('td');
+      const badgeSpan = printDoc.createElement('span');
+      badgeSpan.style.cssText = `display: inline-block; padding: 2px 8px; border-radius: 9999px; font-size: 10px; font-weight: bold; ${badge.pdfStyle}`;
+      badgeSpan.textContent = badge.label;
+      tdAccion.appendChild(badgeSpan);
+
+      const tdElem = printDoc.createElement('td');
+      const elemMain = printDoc.createElement('div');
+      elemMain.style.fontWeight = 'bold';
+      elemMain.style.color = '#111827';
+      elemMain.textContent = elem.principal;
+      tdElem.appendChild(elemMain);
+      if (elem.secundario) {
+        const elemSub = printDoc.createElement('div');
+        elemSub.style.color = '#6b7280';
+        elemSub.style.fontSize = '10px';
+        elemSub.textContent = elem.secundario;
+        tdElem.appendChild(elemSub);
+      }
+
+      const tdDesc = printDoc.createElement('td');
+      tdDesc.style.color = '#374151';
+      tdDesc.textContent = summary;
+
+      tr.append(tdFecha, tdUser, tdAccion, tdElem, tdDesc);
+      tbody.appendChild(tr);
+    }
+    table.append(thead, tbody);
+
+    const footer = printDoc.createElement('div');
+    footer.className = 'footer';
+    const footLeft = printDoc.createElement('div');
+    footLeft.textContent = 'Documento emitido por el Sistema de Gestión Municipal de la Marisma de Hinojos.';
+    const footRight = printDoc.createElement('div');
+    footRight.textContent = 'Página 1 de 1';
+    footer.append(footLeft, footRight);
+
+    printDoc.body.replaceChildren(header, table, footer);
 
     printWindow.onafterprint = () => {
       iframe.remove();

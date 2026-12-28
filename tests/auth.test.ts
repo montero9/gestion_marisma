@@ -2,8 +2,12 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import type { Request, Response, NextFunction } from 'express';
 import {
   AUTH_COOKIE_NAME,
+  MAX_PASSWORD_LENGTH,
+  DUMMY_PASSWORD_HASH,
   hashPassword,
   verifyPassword,
+  hashPasswordAsync,
+  verifyPasswordAsync,
   generateToken,
   verifyToken,
   setAuthCookie,
@@ -74,6 +78,19 @@ describe('hashPassword y verifyPassword', () => {
     expect(verifyPassword('OtraClave', hash1)).toBe(false);
     expect(verifyPassword('ClaveSegura2026!', 'formato-invalido')).toBe(false);
     expect(verifyPassword('ClaveSegura2026!', '')).toBe(false);
+  });
+
+  it('soporta hashPasswordAsync y verifyPasswordAsync y rechaza contraseñas > MAX_PASSWORD_LENGTH', async () => {
+    const tooLong = 'a'.repeat(MAX_PASSWORD_LENGTH + 1);
+    expect(() => hashPassword(tooLong)).toThrow();
+    await expect(hashPasswordAsync(tooLong)).rejects.toThrow();
+    expect(verifyPassword(tooLong, DUMMY_PASSWORD_HASH)).toBe(false);
+    expect(await verifyPasswordAsync(tooLong, DUMMY_PASSWORD_HASH)).toBe(false);
+
+    const hash = await hashPasswordAsync('ClaveAsincrona2026!');
+    expect(await verifyPasswordAsync('ClaveAsincrona2026!', hash)).toBe(true);
+    expect(await verifyPasswordAsync('Incorrecta', hash)).toBe(false);
+    expect(await verifyPasswordAsync('Cualquiera', DUMMY_PASSWORD_HASH)).toBe(false);
   });
 });
 

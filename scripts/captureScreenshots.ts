@@ -115,26 +115,33 @@ async function run() {
       mobile: false,
     });
 
-    const adminUser = {
-      id: 'user-1',
-      username: 'antonio',
-      nombreCompleto: 'Administrador del Sistema',
-      rol: 'ADMINISTRADOR',
-      cargo: 'Administrador Municipal',
-      email: 'informatica@hinojos.es',
-      avatarInitials: 'AD',
-      activo: true,
-      campanaActiva: '2025-2026'
-    };
-    const token = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6InVzZXItMSIsInVzZXJuYW1lIjoiYW50b25pbyIsInJvbCI6IkFETUlOSVNUUkFET1IiLCJpYXQiOjE3OTYwNjg5NjUsImV4cCI6MTc5NjY3Mzc2NX0.noHxN32jEM-Kdo6wFVswdDvU_XwLT9Czr5gCdRZ0suY';
+    const screenshotUser = process.env.SCREENSHOT_USER || '';
+    const screenshotPassword = process.env.SCREENSHOT_PASSWORD || '';
+    if (!screenshotUser || !screenshotPassword) {
+      throw new Error('Define SCREENSHOT_USER y SCREENSHOT_PASSWORD en las variables de entorno para generar capturas.');
+    }
+
+    async function ensureLoggedIn() {
+      await pageClient.send('Page.navigate', { url: 'http://127.0.0.1:3000' });
+      await sleep(1500);
+      await pageClient.send('Runtime.evaluate', {
+        expression: `
+          (async () => {
+            await fetch('/api/auth/login', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
+              body: JSON.stringify(${JSON.stringify({ username: screenshotUser, password: screenshotPassword })})
+            });
+          })();
+        `,
+        awaitPromise: true,
+      });
+    }
 
     async function navigateToPath(routePath: string) {
       await pageClient.send('Runtime.evaluate', {
-        expression: `
-          localStorage.setItem('marisma_auth_token', '${token}');
-          localStorage.setItem('marisma_hinojos_current_user_v1', JSON.stringify(${JSON.stringify(adminUser)}));
-          window.location.href = 'http://127.0.0.1:3000${routePath}';
-        `
+        expression: `window.location.href = 'http://127.0.0.1:3000${routePath}';`
       });
       await sleep(2500);
     }
@@ -162,6 +169,7 @@ async function run() {
     fs.writeFileSync(path.join(screenshotsDir, '01_login_modal.png'), Buffer.from(loginShot.result.data, 'base64'));
 
     // 1. CENSO EQUINO (con nueva cabecera y rutas limpias)
+    await ensureLoggedIn();
     console.log('1. Capturando Censo Equino actualizado...');
     await navigateToPath('/equinos');
     const equinoShot = await pageClient.send('Page.captureScreenshot', { format: 'png' });

@@ -1,6 +1,22 @@
 import dns from 'node:dns/promises';
 import net from 'node:net';
 
+export const ALLOWED_SMTP_PORTS = new Set([25, 465, 587, 2525]);
+
+export interface ResolvedExternalHost {
+  address: string;
+  family: 4 | 6;
+  hostname: string;
+}
+
+function isProdEnv(): boolean {
+  return process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+}
+
+export function isAllowedSmtpPort(port: number): boolean {
+  return Number.isInteger(port) && ALLOWED_SMTP_PORTS.has(port);
+}
+
 function isPrivateOrReservedIpv4(ip: string): boolean {
   const parts = ip.split('.').map((p) => Number(p));
   if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
@@ -19,45 +35,118 @@ function isPrivateOrReservedIpv4(ip: string): boolean {
 }
 
 /**
+ * Expande cualquier dirección IPv6 válida a 8 hextetos de 16 bits.
+ * Soporta formas comprimidas (::, 0::1) y sufijos IPv4 embebidos (::ffff:127.0.0.1, ::127.0.0.1).
+ */
+function expandIpv6ToHextets(rawIp: string): number[] | null {
+  let ip = rawIp.split('%')[0].toLowerCase().trim();
+  if (!ip) return null;
+
+  // Convertir sufijo IPv4 embebido a dos hextetos hexadecimales
+  const lastColon = ip.lastIndexOf(':');
+  if (lastColon !== -1) {
+    const tail = ip.slice(lastColon + 1);
+    if (tail.includes('.')) {
+      const v4Parts = tail.split('.').map((p) => Number(p));
+      if (v4Parts.length !== 4 || v4Parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+        return null;
+      }
+      const hi = ((v4Parts[0] << 8) | v4Parts[1]).toString(16);
+      const lo = ((v4Parts[2] << 8) | v4Parts[3]).toString(16);
+      ip = `${ip.slice(0, lastColon + 1)}${hi}:${lo}`;
+    }
+  }
+
+  const dblParts = ip.split('::');
+  if (dblParts.length > 2) return null;
+
+  let left: string[] = [];
+  let right: string[] = [];
+  if (dblParts.length === 2) {
+    left = dblParts[0] ? dblParts[0].split(':') : [];
+    right = dblParts[1] ? dblParts[1].split(':') : [];
+    const missing = 8 - (left.length + right.length);
+    if (missing < 1) return null;
+    const zeros = new Array<string>(missing).fill('0');
+    const full = [...left, ...zeros, ...right];
+    const nums = full.map((h) => (/^[0-9a-f]{1,4}$/.test(h) ? parseInt(h, 16) : NaN));
+    return nums.some((n) => Number.isNaN(n)) ? null : nums;
+  }
+
+  const parts = ip.split(':');
+  if (parts.length !== 8) return null;
+  const nums = parts.map((h) => (/^[0-9a-f]{1,4}$/.test(h) ? parseInt(h, 16) : NaN));
+  return nums.some((n) => Number.isNaN(n)) ? null : nums;
+}
+
+/**
  * Determina si una dirección IPv4 o IPv6 pertenece a un rango privado, loopback,
- * link-local, CGNAT, multicast o reservado (protección SSRF).
+ * link-local, CGNAT, multicast, NAT64, 6to4, site-local, IPv4-compatible o reservado (protección SSRF).
  */
 export function isPrivateOrReservedIp(rawIp: string): boolean {
   const clean = String(rawIp || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
   if (!clean) return true;
 
-  const version = net.isIP(clean);
+  const ipNoZone = clean.split('%')[0];
+  const version = net.isIP(ipNoZone);
   if (version === 4) {
-    return isPrivateOrReservedIpv4(clean);
+    return isPrivateOrReservedIpv4(ipNoZone);
   }
   if (version === 6) {
-    // Strip zone ID if present (e.g., fe80::1%eth0)
-    const ip = clean.split('%')[0];
-    if (ip === '::' || ip === '::1') return true;
-    if (/^fe[89ab][0-9a-f]?:/i.test(ip) || ip.startsWith('fe80:')) return true; // fe80::/10
-    if (/^f[cd][0-9a-f]{2}:/i.test(ip) || /^f[cd][0-9a-f]?:/i.test(ip)) return true; // fc00::/7
+    const h = expandIpv6ToHextets(ipNoZone);
+    if (!h) return true;
 
-    // IPv4-mapped IPv6 (::ffff:a.b.c.d or hex ::ffff:xxxx:xxxx)
-    if (ip.startsWith('::ffff:')) {
-      const suffix = ip.slice('::ffff:'.length);
-      if (net.isIP(suffix) === 4) {
-        return isPrivateOrReservedIpv4(suffix);
-      }
-      const hexParts = suffix.split(':');
-      if (hexParts.length === 2 && /^[0-9a-f]{1,4}$/.test(hexParts[0]) && /^[0-9a-f]{1,4}$/.test(hexParts[1])) {
-        const hi = parseInt(hexParts[0], 16);
-        const lo = parseInt(hexParts[1], 16);
-        const ipv4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
-        return isPrivateOrReservedIpv4(ipv4);
-      }
+    const first6Zero =
+      h[0] === 0 && h[1] === 0 && h[2] === 0 && h[3] === 0 && h[4] === 0 && h[5] === 0;
+
+    // ::/128 (unspecified) y ::1/128 (loopback)
+    if (first6Zero && h[6] === 0 && (h[7] === 0 || h[7] === 1)) return true;
+
+    // ::/96 (IPv4-compatible IPv6 obsoleto, ej. ::127.0.0.1 o ::169.254.169.254)
+    if (first6Zero) return true;
+
+    // ::ffff:0:0/96 (IPv4-mapped IPv6)
+    if (
+      h[0] === 0 &&
+      h[1] === 0 &&
+      h[2] === 0 &&
+      h[3] === 0 &&
+      h[4] === 0 &&
+      h[5] === 0xffff
+    ) {
+      const ipv4 = `${(h[6] >> 8) & 0xff}.${h[6] & 0xff}.${(h[7] >> 8) & 0xff}.${h[7] & 0xff}`;
+      return isPrivateOrReservedIpv4(ipv4);
+    }
+
+    // 64:ff9b::/96 y 64:ff9b:1::/48 (NAT64)
+    if (
+      h[0] === 0x0064 &&
+      h[1] === 0xff9b &&
+      ((h[2] === 0 && h[3] === 0 && h[4] === 0 && h[5] === 0) || h[2] === 1)
+    ) {
       return true;
     }
 
-    // Handle expanded forms of loopback/unspecified (0:0:0:0:0:0:0:1 / 0:0:0:0:0:0:0:0)
-    const normalizedZero = ip.replace(/(^|:)0+(?=[0-9a-f])/gi, '$1');
-    if (normalizedZero === '0:0:0:0:0:0:0:0' || normalizedZero === '0:0:0:0:0:0:0:1') return true;
-    if (normalizedZero.startsWith('0:0:0:0:0:ffff:')) return true;
-    if (ip.startsWith('ff')) return true; // multicast ff00::/8
+    // 100::/64 (discard-only)
+    if (h[0] === 0x0100 && h[1] === 0 && h[2] === 0 && h[3] === 0) return true;
+
+    // 2001:db8::/32 (documentación)
+    if (h[0] === 0x2001 && h[1] === 0x0db8) return true;
+
+    // 2002::/16 (6to4, puede encapsular IPv4 privada)
+    if (h[0] === 0x2002) return true;
+
+    // fc00::/7 (Unique Local Addresses - incluye AWS IMDS fd00:ec2::254)
+    if ((h[0] & 0xfe00) === 0xfc00) return true;
+
+    // fe80::/10 (Link-local)
+    if ((h[0] & 0xffc0) === 0xfe80) return true;
+
+    // fec0::/10 (Site-local obsoleto)
+    if ((h[0] & 0xffc0) === 0xfec0) return true;
+
+    // ff00::/8 (Multicast)
+    if ((h[0] & 0xff00) === 0xff00) return true;
 
     return false;
   }
@@ -67,12 +156,72 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
 }
 
 function isMetadataHostname(hostname: string): boolean {
-  const clean = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
-  return (
+  const clean = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+  if (
     clean === '169.254.169.254' ||
     clean === 'metadata.google.internal' ||
     clean.endsWith('.internal')
-  );
+  ) {
+    return true;
+  }
+  if (net.isIP(clean) === 6) {
+    const h = expandIpv6ToHextets(clean);
+    if (!h) return true;
+    // AWS IPv6 IMDS: fd00:ec2::254
+    if (
+      h[0] === 0xfd00 &&
+      h[1] === 0x0ec2 &&
+      h[2] === 0 &&
+      h[3] === 0 &&
+      h[4] === 0 &&
+      h[5] === 0 &&
+      h[6] === 0 &&
+      h[7] === 0x0254
+    ) {
+      return true;
+    }
+    // IPv4-mapped / IPv4-compatible 169.254.169.254
+    if (
+      h[0] === 0 &&
+      h[1] === 0 &&
+      h[2] === 0 &&
+      h[3] === 0 &&
+      h[4] === 0 &&
+      (h[5] === 0 || h[5] === 0xffff) &&
+      h[6] === 0xa9fe &&
+      h[7] === 0xa9fe
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Crea una función lookup fijada a la IP previamente validada (evita DNS Rebinding / TOCTOU).
+ */
+export function createPinnedLookup(expectedHost: string, address: string, family: 4 | 6) {
+  const normExpected = expectedHost.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  return (
+    hostname: string,
+    options: any,
+    callback?: (err: NodeJS.ErrnoException | null, addr: any, fam?: number) => void
+  ) => {
+    const cb = typeof options === 'function' ? options : callback;
+    const opts = typeof options === 'object' && options !== null ? options : {};
+    if (typeof cb !== 'function') return;
+
+    const clean = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+    if (clean !== normExpected) {
+      cb(new Error('Resolución DNS inesperada bloqueada por seguridad (anti-rebinding).'), '');
+      return;
+    }
+    if (opts.all) {
+      cb(null, [{ address, family }]);
+      return;
+    }
+    cb(null, address, family);
+  };
 }
 
 /**
@@ -108,11 +257,12 @@ export function isSafeSmtpHost(host: string): boolean {
 
 /**
  * Resuelve DNS y valida que el host externo no apunte a direcciones privadas o metadatos cloud.
+ * Devuelve la IP validada para fijarla en la conexión y prevenir DNS Rebinding.
  */
 export async function assertSafeExternalHost(
   host: string,
   options: { allowLocalInDev?: boolean } = {}
-): Promise<void> {
+): Promise<ResolvedExternalHost> {
   const cleanHost = String(host || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
   if (!cleanHost) {
     throw new Error('El servidor especificado no es válido.');
@@ -122,7 +272,7 @@ export async function assertSafeExternalHost(
     throw new Error('El servidor especificado está bloqueado por seguridad.');
   }
 
-  const isProd = process.env.NODE_ENV === 'production';
+  const isProd = isProdEnv();
   const allowLocal = Boolean(options.allowLocalInDev && !isProd);
 
   if (!allowLocal) {
@@ -137,11 +287,16 @@ export async function assertSafeExternalHost(
   }
 
   // Si ya es una IP literal
-  if (net.isIP(cleanHost) !== 0) {
-    if (cleanHost === '169.254.169.254' || (!allowLocal && isPrivateOrReservedIp(cleanHost))) {
+  const literalVersion = net.isIP(cleanHost);
+  if (literalVersion !== 0) {
+    if (isMetadataHostname(cleanHost) || (!allowLocal && isPrivateOrReservedIp(cleanHost))) {
       throw new Error('La dirección IP especificada está restringida por seguridad.');
     }
-    return;
+    return {
+      address: cleanHost,
+      family: literalVersion === 6 ? 6 : 4,
+      hostname: cleanHost,
+    };
   }
 
   // Resolución DNS para evitar bypass mediante dominios que apunten a IPs privadas/internas
@@ -152,13 +307,20 @@ export async function assertSafeExternalHost(
 
   for (const addr of records) {
     const ip = String(addr.address || '').toLowerCase();
-    if (ip === '169.254.169.254' || ip.endsWith('169.254.169.254')) {
+    if (isMetadataHostname(ip)) {
       throw new Error('El servidor resuelve a una dirección de metadatos bloqueada por seguridad.');
     }
     if (!allowLocal && isPrivateOrReservedIp(ip)) {
       throw new Error('El servidor resuelve a una dirección de red privada o restringida por seguridad.');
     }
   }
+
+  const chosen = records[0];
+  return {
+    address: chosen.address,
+    family: chosen.family === 6 ? 6 : 4,
+    hostname: cleanHost,
+  };
 }
 
 /**
@@ -180,7 +342,7 @@ export function isSafeAiBaseUrl(rawUrl: string): boolean {
       return false;
     }
 
-    const isProd = process.env.NODE_ENV === 'production';
+    const isProd = isProdEnv();
     const isLocalHost =
       hostname === 'localhost' ||
       hostname === '127.0.0.1' ||
@@ -189,6 +351,7 @@ export function isSafeAiBaseUrl(rawUrl: string): boolean {
 
     if (isProd) {
       if (parsed.protocol !== 'https:') return false;
+      if (parsed.port && parsed.port !== '443') return false;
       if (isLocalHost || hostname.endsWith('.local') || hostname.endsWith('.internal')) return false;
       if (net.isIP(hostname) !== 0 && isPrivateOrReservedIp(hostname)) return false;
     } else if (net.isIP(hostname) !== 0) {
@@ -205,22 +368,28 @@ export function isSafeAiBaseUrl(rawUrl: string): boolean {
 /**
  * Resuelve DNS de una URL base de IA y rechaza IPs privadas/reservadas en producción
  * o endpoints de metadatos cloud en cualquier entorno.
+ * Devuelve la IP validada para fijarla en la petición HTTPS/HTTP y evitar DNS Rebinding.
  */
-export async function assertSafeAiBaseUrl(rawUrl: string): Promise<void> {
-  if (!rawUrl || !rawUrl.trim()) return;
+export async function assertSafeAiBaseUrl(rawUrl: string): Promise<ResolvedExternalHost | null> {
+  if (!rawUrl || !rawUrl.trim()) return null;
   if (!isSafeAiBaseUrl(rawUrl)) {
     throw new Error('La URL base configurada no es válida o está bloqueada por seguridad.');
   }
 
   const parsed = new URL(rawUrl.trim());
   const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  const isProd = process.env.NODE_ENV === 'production';
+  const isProd = isProdEnv();
 
-  if (net.isIP(hostname) !== 0) {
-    if (hostname === '169.254.169.254' || (isProd && isPrivateOrReservedIp(hostname))) {
+  const literalVersion = net.isIP(hostname);
+  if (literalVersion !== 0) {
+    if (isMetadataHostname(hostname) || (isProd && isPrivateOrReservedIp(hostname))) {
       throw new Error('La URL base apunta a una dirección restringida por seguridad.');
     }
-    return;
+    return {
+      address: hostname,
+      family: literalVersion === 6 ? 6 : 4,
+      hostname,
+    };
   }
 
   const records = await dns.lookup(hostname, { all: true, verbatim: true });
@@ -230,11 +399,18 @@ export async function assertSafeAiBaseUrl(rawUrl: string): Promise<void> {
 
   for (const addr of records) {
     const ip = String(addr.address || '').toLowerCase();
-    if (ip === '169.254.169.254' || ip.endsWith('169.254.169.254')) {
+    if (isMetadataHostname(ip)) {
       throw new Error('La URL base resuelve a una dirección de metadatos bloqueada por seguridad.');
     }
     if (isProd && isPrivateOrReservedIp(ip)) {
       throw new Error('La URL base resuelve a una dirección de red privada o restringida por seguridad.');
     }
   }
+
+  const chosen = records[0];
+  return {
+    address: chosen.address,
+    family: chosen.family === 6 ? 6 : 4,
+    hostname,
+  };
 }

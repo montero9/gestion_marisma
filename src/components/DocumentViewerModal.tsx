@@ -31,6 +31,30 @@ interface DocumentViewerModalProps {
   document: DocumentToView | null;
 }
 
+const SAFE_INLINE_DATA_RE = /^data:(application\/pdf|image\/(png|jpeg|jpg|webp));base64,[A-Za-z0-9+/=]+$/i;
+const SAFE_INTERNAL_DOC_PATH_RE = /^\/uploads\/documents\/[a-zA-Z0-9._-]+$/;
+
+function isSafeViewerUrl(url: string): boolean {
+  const trimmed = String(url || '').trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('blob:')) return true;
+  if (SAFE_INLINE_DATA_RE.test(trimmed)) return true;
+  const cleanPath = trimmed.split('?')[0];
+  return !cleanPath.includes('..') && SAFE_INTERNAL_DOC_PATH_RE.test(cleanPath);
+}
+
+function dataUrlToBlob(dataUrl: string): Blob | null {
+  const match = dataUrl.match(/^data:([^;]+);base64,([A-Za-z0-9+/=]+)$/i);
+  if (!match) return null;
+  const mime = match[1].toLowerCase();
+  const binary = window.atob(match[2]);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
+}
+
 export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
   isOpen,
   onClose,
@@ -76,7 +100,26 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
     let createdUrl: string | null = null;
 
     if (doc.fileData) {
-      setBlobUrl(doc.fileData);
+      if (!SAFE_INLINE_DATA_RE.test(doc.fileData.trim())) {
+        setBlobUrl(null);
+        setLoadError('Formato de documento no permitido por seguridad.');
+        setIsLoading(false);
+        return;
+      }
+      // Convertir PDFs/imágenes inline a Blob URL para evitar depender de data: en frame-src
+      if (doc.fileData.trim().toLowerCase().startsWith('data:application/pdf')) {
+        const pdfBlob = dataUrlToBlob(doc.fileData.trim());
+        if (pdfBlob) {
+          createdUrl = URL.createObjectURL(pdfBlob);
+          setBlobUrl(createdUrl);
+          setIsLoading(false);
+          setLoadError(null);
+          return () => {
+            if (createdUrl) URL.revokeObjectURL(createdUrl);
+          };
+        }
+      }
+      setBlobUrl(doc.fileData.trim());
       setIsLoading(false);
       setLoadError(null);
       return;
@@ -123,9 +166,8 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
 
   if (!isOpen || !doc) return null;
 
-  const resolvedUrl = doc.fileData || '';
-
-  const activeUrl = blobUrl || resolvedUrl;
+  const rawActiveUrl = blobUrl || '';
+  const activeUrl = isSafeViewerUrl(rawActiveUrl) ? rawActiveUrl : '';
 
   const filename = (doc.nombre || '').toLowerCase();
   const urlLower = (doc.url || '').toLowerCase();
@@ -134,13 +176,12 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
     urlLower.endsWith('.pdf') ||
     urlLower.includes('.pdf?') ||
     doc.tipo?.toLowerCase().includes('pdf') ||
-    doc.fileData?.startsWith('data:application/pdf');
+    doc.fileData?.toLowerCase().startsWith('data:application/pdf');
   const isImage =
     filename.endsWith('.jpg') ||
     filename.endsWith('.jpeg') ||
     filename.endsWith('.png') ||
     filename.endsWith('.webp') ||
-    filename.endsWith('.svg') ||
     urlLower.endsWith('.jpg') ||
     urlLower.endsWith('.jpeg') ||
     urlLower.endsWith('.png') ||
@@ -148,13 +189,14 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
     urlLower.includes('.jpg?') ||
     urlLower.includes('.jpeg?') ||
     urlLower.includes('.png?') ||
-    doc.fileData?.startsWith('data:image/');
+    /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(doc.fileData || '');
 
   const handleDownload = () => {
-    if (activeUrl) {
+    if (activeUrl && isSafeViewerUrl(activeUrl)) {
       const a = window.document.createElement('a');
       a.href = activeUrl;
       a.download = doc.nombre;
+      a.rel = 'noopener noreferrer';
       a.click();
     } else if (doc.url) {
       void apiClient.downloadDocumentSecurely(doc.url, doc.nombre).catch((err) => {
@@ -164,25 +206,13 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
     }
   };
 
-  const isSafeViewerUrl = (url: string): boolean => {
-    const trimmed = url.trim();
-    if (!trimmed) return false;
-    return (
-      trimmed.startsWith('blob:') ||
-      trimmed.startsWith('data:image/') ||
-      (trimmed.startsWith('/') && !trimmed.startsWith('//')) ||
-      trimmed.startsWith('https://') ||
-      trimmed.startsWith('http://localhost') ||
-      trimmed.startsWith('http://127.0.0.1')
-    );
-  };
-
   const handlePrint = () => {
     if (!activeUrl || !isSafeViewerUrl(activeUrl)) return;
 
     if (isImage) {
       const printWindow = window.open('', '_blank');
       if (printWindow) {
+        printWindow.opener = null;
         const printDoc = printWindow.document;
         printDoc.title = doc.nombre || 'Documento';
         printDoc.body.innerHTML = '';
@@ -366,7 +396,7 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
                   <a
                     href={activeUrl}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
                   >
                     <ExternalLink className="w-4 h-4" />

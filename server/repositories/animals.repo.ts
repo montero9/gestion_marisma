@@ -6,6 +6,7 @@ import {
   toUpperNullable,
   normalizeCapa,
   extractStorageFilename,
+  sanitizeAnimalDocuments,
   fetchAllPages,
   resolveOwnerIdByName,
 } from './helpers.js';
@@ -41,8 +42,9 @@ export const animalsRepo = {
         .map((d) => extractStorageFilename(d?.url))
         .filter(Boolean)
     );
+    const sanitizedDocs = sanitizeAnimalDocuments(animal.documentos);
     const nextDocFiles = new Set(
-      (animal.documentos || [])
+      sanitizedDocs
         .map((d) => extractStorageFilename(d?.url))
         .filter(Boolean)
     );
@@ -91,7 +93,7 @@ export const animalsRepo = {
       es_plaza_vacante: animal.esPlazaVacante ? 1 : 0,
       animal_anterior_id: animal.animalAnteriorId || null,
       rastra_json: normalizedRastra ? JSON.stringify(normalizedRastra) : null,
-      documentos_json: JSON.stringify(animal.documentos || []),
+      documentos_json: JSON.stringify(sanitizedDocs),
       anotaciones_json: JSON.stringify(normalizedAnotaciones),
       creado_en: animal.creadoEn || new Date().toISOString(),
       actualizado_en: new Date().toISOString(),

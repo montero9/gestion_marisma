@@ -1,8 +1,12 @@
+import http from 'node:http';
+import https from 'node:https';
 import { dataAdapter } from '../dataAdapter.js';
 import { encryptPassword, decryptPassword } from './emailService.js';
 import {
   isSafeAiBaseUrl,
   assertSafeAiBaseUrl,
+  createPinnedLookup,
+  type ResolvedExternalHost,
 } from './networkSafety.js';
 import {
   AnimalType,
@@ -74,26 +78,119 @@ export async function getPigganAiConfig(): Promise<PigganAiConfig> {
 }
 
 export async function savePigganAiConfig(input: Partial<PigganAiConfig>): Promise<void> {
+  const stored = await getPigganAiConfig();
+  const nextProvider = input.provider !== undefined ? input.provider : stored.provider;
+  if (!['gemini', 'openai', 'anthropic', 'openai_compatible'].includes(nextProvider)) {
+    throw new Error('Proveedor de IA no válido.');
+  }
+
+  const nextBaseUrl =
+    input.baseUrl !== undefined ? input.baseUrl.trim() : (stored.baseUrl || '').trim();
+  if (nextBaseUrl && !isSafeAiBaseUrl(nextBaseUrl)) {
+    throw new Error('La URL base de la API de IA no es válida o no está permitida por seguridad.');
+  }
+
+  const hasExplicitNewKey = Boolean(
+    input.apiKey &&
+    input.apiKey !== '••••••••' &&
+    input.apiKey !== '********'
+  );
+  const destinationChanged =
+    nextProvider !== stored.provider || nextBaseUrl !== (stored.baseUrl || '').trim();
+
+  if (destinationChanged && !hasExplicitNewKey && stored.apiKey) {
+    const err: any = new Error(
+      'Por seguridad, debe introducir nuevamente la API Key al cambiar la URL base o el proveedor de IA.'
+    );
+    err.statusCode = 400;
+    throw err;
+  }
+
   if (input.provider !== undefined) {
-    if (!['gemini', 'openai', 'anthropic', 'openai_compatible'].includes(input.provider)) {
-      throw new Error('Proveedor de IA no válido.');
-    }
     await dataAdapter.setSetting(PIGGAN_SETTING_KEYS.PROVIDER, input.provider);
   }
   if (input.model !== undefined) {
     await dataAdapter.setSetting(PIGGAN_SETTING_KEYS.MODEL, input.model.trim());
   }
   if (input.baseUrl !== undefined) {
-    const cleanUrl = input.baseUrl.trim();
-    if (cleanUrl && !isSafeAiBaseUrl(cleanUrl)) {
-      throw new Error('La URL base de la API de IA no es válida o no está permitida por seguridad.');
-    }
-    await dataAdapter.setSetting(PIGGAN_SETTING_KEYS.BASE_URL, cleanUrl);
+    await dataAdapter.setSetting(PIGGAN_SETTING_KEYS.BASE_URL, nextBaseUrl);
   }
-  if (input.apiKey && input.apiKey !== '••••••••' && input.apiKey !== '********') {
-    const encrypted = encryptPassword(input.apiKey.trim());
+  if (hasExplicitNewKey) {
+    const encrypted = encryptPassword(input.apiKey!.trim());
     await dataAdapter.setSetting(PIGGAN_SETTING_KEYS.API_KEY, encrypted);
   }
+}
+
+/**
+ * Ejecuta un POST JSON fijando la IP previamente validada (anti DNS Rebinding)
+ * y bloqueando redirecciones 3xx.
+ */
+async function pinnedPostJson(
+  endpointUrl: string,
+  headers: Record<string, string>,
+  payload: unknown,
+  timeoutMs: number,
+  pinned: ResolvedExternalHost
+): Promise<{ status: number; ok: boolean; bodyText: string }> {
+  const parsed = new URL(endpointUrl);
+  const isHttps = parsed.protocol === 'https:';
+  const bodyBuf = Buffer.from(JSON.stringify(payload), 'utf8');
+  const transport = isHttps ? https : http;
+
+  return new Promise((resolve, reject) => {
+    const req = transport.request(
+      {
+        protocol: parsed.protocol,
+        hostname: parsed.hostname,
+        port: parsed.port || (isHttps ? 443 : 80),
+        path: `${parsed.pathname}${parsed.search}`,
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Length': String(bodyBuf.length),
+        },
+        lookup: createPinnedLookup(pinned.hostname, pinned.address, pinned.family) as any,
+        ...(isHttps ? { servername: parsed.hostname.replace(/^\[|\]$/g, '') } : {}),
+        timeout: timeoutMs,
+      },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        if (status >= 300 && status < 400) {
+          res.resume();
+          reject(new Error('Redirección HTTP bloqueada por seguridad en proveedor IA.'));
+          return;
+        }
+        const chunks: Buffer[] = [];
+        let total = 0;
+        const maxResponseBytes = 10 * 1024 * 1024;
+        res.on('data', (chunk: Buffer) => {
+          total += chunk.length;
+          if (total > maxResponseBytes) {
+            req.destroy(new Error('La respuesta del proveedor IA excede el tamaño máximo permitido.'));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on('end', () => {
+          resolve({
+            status,
+            ok: status >= 200 && status < 300,
+            bodyText: Buffer.concat(chunks).toString('utf8'),
+          });
+        });
+        res.on('error', reject);
+      }
+    );
+
+    req.on('timeout', () => {
+      const timeoutErr: any = new Error('Tiempo de espera agotado al contactar el proveedor de IA.');
+      timeoutErr.name = 'TimeoutError';
+      req.destroy(timeoutErr);
+    });
+    req.on('error', reject);
+    req.write(bodyBuf);
+    req.end();
+  });
 }
 
 /**
@@ -164,29 +261,34 @@ async function callGemini(
     generationConfig.maxOutputTokens = maxOutputTokens;
   }
 
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    redirect: 'error',
-    headers: {
+  const pinned = await assertSafeAiBaseUrl(endpoint);
+  if (!pinned) {
+    throw new Error('No se pudo validar el destino de Gemini.');
+  }
+
+  const response = await pinnedPostJson(
+    endpoint,
+    {
       'Content-Type': 'application/json',
       'x-goog-api-key': config.apiKey,
     },
-    body: JSON.stringify({
+    {
       systemInstruction: {
         parts: [{ text: systemPrompt }],
       },
       contents,
       generationConfig,
-    }),
-    signal: AbortSignal.timeout(85000),
-  });
+    },
+    85000,
+    pinned
+  );
 
   if (!response.ok) {
-    const errBody = await response.text().catch(() => '');
-    throw new Error(`Error Gemini (${response.status}): ${errBody.slice(0, 350)}`);
+    console.error(`[PIGGAN Gemini HTTP ${response.status}]:`, response.bodyText.slice(0, 500));
+    throw new Error(`Error comunicando con Gemini (HTTP ${response.status}).`);
   }
 
-  const data: any = await response.json();
+  const data: any = JSON.parse(response.bodyText);
   const text = data?.candidates?.[0]?.content?.parts
     ?.map((p: any) => p.text || '')
     .join('\n')
@@ -240,6 +342,11 @@ async function callOpenAiStyle(
     .filter((m) => m.content && m.content.trim())
     .map((m) => ({ role: m.role, content: m.content.trim() }));
 
+  const pinned = await assertSafeAiBaseUrl(endpoint);
+  if (!pinned) {
+    throw new Error('No se pudo validar el destino OpenAI/Compatible.');
+  }
+
   const doRequest = async (withJsonFormat: boolean) => {
     const bodyPayload: any = {
       model,
@@ -256,13 +363,7 @@ async function callOpenAiStyle(
     if (withJsonFormat) {
       bodyPayload.response_format = { type: 'json_object' };
     }
-    return fetch(endpoint, {
-      method: 'POST',
-      redirect: 'error',
-      headers,
-      body: JSON.stringify(bodyPayload),
-      signal: AbortSignal.timeout(85000),
-    });
+    return pinnedPostJson(endpoint, headers, bodyPayload, 85000, pinned);
   };
 
   let response = await doRequest(jsonMode);
@@ -272,11 +373,11 @@ async function callOpenAiStyle(
   }
 
   if (!response.ok) {
-    const errBody = await response.text().catch(() => '');
-    throw new Error(`Error API OpenAI/Compatible (${response.status}): ${errBody.slice(0, 350)}`);
+    console.error(`[PIGGAN OpenAI/Compatible HTTP ${response.status}]:`, response.bodyText.slice(0, 500));
+    throw new Error(`Error comunicando con API OpenAI/Compatible (HTTP ${response.status}).`);
   }
 
-  const data: any = await response.json();
+  const data: any = JSON.parse(response.bodyText);
   const content = data?.choices?.[0]?.message?.content;
   if (!content) {
     throw new Error('El proveedor OpenAI/Compatible devolvió una respuesta vacía.');
@@ -314,30 +415,35 @@ async function callAnthropic(
     .map((m) => ({ role: m.role, content: m.content.trim() }));
   cleanMessages.push({ role: 'user', content: contentBlocks });
 
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    redirect: 'error',
-    headers: {
+  const pinned = await assertSafeAiBaseUrl(endpoint);
+  if (!pinned) {
+    throw new Error('No se pudo validar el destino de Anthropic.');
+  }
+
+  const response = await pinnedPostJson(
+    endpoint,
+    {
       'Content-Type': 'application/json',
       'x-api-key': config.apiKey,
       'anthropic-version': '2023-06-01',
     },
-    body: JSON.stringify({
+    {
       model,
       max_tokens: maxOutputTokens || 8192,
       temperature,
       system: systemPrompt,
       messages: cleanMessages,
-    }),
-    signal: AbortSignal.timeout(85000),
-  });
+    },
+    85000,
+    pinned
+  );
 
   if (!response.ok) {
-    const errBody = await response.text().catch(() => '');
-    throw new Error(`Error Anthropic (${response.status}): ${errBody.slice(0, 350)}`);
+    console.error(`[PIGGAN Anthropic HTTP ${response.status}]:`, response.bodyText.slice(0, 500));
+    throw new Error(`Error comunicando con Anthropic (HTTP ${response.status}).`);
   }
 
-  const data: any = await response.json();
+  const data: any = JSON.parse(response.bodyText);
   const text = (data?.content || [])
     .filter((b: any) => b.type === 'text')
     .map((b: any) => b.text || '')

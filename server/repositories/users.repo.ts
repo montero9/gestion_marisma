@@ -121,6 +121,28 @@ export const usersRepo = {
 
     for (const attemptKey of cleanKeys) {
       try {
+        // Intentar incremento atómico vía RPC SQL (si está desplegada en Supabase)
+        const { error: rpcError } = await supabase.rpc('rpc_record_failed_login', {
+          p_attempt_key: attemptKey,
+          p_max_attempts: maxFailedAttempts,
+          p_window_seconds: Math.round(windowMs / 1000),
+          p_block_seconds: Math.round(blockDurationMs / 1000),
+        });
+        if (!rpcError) continue;
+
+        const errCode = (rpcError as any)?.code || '';
+        const errMsg = String(rpcError.message || '');
+        const rpcMissing =
+          errCode === 'PGRST202' ||
+          errCode === '42883' ||
+          /could not find the function|does not exist/i.test(errMsg);
+
+        if (!rpcMissing) {
+          console.warn('[LoginLimit] Error en rpc_record_failed_login:', errMsg);
+          continue;
+        }
+
+        // Fallback compatible mientras la RPC opcional no exista en la BD
         const { data: existing } = await supabase
           .from('login_attempts')
           .select('failed_count, window_start')

@@ -10,6 +10,19 @@ import {
   EntradaAnimal,
 } from '../src/types/marisma.js';
 
+function safeParseJsonObject(raw: unknown): any {
+  if (!raw) return null;
+  if (typeof raw === 'object') return raw;
+  if (typeof raw === 'string') {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 export function mapAnimalRow(row: any): Animal {
   return {
     id: row.id,
@@ -31,9 +44,9 @@ export function mapAnimalRow(row: any): Animal {
     esSemental: Boolean(row.es_semental),
     esPlazaVacante: Boolean(row.es_plaza_vacante),
     animalAnteriorId: row.animal_anterior_id || undefined,
-    rastra: row.rastra_json ? (typeof row.rastra_json === 'string' ? JSON.parse(row.rastra_json) : row.rastra_json) : null,
-    documentos: row.documentos_json ? (typeof row.documentos_json === 'string' ? JSON.parse(row.documentos_json) : row.documentos_json) : [],
-    anotaciones: row.anotaciones_json ? (typeof row.anotaciones_json === 'string' ? JSON.parse(row.anotaciones_json) : row.anotaciones_json) : [],
+    rastra: safeParseJsonObject(row.rastra_json),
+    documentos: parseJsonArray(row.documentos_json),
+    anotaciones: parseJsonArray(row.anotaciones_json),
     creadoEn: row.creado_en,
     actualizadoEn: row.actualizado_en,
   };

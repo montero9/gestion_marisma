@@ -1,8 +1,9 @@
+import crypto from 'node:crypto';
 import type { Express } from 'express';
 import { dataAdapter } from '../dataAdapter.js';
 import type { Animal, Movement, Stallion } from '../../src/types/marisma.js';
 import type { AuthenticatedRequest } from '../auth.js';
-import { auditLog } from '../utils/routeHelpers.js';
+import { auditLog, sendSafeError } from '../utils/routeHelpers.js';
 
 export function registerMovementsRoutes(app: Express) {
 app.get('/api/movements', async (req, res) => {
@@ -11,7 +12,7 @@ app.get('/api/movements', async (req, res) => {
     const movements = await dataAdapter.getMovements(campana);
     res.json(movements);
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error consultando los movimientos');
   }
 });
 
@@ -90,28 +91,56 @@ function applyLatestMovementToTarget(target: MovementTarget, latestMovement?: Mo
 
 app.post('/api/movements', async (req: AuthenticatedRequest, res) => {
   try {
-    const m: Movement = req.body;
-    m.id = m.id || `mov-${Date.now()}`;
+    const incoming = req.body || {};
+    const { animalId, tipoMovimiento, fecha, motivo } = incoming;
+    if (typeof animalId !== 'string' || !animalId.trim()) {
+      return res.status(400).json({ error: 'El identificador del animal o semental es obligatorio.' });
+    }
+    if (tipoMovimiento !== 'ENTRADA' && tipoMovimiento !== 'SALIDA') {
+      return res.status(400).json({ error: 'El tipo de movimiento debe ser ENTRADA o SALIDA.' });
+    }
+    if (typeof fecha !== 'string' || !fecha.trim()) {
+      return res.status(400).json({ error: 'La fecha del movimiento es obligatoria.' });
+    }
+    if (typeof motivo !== 'string' || !motivo.trim()) {
+      return res.status(400).json({ error: 'El motivo del movimiento es obligatorio.' });
+    }
 
-    const target = await resolveMovementTarget(m.animalId);
+    const target = await resolveMovementTarget(animalId.trim());
     if (!target) return res.status(404).json({ error: 'El animal o semental indicado no existe' });
 
+    // Generar siempre el ID en servidor e insertar (nunca upsert) para proteger el histórico
+    const m: Movement = {
+      ...incoming,
+      id: `mov-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`,
+      animalId: animalId.trim(),
+      tipoMovimiento,
+      fecha: fecha.trim(),
+      motivo: motivo.trim() as Movement['motivo'],
+    };
+
     if (target.kind === 'ANIMAL') {
-      if (m.tipoAnimal === 'BOVINO') m.nombreAnimal = '';
+      if (target.animal.tipo === 'BOVINO') m.nombreAnimal = '';
+      m.tipoAnimal = target.animal.tipo;
       m.campana = target.animal.campana;
       m.identificacion1 = target.animal.identificacion1;
+      m.plazaNumero = m.plazaNumero || target.animal.plazaNumero;
+      m.propietario = m.propietario || target.animal.propietario;
     } else {
       m.campana = target.stallion.campana;
       m.identificacion1 = target.stallion.identificacionChip;
       m.tipoAnimal = target.stallion.tipo;
       m.plazaNumero = target.stallion.plazaNumero || m.plazaNumero || '';
       m.nombreAnimal = target.stallion.nombre;
+      m.propietario = m.propietario || target.stallion.propietario;
       m.liberarPlaza = false;
     }
 
-    const savedMovement = await dataAdapter.saveMovement(m);
+    const savedMovement = await dataAdapter.createMovement(m);
 
-    applyLatestMovementToTarget(target, savedMovement);
+    // Recalcular el estado desde el movimiento cronológicamente más reciente
+    const sortedMovements = await getTargetMovementsSorted(target);
+    applyLatestMovementToTarget(target, sortedMovements[0] || savedMovement);
     if (target.kind === 'ANIMAL') {
       await dataAdapter.saveAnimal(target.animal);
     } else {
@@ -129,8 +158,7 @@ app.post('/api/movements', async (req: AuthenticatedRequest, res) => {
 
     res.status(201).json(savedMovement);
   } catch (error: any) {
-    console.error('Error en POST /api/movements:', error);
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error registrando el movimiento');
   }
 });
 
@@ -212,8 +240,7 @@ app.put('/api/movements/:id', async (req: AuthenticatedRequest, res) => {
 
     res.json(saved);
   } catch (error: any) {
-    console.error('Error en PUT /api/movements/:id:', error);
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error actualizando el movimiento');
   }
 });
 
@@ -272,8 +299,7 @@ app.delete('/api/movements/:id', async (req: AuthenticatedRequest, res) => {
 
     res.json({ success: true, id: existingMov.id });
   } catch (error: any) {
-    console.error('Error en DELETE /api/movements/:id:', error);
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error eliminando el movimiento');
   }
 });
 

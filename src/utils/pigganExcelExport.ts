@@ -1,19 +1,10 @@
 import JSZip from 'jszip';
+import { escapeSpreadsheetXml } from './spreadsheetSafety';
 
 export type ExcelCellValue = string | number | boolean | undefined | null;
 
-function sanitizeXmlText(str: string): string {
-  // Eliminar caracteres de control inválidos en XML 1.0
-  return str.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '');
-}
-
 function escapeXml(str: string): string {
-  return sanitizeXmlText(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
+  return escapeSpreadsheetXml(str);
 }
 
 function colIndexToLetters(index: number): string {

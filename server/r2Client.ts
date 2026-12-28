@@ -219,14 +219,21 @@ export async function listR2Objects(
 export async function getPresignedUploadUrl(
   key: string,
   contentType: string,
-  expiresIn = 300
+  expiresIn = 300,
+  contentLength?: number
 ): Promise<string> {
+  const validContentLength =
+    typeof contentLength === 'number' && Number.isInteger(contentLength) && contentLength > 0
+      ? contentLength
+      : undefined;
+
   return getSignedUrl(
     r2Client,
     new PutObjectCommand({
       Bucket: R2_BUCKET_NAME,
       Key: key,
       ContentType: contentType,
+      ...(validContentLength !== undefined ? { ContentLength: validContentLength } : {}),
     }),
     { expiresIn }
   );

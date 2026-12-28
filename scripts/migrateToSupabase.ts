@@ -6,8 +6,11 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const SUPABASE_URL = process.env.SUPABASE_URL || 'https://gowdixuenmfmvxdnlgpw.supabase.co';
-const SUPABASE_SECRET_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim();
+const SUPABASE_SECRET_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
+if (!SUPABASE_URL || !SUPABASE_SECRET_KEY) {
+  throw new Error('Define SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY en las variables de entorno antes de ejecutar la migración.');
+}
 
 const dbPath = path.resolve(__dirname, '..', 'data', 'marisma.db');
 const db = new DatabaseSync(dbPath);

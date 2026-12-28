@@ -3,6 +3,7 @@ import type express from 'express';
 import { dataAdapter } from '../dataAdapter.js';
 import { getR2EndpointOrigin } from '../r2Client.js';
 import { clearAuthCookie, requireAuth, type AuthenticatedRequest } from '../auth.js';
+import { isProductionEnv, sendSafeError } from '../utils/routeHelpers.js';
 
 const configuredOrigins = new Set(
   (process.env.CORS_ORIGIN || '').split(',').map((origin) => origin.trim()).filter(Boolean)
@@ -21,10 +22,11 @@ export function securityHeadersMiddleware(
   res: express.Response,
   next: express.NextFunction
 ) {
+  const isProd = isProductionEnv();
   // En Vercel / Cloudflare el proxy maneja HTTPS en el Edge. Evitar llamar a req.secure directamente.
   // Redirigir siempre hacia el origen canónico (no confiar en req.headers.host sin validar).
   const proto = req.headers['x-forwarded-proto'];
-  if (process.env.NODE_ENV === 'production' && proto === 'http') {
+  if (isProd && proto === 'http') {
     const safePath = typeof req.url === 'string' && req.url.startsWith('/') && !req.url.startsWith('//')
       ? req.url
       : '/';
@@ -32,28 +34,30 @@ export function securityHeadersMiddleware(
   }
 
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  if (process.env.NODE_ENV === 'production') {
+  if (isProd) {
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
-  res.setHeader('X-XSS-Protection', '1; mode=block');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-  
-  const scriptSrc = process.env.NODE_ENV === 'production'
-    ? "script-src 'self'"
-    : "script-src 'self' 'unsafe-inline' 'unsafe-eval'";
-
-  const frameAncestors = process.env.NODE_ENV === 'production'
-    ? "frame-ancestors 'self';"
-    : "frame-ancestors 'self' http://localhost:* http://127.0.0.1:*;";
 
   const r2Origin = getR2EndpointOrigin();
-  const r2Wildcard = 'https://*.r2.cloudflarestorage.com';
-  res.setHeader(
-    'Content-Security-Policy',
-    `default-src 'self'; ${scriptSrc}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: ${r2Wildcard} ${r2Origin}; font-src 'self' data:; frame-src 'self' blob: data: http://localhost:* http://127.0.0.1:* ${r2Wildcard} ${r2Origin}; object-src 'self' blob: data: ${r2Wildcard} ${r2Origin}; ${frameAncestors} connect-src 'self' http://localhost:* http://127.0.0.1:* https://*.supabase.co ${r2Wildcard} ${r2Origin} ws: wss:;`
-  );
+  const safeR2Origin =
+    r2Origin && !r2Origin.includes('*')
+      ? r2Origin
+      : 'https://3da1ce06b8e33c3d3615db4ac35fd27d.r2.cloudflarestorage.com';
+
+  if (isProd) {
+    res.setHeader(
+      'Content-Security-Policy',
+      `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${safeR2Origin}; font-src 'self' data:; worker-src 'self' blob:; frame-src 'self' blob: ${safeR2Origin}; object-src 'self' blob: ${safeR2Origin}; connect-src 'self' ${safeR2Origin}; base-uri 'self'; form-action 'self'; frame-ancestors 'self'`
+    );
+  } else {
+    res.setHeader(
+      'Content-Security-Policy',
+      `default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: ${safeR2Origin}; font-src 'self' data:; worker-src 'self' blob:; frame-src 'self' blob: data: http://localhost:* http://127.0.0.1:* ${safeR2Origin}; object-src 'self' blob: data: ${safeR2Origin}; frame-ancestors 'self' http://localhost:* http://127.0.0.1:*; connect-src 'self' http://localhost:* http://127.0.0.1:* ${safeR2Origin} ws: wss:; base-uri 'self'; form-action 'self'`
+    );
+  }
 
   next();
 }
@@ -152,7 +156,7 @@ export function requireActiveAuth(req: AuthenticatedRequest, res: express.Respon
       req.user = { id: user.id, username: user.username, rol: user.rol, tv: dbTokenVersion };
       next();
     } catch (err: any) {
-      res.status(500).json({ error: 'Error validando sesión: ' + err.message });
+      return sendSafeError(res, err, 'Error validando sesión');
     }
   });
 }

@@ -16,6 +16,8 @@ import {
   toUpperNullable,
   normalizeCapa,
   extractStorageFilename,
+  isSafeDocumentUrl,
+  sanitizeAnimalDocuments,
   fetchAllPages,
   upsertInBatches,
 } from './helpers.js';
@@ -545,6 +547,44 @@ export const campaignsAndBackupRepo = {
       counts.owners = rows.length;
     }
 
+    const parseSafeDocsJson = (rawJson: unknown, fallbackArr: unknown): string => {
+      if (typeof rawJson === 'string') {
+        try {
+          return JSON.stringify(sanitizeAnimalDocuments(JSON.parse(rawJson)));
+        } catch {
+          return JSON.stringify([]);
+        }
+      }
+      return JSON.stringify(sanitizeAnimalDocuments(fallbackArr));
+    };
+
+    const parseSafeNotesJson = (rawJson: unknown, fallbackArr: any[]): string => {
+      if (typeof rawJson === 'string') {
+        try {
+          const parsed = JSON.parse(rawJson);
+          if (Array.isArray(parsed)) {
+            return JSON.stringify(parsed.map((a: any) => ({ ...a, texto: toUpperClean(a?.texto) })));
+          }
+          return JSON.stringify([]);
+        } catch {
+          return JSON.stringify([]);
+        }
+      }
+      return JSON.stringify(fallbackArr.map((a: any) => ({ ...a, texto: toUpperClean(a?.texto) })));
+    };
+
+    const parseSafeRastraJson = (rawJson: unknown, fallbackObj: any): string | null => {
+      if (typeof rawJson === 'string') {
+        try {
+          const parsed = JSON.parse(rawJson);
+          return parsed && typeof parsed === 'object' ? JSON.stringify(parsed) : null;
+        } catch {
+          return null;
+        }
+      }
+      return fallbackObj ? JSON.stringify(fallbackObj) : null;
+    };
+
     // 4. Sementales (en lotes)
     if (Array.isArray(backupData.stallions)) {
       const rows = backupData.stallions
@@ -572,14 +612,8 @@ export const campaignsAndBackupRepo = {
             numero_yeguas_cubiertas: s.numeroYeguasCubiertas ?? s.numero_yeguas_cubiertas ?? 0,
             zona_marisma: toUpperClean(s.zonaMarisma ?? s.zona_marisma),
             observaciones: toUpperClean(s.observaciones),
-            documentos_json:
-              typeof s.documentos_json === 'string'
-                ? s.documentos_json
-                : JSON.stringify(s.documentos || []),
-            anotaciones_json:
-              typeof s.anotaciones_json === 'string'
-                ? s.anotaciones_json
-                : JSON.stringify(notesArr.map((a: any) => ({ ...a, texto: toUpperClean(a.texto) }))),
+            documentos_json: parseSafeDocsJson(s.documentos_json, s.documentos || []),
+            anotaciones_json: parseSafeNotesJson(s.anotaciones_json, notesArr),
           };
         });
       await upsertInBatches('stallions', rows, { onConflict: 'id' });
@@ -606,7 +640,7 @@ export const campaignsAndBackupRepo = {
               observaciones: an.rastra.observaciones ? toUpperClean(an.rastra.observaciones) : undefined,
             }
           : null;
-        const normalizedNotes = (an.anotaciones || []).map((a: any) => ({ ...a, texto: toUpperClean(a.texto) }));
+        const notesArr = Array.isArray(an.anotaciones) ? an.anotaciones : [];
 
         return {
           id: an.id,
@@ -629,20 +663,9 @@ export const campaignsAndBackupRepo = {
           es_semental: an.esSemental || an.es_semental ? 1 : 0,
           es_plaza_vacante: an.esPlazaVacante || an.es_plaza_vacante ? 1 : 0,
           animal_anterior_id: an.animalAnteriorId || an.animal_anterior_id || null,
-          rastra_json:
-            typeof an.rastra_json === 'string'
-              ? an.rastra_json
-              : normalizedRastra
-              ? JSON.stringify(normalizedRastra)
-              : null,
-          documentos_json:
-            typeof an.documentos_json === 'string'
-              ? an.documentos_json
-              : JSON.stringify(an.documentos || []),
-          anotaciones_json:
-            typeof an.anotaciones_json === 'string'
-              ? an.anotaciones_json
-              : JSON.stringify(normalizedNotes),
+          rastra_json: parseSafeRastraJson(an.rastra_json, normalizedRastra),
+          documentos_json: parseSafeDocsJson(an.documentos_json, an.documentos || []),
+          anotaciones_json: parseSafeNotesJson(an.anotaciones_json, notesArr),
           creado_en: an.creadoEn || an.creado_en || nowIso,
           actualizado_en: nowIso,
         };
@@ -702,49 +725,160 @@ export const campaignsAndBackupRepo = {
       counts.movements = rows.length;
     }
 
-    // 7. Entradas a Doñana (remesas -> personas -> animales en lotes)
+    // 7. Entradas a Doñana (lista blanca explícita de columnas por tabla)
     if (Array.isArray(backupData.entradas_remesas)) {
-      const rows = backupData.entradas_remesas.filter((r: any) => r && r.id);
+      const rows = backupData.entradas_remesas
+        .filter((r: any) => r && r.id)
+        .map((r: any) => ({
+          id: String(r.id),
+          campana: String(r.campana || '2025-2026'),
+          tipo_remesa: String(r.tipo_remesa || 'ORDINARIA'),
+          titulo_oficial: String(r.titulo_oficial || ''),
+          fechas_json: typeof r.fechas_json === 'string' ? r.fechas_json : '[]',
+          dias_texto: String(r.dias_texto || ''),
+          estado: String(r.estado || 'BORRADOR'),
+          archivo_ods_nombre: r.archivo_ods_nombre ?? null,
+          archivo_ods_url:
+            typeof r.archivo_ods_url === 'string' && isSafeDocumentUrl(r.archivo_ods_url)
+              ? r.archivo_ods_url.split('?')[0].trim()
+              : null,
+          fecha_envio_email: r.fecha_envio_email ?? null,
+          destinatarios_email: r.destinatarios_email ?? null,
+          observaciones_generales: r.observaciones_generales ?? null,
+          creado_por_usuario_id: r.creado_por_usuario_id ?? null,
+          creado_por_nombre: r.creado_por_nombre ?? null,
+          creado_en: String(r.creado_en || nowIso),
+          actualizado_en: String(r.actualizado_en || nowIso),
+        }));
       await upsertInBatches('entradas_remesas', rows, { onConflict: 'id' });
       counts.entradas_remesas = rows.length;
     }
     if (Array.isArray(backupData.entradas_personas)) {
-      const rows = backupData.entradas_personas.filter((p: any) => p && p.id && p.remesa_id);
+      const rows = backupData.entradas_personas
+        .filter((p: any) => p && p.id && p.remesa_id)
+        .map((p: any) => ({
+          id: String(p.id),
+          remesa_id: String(p.remesa_id),
+          dia_semana: String(p.dia_semana || ''),
+          fecha: String(p.fecha || ''),
+          es_titular: p.es_titular ? 1 : 0,
+          titular_id: p.titular_id ?? null,
+          dni: p.dni ?? null,
+          nombre_apellidos: String(p.nombre_apellidos || ''),
+          owner_id: p.owner_id ?? null,
+          faena: String(p.faena || ''),
+          finca: String(p.finca || 'MARISMA DE HINOJOS'),
+          matriculas: p.matriculas ?? null,
+          telefono: p.telefono ?? null,
+          observaciones_raw: p.observaciones_raw ?? null,
+          orden_fila: Number.isFinite(Number(p.orden_fila)) ? Number(p.orden_fila) : 0,
+        }));
       await upsertInBatches('entradas_personas', rows, { onConflict: 'id' });
       counts.entradas_personas = rows.length;
     }
     if (Array.isArray(backupData.entradas_animales)) {
-      const rows = backupData.entradas_animales.filter((a: any) => a && a.id && a.remesa_id && a.persona_entrada_id);
+      const rows = backupData.entradas_animales
+        .filter((a: any) => a && a.id && a.remesa_id && a.persona_entrada_id)
+        .map((a: any) => ({
+          id: String(a.id),
+          remesa_id: String(a.remesa_id),
+          persona_entrada_id: String(a.persona_entrada_id),
+          animal_id: a.animal_id ?? null,
+          es_manual: a.es_manual ? 1 : 0,
+          plaza_numero: String(a.plaza_numero || ''),
+          identificacion_chip: String(a.identificacion_chip || ''),
+          nombre_animal: a.nombre_animal ?? null,
+          propietario_nombre: a.propietario_nombre ?? null,
+          faena: String(a.faena || ''),
+          guia_documento_id: a.guia_documento_id ?? null,
+          guia_archivo_url:
+            typeof a.guia_archivo_url === 'string' && isSafeDocumentUrl(a.guia_archivo_url)
+              ? a.guia_archivo_url.split('?')[0].trim()
+              : null,
+          guia_archivo_nombre: a.guia_archivo_nombre ?? null,
+          creado_en: String(a.creado_en || nowIso),
+        }));
       await upsertInBatches('entradas_animales', rows, { onConflict: 'id' });
       counts.entradas_animales = rows.length;
     }
 
-    // 8. PIGGAN (imports -> animals en lotes)
+    // 8. PIGGAN (lista blanca explícita de columnas por tabla)
     if (Array.isArray(backupData.piggan_imports)) {
-      const rows = backupData.piggan_imports.filter((p: any) => p && p.especie);
+      const rows = backupData.piggan_imports
+        .filter((p: any) => p && (p.especie === 'EQUINO' || p.especie === 'BOVINO'))
+        .map((p: any) => ({
+          especie: p.especie,
+          archivo_nombre: String(p.archivo_nombre || ''),
+          fecha_importacion: String(p.fecha_importacion || nowIso),
+          fecha_documento: p.fecha_documento ?? null,
+          explotacion_codigo: p.explotacion_codigo ?? null,
+          total_registros: Number.isFinite(Number(p.total_registros)) ? Number(p.total_registros) : 0,
+          total_paginas: Number.isFinite(Number(p.total_paginas)) ? Number(p.total_paginas) : 0,
+          proveedor_ia: p.proveedor_ia ?? null,
+          modelo_ia: p.modelo_ia ?? null,
+          usuario_nombre: p.usuario_nombre ?? null,
+          resumen_json: typeof p.resumen_json === 'string' ? p.resumen_json : null,
+          actualizado_en: String(p.actualizado_en || nowIso),
+        }));
       await upsertInBatches('piggan_imports', rows, { onConflict: 'especie' });
       counts.piggan_imports = rows.length;
     }
     if (Array.isArray(backupData.piggan_animals)) {
-      const rows = backupData.piggan_animals.filter((a: any) => a && a.id && a.especie);
+      const rows = backupData.piggan_animals
+        .filter((a: any) => a && a.id && (a.especie === 'EQUINO' || a.especie === 'BOVINO'))
+        .map((a: any) => ({
+          id: String(a.id),
+          especie: a.especie,
+          numero_fila: Number.isFinite(Number(a.numero_fila)) ? Number(a.numero_fila) : 0,
+          pagina_pdf: Number.isFinite(Number(a.pagina_pdf)) ? Number(a.pagina_pdf) : 1,
+          identificador_principal: String(a.identificador_principal || ''),
+          identificador_secundario: String(a.identificador_secundario || ''),
+          nombre: String(a.nombre || ''),
+          especie_texto: a.especie_texto ?? null,
+          morfotipo: a.morfotipo ?? null,
+          sexo: a.sexo ?? null,
+          fecha_nacimiento: a.fecha_nacimiento ?? null,
+          capa: a.capa ?? null,
+          estado_actual: a.estado_actual ?? null,
+          origen: a.origen ?? null,
+          explotacion_nacimiento: a.explotacion_nacimiento ?? null,
+          fecha_entrada_explotacion: a.fecha_entrada_explotacion ?? null,
+          fecha_identificacion: a.fecha_identificacion ?? null,
+          madre: a.madre ?? null,
+          propietario_dni_cif: String(a.propietario_dni_cif || ''),
+          propietario_nombre: String(a.propietario_nombre || ''),
+          vacunado_lengua_azul: a.vacunado_lengua_azul ? 1 : 0,
+          fecha_vacunacion_lengua_azul: a.fecha_vacunacion_lengua_azul ?? null,
+          baja_animal: a.baja_animal ?? null,
+          paises_engorde: a.paises_engorde ?? null,
+          fecha_expedicion_dib: a.fecha_expedicion_dib ?? null,
+          alertas_json: typeof a.alertas_json === 'string' ? a.alertas_json : null,
+          extra_json: typeof a.extra_json === 'string' ? a.extra_json : null,
+        }));
       await upsertInBatches('piggan_animals', rows, { onConflict: 'id' });
       counts.piggan_animals = rows.length;
     }
 
-    // 9. Configuración (preservando credenciales sensibles existentes y validando destinos externos)
+    // 9. Configuración (excluir secretos y destinos externos sensibles para impedir exfiltración vía backup)
+    const BLOCKED_RESTORE_SETTINGS = new Set([
+      'entradas_smtp_pass',
+      'entradas_smtp_host',
+      'entradas_smtp_port',
+      'entradas_smtp_secure',
+      'entradas_smtp_user',
+      'entradas_email_destinatarios',
+      'entradas_email_bcc',
+      'piggan_ai_api_key',
+      'piggan_ai_base_url',
+      'piggan_ai_provider',
+    ]);
     if (backupData.settings && typeof backupData.settings === 'object') {
       const settingsRows: Array<{ key: string; value: string }> = [];
       for (const [key, val] of Object.entries(backupData.settings)) {
         if (typeof val !== 'string') continue;
-        if (key === 'entradas_smtp_pass' || key === 'piggan_ai_api_key') continue;
-        if (key === 'entradas_smtp_host' && val.trim() && !isSafeSmtpHost(val.trim())) {
-          console.warn('[SEGURIDAD] entradas_smtp_host en backup ZIP omitido por no ser un host externo válido.');
-          continue;
-        }
-        if (key === 'piggan_ai_base_url' && val.trim() && !isSafeAiBaseUrl(val.trim())) {
-          console.warn('[SEGURIDAD] piggan_ai_base_url en backup ZIP omitido por no ser una URL válida.');
-          continue;
-        }
+        if (BLOCKED_RESTORE_SETTINGS.has(key)) continue;
+        if (key === 'entradas_smtp_host' && val.trim() && !isSafeSmtpHost(val.trim())) continue;
+        if (key === 'piggan_ai_base_url' && val.trim() && !isSafeAiBaseUrl(val.trim())) continue;
         settingsRows.push({ key, value: val });
       }
       await upsertInBatches('settings', settingsRows, { onConflict: 'key' });

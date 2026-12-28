@@ -6,6 +6,8 @@ import { R2_BUCKET_NAME } from '../r2Client.js';
 import { requireAdmin, type AuthenticatedRequest } from '../auth.js';
 import {
   auditLog,
+  sendSafeError,
+  extensionMatchesMime,
   ALLOWED_DOC_MIME_TYPES,
   MAX_DOC_SIZE_BYTES,
   MAX_ZIP_SIZE_BYTES,
@@ -19,10 +21,12 @@ import {
 } from '../utils/routeHelpers.js';
 
 export function registerBackupRoutes(app: Express) {
-async function cleanupExpiredBackupObjects() {
+const TEMP_BACKUP_MAX_AGE_MS = 60 * 60 * 1000; // 1 hora
+
+async function cleanupExpiredBackupObjects(maxAgeMs = TEMP_BACKUP_MAX_AGE_MS) {
   try {
     const tempBackups = await dataAdapter.listDocuments('_backups/');
-    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    const cutoff = Date.now() - maxAgeMs;
     const expiredKeys = tempBackups
       .filter((item) => item.lastModified && item.lastModified.getTime() < cutoff)
       .map((item) => item.key);
@@ -32,6 +36,55 @@ async function cleanupExpiredBackupObjects() {
   } catch (err: any) {
     console.warn('[Backup] Error limpiando temporales en R2:', err.message);
   }
+}
+
+/**
+ * Lee una entrada ZIP en streaming imponiendo límites estrictos por archivo y acumulados
+ * para abortar ZIP bombs antes de agotar la memoria RAM.
+ */
+async function readZipEntryWithLimit(
+  entry: JSZip.JSZipObject,
+  maxEntryBytes: number,
+  maxTotalBytes: number,
+  tracker: { totalBytes: number }
+): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let entryBytes = 0;
+    const stream = entry.nodeStream('nodebuffer');
+    let settled = false;
+
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      try {
+        (stream as any).destroy?.();
+      } catch {}
+      reject(err);
+    };
+
+    stream.on('data', (chunk: Buffer) => {
+      if (settled) return;
+      entryBytes += chunk.length;
+      if (entryBytes > maxEntryBytes) {
+        fail(new Error(`El archivo "${entry.name}" dentro del backup ZIP excede el tamaño máximo permitido.`));
+        return;
+      }
+      tracker.totalBytes += chunk.length;
+      if (tracker.totalBytes > maxTotalBytes) {
+        fail(new Error('El contenido descomprimido del backup ZIP excede el límite máximo permitido.'));
+        return;
+      }
+      chunks.push(chunk);
+    });
+
+    stream.on('error', (err: Error) => fail(err));
+    stream.on('end', () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks));
+    });
+  });
 }
 
 
@@ -108,39 +161,41 @@ async function processBackupZipBuffer(buffer: Buffer, req: AuthenticatedRequest)
     throw new Error('El archivo ZIP no contiene una copia de seguridad válida (database_export.json)');
   }
 
-  const jsonBuffer = await exportFile.async('nodebuffer');
-  if (jsonBuffer.length > MAX_JSON_UNCOMPRESSED_BYTES) {
-    throw new Error('El archivo database_export.json supera el límite máximo permitido.');
-  }
-  let totalExtractedBytes = jsonBuffer.length;
+  const tracker = { totalBytes: 0 };
+  const jsonBuffer = await readZipEntryWithLimit(
+    exportFile,
+    MAX_JSON_UNCOMPRESSED_BYTES,
+    MAX_TOTAL_UNCOMPRESSED_BYTES,
+    tracker
+  );
   const parsed = JSON.parse(jsonBuffer.toString('utf8'));
+  if (!parsed || typeof parsed !== 'object' || !parsed.data || typeof parsed.data !== 'object') {
+    throw new Error('El archivo database_export.json no tiene una estructura de backup válida.');
+  }
 
-  const { restoredCounts } = await dataAdapter.restoreFromBackupData(parsed.data);
-
-  // Restaurar documentos si existen dentro de documents/ (subida con concurrencia controlada)
+  // Leer y validar en streaming TODOS los documentos ANTES de mutar la base de datos
   const docsToUpload: Array<{ docName: string; docBuffer: Buffer; mimeType: string }> = [];
   for (const [relativePath, zipEntry] of allEntries) {
     if (relativePath.startsWith('documents/') && !zipEntry.dir) {
       const docName = path.basename(relativePath);
-      if (docName) {
-        const docBuffer = await zipEntry.async('nodebuffer');
-        if (docBuffer.length > MAX_DOC_SIZE_BYTES) {
-          console.warn(`[SEGURIDAD] Archivo ${docName} en backup ZIP omitido por exceder el tamaño máximo.`);
-          continue;
-        }
-        totalExtractedBytes += docBuffer.length;
-        if (totalExtractedBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
-          throw new Error('El contenido descomprimido del backup ZIP excede el límite máximo permitido.');
-        }
-        const mimeType = inferMimeTypeFromFilename(docName);
-        if (!ALLOWED_DOC_MIME_TYPES.has(mimeType) || !hasValidSignature(docBuffer, mimeType)) {
-          console.warn(`[SEGURIDAD] Archivo ${docName} en backup ZIP omitido por firma binaria no válida.`);
-          continue;
-        }
-        docsToUpload.push({ docName, docBuffer, mimeType });
+      if (!docName || !/^[a-zA-Z0-9._-]+$/.test(docName)) continue;
+
+      const docBuffer = await readZipEntryWithLimit(
+        zipEntry,
+        MAX_DOC_SIZE_BYTES,
+        MAX_TOTAL_UNCOMPRESSED_BYTES,
+        tracker
+      );
+      const mimeType = inferMimeTypeFromFilename(docName);
+      if (!ALLOWED_DOC_MIME_TYPES.has(mimeType) || !hasValidSignature(docBuffer, mimeType)) {
+        console.warn(`[SEGURIDAD] Archivo ${docName} en backup ZIP omitido por firma binaria no válida.`);
+        continue;
       }
+      docsToUpload.push({ docName, docBuffer, mimeType });
     }
   }
+
+  const { restoredCounts } = await dataAdapter.restoreFromBackupData(parsed.data);
 
   let restoredDocs = 0;
   await runWithConcurrency(docsToUpload, 6, async ({ docName, docBuffer, mimeType }) => {
@@ -197,12 +252,14 @@ app.get('/api/admin/backup/stats', requireAdmin, async (_req, res) => {
       lastModified: new Date().toISOString(),
     });
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error obteniendo las estadísticas de respaldo');
   }
 });
 
 app.post('/api/admin/backup/export-url', requireAdmin, async (req: AuthenticatedRequest, res) => {
   try {
+    res.setHeader('Cache-Control', 'no-store');
+    await cleanupExpiredBackupObjects();
     const { buffer, docsIncluded } = await buildFullBackupZipBuffer();
     const dateStr = new Date().toISOString().slice(0, 10);
     const filename = `marisma_backup_${dateStr}.zip`;
@@ -222,11 +279,10 @@ app.post('/api/admin/backup/export-url', requireAdmin, async (req: Authenticated
       });
     }
 
-    await cleanupExpiredBackupObjects();
     const tempKey = `_backups/${Date.now()}_${filename}`;
     await dataAdapter.uploadDocument(tempKey, buffer, 'application/zip');
     const downloadUrl = await dataAdapter.getPresignedDownloadUrl(tempKey, {
-      expiresIn: 900,
+      expiresIn: 120,
       downloadFilename: filename,
       contentType: 'application/zip',
     });
@@ -238,12 +294,14 @@ app.post('/api/admin/backup/export-url', requireAdmin, async (req: Authenticated
       docsIncluded,
     });
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error generando la copia de seguridad');
   }
 });
 
 app.get('/api/admin/backup/export', requireAdmin, async (req: AuthenticatedRequest, res) => {
   try {
+    res.setHeader('Cache-Control', 'no-store');
+    await cleanupExpiredBackupObjects();
     const { buffer, docsIncluded } = await buildFullBackupZipBuffer();
     const filename = `marisma_backup_${new Date().toISOString().slice(0, 10)}.zip`;
 
@@ -257,7 +315,7 @@ app.get('/api/admin/backup/export', requireAdmin, async (req: AuthenticatedReque
       const tempKey = `_backups/${Date.now()}_${filename}`;
       await dataAdapter.uploadDocument(tempKey, buffer, 'application/zip');
       const downloadUrl = await dataAdapter.getPresignedDownloadUrl(tempKey, {
-        expiresIn: 900,
+        expiresIn: 120,
         downloadFilename: filename,
         contentType: 'application/zip',
       });
@@ -268,7 +326,7 @@ app.get('/api/admin/backup/export', requireAdmin, async (req: AuthenticatedReque
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.send(buffer);
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error exportando la copia de seguridad');
   }
 });
 
@@ -279,16 +337,20 @@ app.get('/api/admin/backup/download', requireAdmin, async (_req: AuthenticatedRe
 app.post('/api/admin/backup/restore-zip/presign', requireAdmin, async (req: AuthenticatedRequest, res) => {
   try {
     const { filename, size } = req.body || {};
-    if (!filename || typeof filename !== 'string' || !filename.toLowerCase().endsWith('.zip')) {
+    if (!filename || typeof filename !== 'string' || !extensionMatchesMime(filename, 'application/zip')) {
       return res.status(400).json({ error: 'Sólo se permiten archivos de copia de seguridad en formato .ZIP' });
     }
-    if (typeof size === 'number' && size > MAX_ZIP_SIZE_BYTES) {
+    if (typeof size !== 'number' || !Number.isInteger(size) || size <= 0) {
+      return res.status(400).json({ error: 'Debe indicar el tamaño exacto del archivo ZIP en bytes' });
+    }
+    if (size > MAX_ZIP_SIZE_BYTES) {
       return res.status(400).json({ error: 'El archivo ZIP excede el límite máximo de 250 MB' });
     }
 
+    await cleanupExpiredBackupObjects();
     const cleanName = sanitizeStorageSegment(path.basename(filename)) || 'backup.zip';
     const storageFilename = `_backups/restore_${Date.now()}_${cleanName}`;
-    const uploadUrl = await dataAdapter.getPresignedUploadUrl(storageFilename, 'application/zip', 600);
+    const uploadUrl = await dataAdapter.getPresignedUploadUrl(storageFilename, 'application/zip', 600, size);
 
     res.json({
       uploadUrl,
@@ -297,13 +359,18 @@ app.post('/api/admin/backup/restore-zip/presign', requireAdmin, async (req: Auth
       expiresIn: 600,
     });
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error preparando la subida del backup ZIP');
   }
 });
 
 app.post('/api/admin/backup/restore-zip/process', requireAdmin, async (req: AuthenticatedRequest, res) => {
   const { storageFilename } = req.body || {};
-  if (!storageFilename || typeof storageFilename !== 'string' || !storageFilename.startsWith('_backups/')) {
+  const isValidRestoreKey =
+    typeof storageFilename === 'string' &&
+    storageFilename.startsWith('_backups/restore_') &&
+    !storageFilename.includes('..') &&
+    storageFilename.split('/').length === 2;
+  if (!isValidRestoreKey) {
     return res.status(400).json({ error: 'Clave de respaldo temporal inválida' });
   }
 
@@ -322,8 +389,7 @@ app.post('/api/admin/backup/restore-zip/process', requireAdmin, async (req: Auth
       documentosRestaurados: restoredDocs,
     });
   } catch (error: any) {
-    console.error('Error restaurando backup ZIP desde R2:', error);
-    res.status(500).json({ error: 'Error al restaurar la copia de seguridad: ' + error.message });
+    return sendSafeError(res, error, 'Error al restaurar la copia de seguridad');
   } finally {
     await dataAdapter.deleteDocument(storageFilename).catch(() => {});
   }
@@ -344,8 +410,7 @@ app.post('/api/admin/backup/restore-zip', requireAdmin, uploadZip.single('file')
       documentosRestaurados: restoredDocs,
     });
   } catch (error: any) {
-    console.error('Error restaurando backup ZIP:', error);
-    res.status(500).json({ error: 'Error al restaurar la copia de seguridad: ' + error.message });
+    return sendSafeError(res, error, 'Error al restaurar la copia de seguridad');
   }
 });
 

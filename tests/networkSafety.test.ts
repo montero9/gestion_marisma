@@ -3,6 +3,7 @@ import {
   isPrivateOrReservedIp,
   isSafeSmtpHost,
   isSafeAiBaseUrl,
+  isAllowedSmtpPort,
   assertSafeExternalHost,
   assertSafeAiBaseUrl,
 } from '../server/services/networkSafety';
@@ -30,8 +31,28 @@ describe('isPrivateOrReservedIp', () => {
     }
   });
 
-  it('bloquea direcciones IPv6 loopback, link-local, ULA, IPv4-mapped privadas e inválidas', () => {
-    for (const ip of ['::1', '::', 'fe80::1', 'fc00::1', '::ffff:127.0.0.1', '::ffff:7f00:0001', 'no-es-ip', '']) {
+  it('bloquea direcciones IPv6 loopback, link-local, ULA, IPv4-mapped, IPv4-compatible, NAT64, 6to4, site-local e inválidas', () => {
+    for (const ip of [
+      '::1',
+      '::',
+      '0::1',
+      '0::ffff:127.0.0.1',
+      'fe80::1',
+      'fc00::1',
+      'fd00:ec2::254',
+      'fec0::1',
+      '::ffff:127.0.0.1',
+      '::ffff:7f00:0001',
+      '::127.0.0.1',
+      '::169.254.169.254',
+      '64:ff9b::169.254.169.254',
+      '64:ff9b:1::1',
+      '2002:7f00:0001::',
+      '100::1',
+      '2001:db8::1',
+      'no-es-ip',
+      '',
+    ]) {
       expect(isPrivateOrReservedIp(ip)).toBe(true);
     }
   });
@@ -83,11 +104,23 @@ describe('isSafeAiBaseUrl', () => {
     }
   });
 
-  it('en producción bloquea HTTP, localhost e IPs privadas', () => {
+  it('en producción bloquea HTTP, puertos no 443, localhost e IPs privadas', () => {
     process.env.NODE_ENV = 'production';
     expect(isSafeAiBaseUrl('http://api.openai.com/v1')).toBe(false);
+    expect(isSafeAiBaseUrl('https://api.openai.com:8443/v1')).toBe(false);
     expect(isSafeAiBaseUrl('https://localhost:11434/v1')).toBe(false);
     expect(isSafeAiBaseUrl('https://192.168.1.5/v1')).toBe(false);
+    expect(isSafeAiBaseUrl('https://[fd00:ec2::254]/latest')).toBe(false);
+    expect(isSafeAiBaseUrl('https://api.openai.com:443/v1')).toBe(true);
+  });
+
+  it('restringe los puertos SMTP a los puertos estándar permitidos', () => {
+    for (const port of [25, 465, 587, 2525]) {
+      expect(isAllowedSmtpPort(port)).toBe(true);
+    }
+    for (const port of [0, 22, 80, 443, 3306, 5432, 6379, 8080, 65536]) {
+      expect(isAllowedSmtpPort(port)).toBe(false);
+    }
   });
 
   it('en desarrollo permite localhost pero bloquea metadatos e IPs privadas', () => {

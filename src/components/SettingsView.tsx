@@ -51,7 +51,6 @@ interface SettingsViewProps {
   currentUser: User;
   onSaveUser: (user: User & { password?: string }) => void;
   onDeleteUser: (userId: string) => void;
-  onSelectUserToLogin: (user: User) => void;
   onOpenNewCampaignWizard?: (initialName?: string) => void;
   activeSection?: SettingsSection;
   onSelectSection?: (section: SettingsSection) => void;
@@ -76,7 +75,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   currentUser,
   onSaveUser,
   onDeleteUser,
-  onSelectUserToLogin,
   onOpenNewCampaignWizard,
   activeSection: activeSectionProp,
   onSelectSection: onSelectSectionProp,
@@ -1127,7 +1125,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             currentUser={currentUser}
             onSaveUser={onSaveUser}
             onDeleteUser={onDeleteUser}
-            onSelectUserToLogin={onSelectUserToLogin}
           />
         </div>
       )}

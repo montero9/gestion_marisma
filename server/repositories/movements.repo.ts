@@ -19,6 +19,30 @@ export const movementsRepo = {
     return data.map(mapMovementRow);
   },
 
+  async createMovement(movement: Movement): Promise<Movement> {
+    const isStallion = /^SEM/i.test((movement.plazaNumero || '').trim());
+    const row = {
+      id: movement.id,
+      animal_id: movement.animalId,
+      campana: movement.campana || '',
+      identificacion1: toUpperClean(movement.identificacion1),
+      tipo_animal: movement.tipoAnimal,
+      plaza_numero: toUpperClean(movement.plazaNumero),
+      nombre_animal: movement.tipoAnimal === 'BOVINO' && !isStallion ? '' : toUpperClean(movement.nombreAnimal),
+      propietario: toUpperClean(movement.propietario),
+      tipo_movimiento: movement.tipoMovimiento,
+      fecha: toUpperClean(movement.fecha),
+      motivo: movement.motivo,
+      numero_guia: toUpperClean(movement.numeroGuia),
+      guarda_responsable: toUpperClean(movement.guardaResponsable),
+      observaciones: toUpperClean(movement.observaciones),
+      liberar_plaza: movement.liberarPlaza ? 1 : 0,
+    };
+    const { data, error } = await supabase.from('movements').insert(row).select().single();
+    if (error) throw error;
+    return mapMovementRow(data);
+  },
+
   async saveMovement(movement: Movement): Promise<Movement> {
     const isStallion = /^SEM/i.test((movement.plazaNumero || '').trim());
     const row = {

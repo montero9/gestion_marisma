@@ -998,9 +998,13 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
         console.error('[AnimalModal] Error descargando documento:', err);
       });
     } else if (doc.fileData) {
+      if (!/^data:(application\/pdf|image\/(png|jpeg|jpg|webp));base64,/i.test(doc.fileData.trim())) {
+        return;
+      }
       const a = document.createElement('a');
-      a.href = doc.fileData;
+      a.href = doc.fileData.trim();
       a.download = doc.nombre;
+      a.rel = 'noopener noreferrer';
       a.click();
     } else {
       // Mock generated blob for existing demo docs

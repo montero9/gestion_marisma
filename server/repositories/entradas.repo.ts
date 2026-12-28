@@ -7,7 +7,14 @@ import {
   mapEntradaPersonaRow,
   mapEntradaAnimalRow,
 } from '../mappers.js';
-import { escapeLikePattern, toUpperClean, toUpperNullable, fetchAllPages } from './helpers.js';
+import {
+  escapeLikePattern,
+  toUpperClean,
+  toUpperNullable,
+  extractStorageFilename,
+  isSafeDocumentUrl,
+  fetchAllPages,
+} from './helpers.js';
 import { animalsRepo } from './animals.repo.js';
 import { storageRepo } from './storage.repo.js';
 
@@ -108,43 +115,12 @@ export const entradasRepo = {
     excludeRemesaId?: string;
   }): Promise<boolean> {
     const { guiaArchivoUrl, guiaDocumentoId, animalId, excludeRemesaId } = params;
-    if (!guiaArchivoUrl) return false;
+    if (!guiaArchivoUrl || !isSafeDocumentUrl(guiaArchivoUrl)) return false;
 
-    const filename = path.basename(guiaArchivoUrl.split('?')[0]);
-    if (!filename) return false;
+    const filename = extractStorageFilename(guiaArchivoUrl);
+    if (!filename || !/^[a-zA-Z0-9._-]+$/.test(filename)) return false;
 
-    // Comprobar si otra remesa en entradas_animales sigue referenciando este mismo archivo
-    let refQuery = supabase
-      .from('entradas_animales')
-      .select('id')
-      .eq('guia_archivo_url', guiaArchivoUrl)
-      .limit(1);
-    if (excludeRemesaId) {
-      refQuery = refQuery.neq('remesa_id', excludeRemesaId);
-    }
-    const { data: remainingRefs } = await refQuery;
-    if (remainingRefs && remainingRefs.length > 0) {
-      return false;
-    }
-
-    // 1. Borrar del almacenamiento en la nube (Cloudflare R2)
-    try {
-      await storageRepo.deleteDocument(filename);
-    } catch (storageErr: any) {
-      console.warn(`[cleanupGuiaArchivo] Aviso al borrar archivo remoto ${filename}:`, storageErr.message);
-    }
-
-    // 2. Borrar de almacenamiento local si existiera
-    try {
-      const localPath = path.resolve(process.cwd(), 'uploads', 'documents', filename);
-      if (fs.existsSync(localPath)) {
-        fs.unlinkSync(localPath);
-      }
-    } catch (localErr: any) {
-      console.warn(`[cleanupGuiaArchivo] Aviso al borrar archivo local ${filename}:`, localErr.message);
-    }
-
-    // 3. Retirar la guía de la ficha del animal en animal.documentos
+    // Retirar primero la guía de la ficha del animal antes de comprobar referencias restantes
     const candidateAnimalIds = new Set<string>();
     if (animalId) candidateAnimalIds.add(animalId);
     try {
@@ -165,7 +141,9 @@ export const entradasRepo = {
         const animal = await animalsRepo.getAnimalById(targetAnimalId);
         if (animal && Array.isArray(animal.documentos)) {
           const filtered = animal.documentos.filter(
-            (d: any) => d.id !== guiaDocumentoId && d.url !== guiaArchivoUrl
+            (d: any) =>
+              d.id !== guiaDocumentoId &&
+              extractStorageFilename(d.url) !== filename
           );
           if (filtered.length !== animal.documentos.length) {
             animal.documentos = filtered;
@@ -177,7 +155,8 @@ export const entradasRepo = {
       }
     }
 
-    return true;
+    // Borrar de R2/disco solo si no queda referenciado por ninguna otra remesa, animal o semental
+    return await storageRepo.deleteDocumentIfUnreferenced(filename, { excludeRemesaId });
   },
 
   async saveEntradaRemesa(remesa: EntradaRemesa): Promise<EntradaRemesa> {
@@ -243,6 +222,11 @@ export const entradasRepo = {
       effectiveActualizadoEn = existing.actualizadoEn || nowIso;
     }
 
+    const safeOdsUrl =
+      remesa.archivoOdsUrl && isSafeDocumentUrl(remesa.archivoOdsUrl)
+        ? remesa.archivoOdsUrl.split('?')[0].trim()
+        : null;
+
     const remesaRow = {
       id: remesa.id,
       campana: remesa.campana || '2025-2026',
@@ -252,7 +236,7 @@ export const entradasRepo = {
       dias_texto: remesa.diasTexto || '',
       estado: remesa.estado || 'BORRADOR',
       archivo_ods_nombre: remesa.archivoOdsNombre || null,
-      archivo_ods_url: remesa.archivoOdsUrl || null,
+      archivo_ods_url: safeOdsUrl,
       fecha_envio_email: effectiveFechaEnvioEmail,
       destinatarios_email: remesa.destinatariosEmail || null,
       observaciones_generales: toUpperNullable(remesa.observacionesGenerales),
@@ -310,7 +294,10 @@ export const entradasRepo = {
               propietario_nombre: toUpperNullable(a.propietarioNombre),
               faena: toUpperClean(a.faena),
               guia_documento_id: a.guiaDocumentoId || null,
-              guia_archivo_url: a.guiaArchivoUrl || null,
+              guia_archivo_url:
+                a.guiaArchivoUrl && isSafeDocumentUrl(a.guiaArchivoUrl)
+                  ? a.guiaArchivoUrl.split('?')[0].trim()
+                  : null,
               guia_archivo_nombre: a.guiaArchivoNombre || null,
               creado_en: a.creadoEn || new Date().toISOString(),
             });
@@ -343,6 +330,39 @@ export const entradasRepo = {
     }
 
     return (await entradasRepo.getEntradaRemesaById(remesa.id)) || remesa;
+  },
+
+  /**
+   * Bloqueo atómico (Compare-And-Swap) para evitar el envío concurrente/duplicado de emails.
+   */
+  async acquireEntradaSendingLock(id: string, staleMs = 120000): Promise<boolean> {
+    const cutoffIso = new Date(Date.now() - staleMs).toISOString();
+    const { data, error } = await supabase
+      .from('entradas_remesas')
+      .update({
+        estado: 'ENVIANDO',
+        actualizado_en: new Date().toISOString(),
+      })
+      .eq('id', id)
+      .or(`estado.neq.ENVIANDO,actualizado_en.lt.${cutoffIso}`)
+      .select('id');
+    if (error) throw error;
+    return Array.isArray(data) && data.length > 0;
+  },
+
+  /**
+   * Revierte el estado solo si la remesa sigue bloqueada en ENVIANDO (nunca sobrescribe ENVIADO).
+   */
+  async revertEntradaSendingLock(id: string, previousEstado: EstadoRemesa): Promise<void> {
+    const { error } = await supabase
+      .from('entradas_remesas')
+      .update({
+        estado: previousEstado,
+        actualizado_en: new Date().toISOString(),
+      })
+      .eq('id', id)
+      .eq('estado', 'ENVIANDO');
+    if (error) throw error;
   },
 
   async updateEntradaRemesaEstado(
@@ -380,24 +400,10 @@ export const entradasRepo = {
         .eq('id', id)
         .maybeSingle();
 
-      if (remRow?.archivo_ods_url) {
-        const parts = remRow.archivo_ods_url.split('/');
-        const odsFilename = parts[parts.length - 1];
-        if (odsFilename) {
-          try {
-            await storageRepo.deleteDocument(odsFilename);
-          } catch (storageErr: any) {
-            console.warn(`[deleteEntradaRemesa] Aviso al borrar ODS remoto ${odsFilename}:`, storageErr.message);
-          }
-          try {
-            const localDocsDir = path.resolve(process.cwd(), 'uploads', 'documents');
-            const localOdsPath = path.join(localDocsDir, odsFilename);
-            if (fs.existsSync(localOdsPath)) {
-              fs.unlinkSync(localOdsPath);
-            }
-          } catch (localErr: any) {
-            console.warn(`[deleteEntradaRemesa] Aviso al borrar ODS local ${odsFilename}:`, localErr.message);
-          }
+      if (remRow?.archivo_ods_url && isSafeDocumentUrl(remRow.archivo_ods_url)) {
+        const odsFilename = extractStorageFilename(remRow.archivo_ods_url);
+        if (odsFilename && /^[a-zA-Z0-9._-]+$/.test(odsFilename)) {
+          await storageRepo.deleteDocumentIfUnreferenced(odsFilename, { excludeRemesaId: id });
         }
       }
 

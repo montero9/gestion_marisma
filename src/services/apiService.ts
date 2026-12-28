@@ -18,6 +18,11 @@ import {
 } from '../types/marisma';
 
 const CURRENT_USER_KEY = 'marisma_hinojos_current_user_v1';
+let inMemoryCurrentUser: User | null = null;
+try {
+  // Purgar cualquier perfil de usuario heredado almacenado en localStorage
+  localStorage.removeItem(CURRENT_USER_KEY);
+} catch {}
 
 export const ApiService = {
   // 1. Carga inicial unificada (Bootstrap)
@@ -476,16 +481,6 @@ export const ApiService = {
     return res;
   },
 
-  async switchUser(targetUserId: string): Promise<{ user: User }> {
-    const res = await apiClient.request<{ user: User }>('/api/auth/switch-user', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ targetUserId }),
-    });
-    this.setCurrentUser(res.user);
-    return res;
-  },
-
   async getMe(options?: { timeoutMs?: number; maxRetries?: number }): Promise<{ user: User }> {
     return apiClient.request<{ user: User }>(
       '/api/auth/me',
@@ -533,23 +528,16 @@ export const ApiService = {
     });
   },
 
-  // Sesión local de usuario
+  // Sesión de usuario únicamente en memoria (nunca persistida en localStorage)
   getCurrentUser(): User | null {
-    const raw = localStorage.getItem(CURRENT_USER_KEY);
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw);
-    } catch {
-      return null;
-    }
+    return inMemoryCurrentUser;
   },
 
   setCurrentUser(user: User | null): void {
-    if (user) {
-      localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(user));
-    } else {
+    inMemoryCurrentUser = user;
+    try {
       localStorage.removeItem(CURRENT_USER_KEY);
-    }
+    } catch {}
   },
 
   // 9. Backup y Restauración

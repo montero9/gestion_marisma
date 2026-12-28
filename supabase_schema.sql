@@ -109,7 +109,7 @@ CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   username TEXT UNIQUE NOT NULL,
   nombre_completo TEXT NOT NULL,
-  rol TEXT NOT NULL,
+  rol TEXT NOT NULL CHECK (rol IN ('ADMINISTRADOR', 'CONSULTA')),
   cargo TEXT,
   email TEXT,
   avatar_initials TEXT,
@@ -385,6 +385,14 @@ BEGIN
 
   IF v_a.id IS NULL OR v_b.id IS NULL THEN
     RAISE EXCEPTION 'Uno o ambos animales no existen';
+  END IF;
+
+  IF v_a.campana <> v_b.campana THEN
+    RAISE EXCEPTION 'No se pueden permutar plazas entre campanas distintas';
+  END IF;
+
+  IF v_a.tipo <> v_b.tipo THEN
+    RAISE EXCEPTION 'No se pueden permutar plazas entre especies distintas';
   END IF;
 
   v_plaza_a := v_a.plaza_numero;
@@ -775,3 +783,60 @@ $$;
 
 REVOKE ALL ON FUNCTION public.rpc_delete_campaign(TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.rpc_delete_campaign(TEXT) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.rpc_record_failed_login(
+  p_attempt_key TEXT,
+  p_max_attempts INTEGER DEFAULT 5,
+  p_window_seconds INTEGER DEFAULT 900,
+  p_block_seconds INTEGER DEFAULT 300
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+  v_now TIMESTAMPTZ := NOW();
+  v_row public.login_attempts%ROWTYPE;
+BEGIN
+  IF p_attempt_key IS NULL OR TRIM(p_attempt_key) = '' THEN
+    RAISE EXCEPTION 'attempt_key es obligatorio';
+  END IF;
+
+  INSERT INTO public.login_attempts (
+    attempt_key, failed_count, window_start, blocked_until, updated_at
+  ) VALUES (
+    p_attempt_key,
+    1,
+    v_now,
+    CASE WHEN 1 >= p_max_attempts THEN v_now + make_interval(secs => p_block_seconds) ELSE NULL END,
+    v_now
+  )
+  ON CONFLICT (attempt_key) DO UPDATE SET
+    failed_count = CASE
+      WHEN v_now - public.login_attempts.window_start > make_interval(secs => p_window_seconds) THEN 1
+      ELSE public.login_attempts.failed_count + 1
+    END,
+    window_start = CASE
+      WHEN v_now - public.login_attempts.window_start > make_interval(secs => p_window_seconds) THEN v_now
+      ELSE public.login_attempts.window_start
+    END,
+    blocked_until = CASE
+      WHEN (CASE
+        WHEN v_now - public.login_attempts.window_start > make_interval(secs => p_window_seconds) THEN 1
+        ELSE public.login_attempts.failed_count + 1
+      END) >= p_max_attempts
+      THEN v_now + make_interval(secs => p_block_seconds)
+      ELSE public.login_attempts.blocked_until
+    END,
+    updated_at = v_now
+  RETURNING * INTO v_row;
+
+  RETURN jsonb_build_object(
+    'failedCount', v_row.failed_count,
+    'blockedUntil', v_row.blocked_until
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.rpc_record_failed_login(TEXT, INTEGER, INTEGER, INTEGER) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rpc_record_failed_login(TEXT, INTEGER, INTEGER, INTEGER) TO service_role;

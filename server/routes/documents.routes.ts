@@ -7,6 +7,8 @@ import { requireAdmin, type AuthenticatedRequest } from '../auth.js';
 import { requireActiveAuth } from '../middleware/security.js';
 import {
   auditLog,
+  sendSafeError,
+  extensionMatchesMime,
   ALLOWED_DOC_MIME_TYPES,
   MAX_DOC_SIZE_BYTES,
   inferMimeTypeFromFilename,
@@ -46,13 +48,19 @@ function registerEntityDocAndNoteRoutes<
       if (!ALLOWED_DOC_MIME_TYPES.has(contentType)) {
         return res.status(400).json({ error: 'Sólo se permiten PDF, JPG y PNG' });
       }
-      if (typeof size === 'number' && size > MAX_DOC_SIZE_BYTES) {
+      if (!extensionMatchesMime(filename, contentType)) {
+        return res.status(400).json({ error: 'La extensión del archivo no coincide con el tipo MIME indicado' });
+      }
+      if (typeof size !== 'number' || !Number.isInteger(size) || size <= 0) {
+        return res.status(400).json({ error: 'Debe indicar el tamaño exacto del archivo en bytes' });
+      }
+      if (size > MAX_DOC_SIZE_BYTES) {
         return res.status(400).json({ error: 'El archivo excede el límite máximo permitido de 25 MB' });
       }
 
       const cleanName = sanitizeStorageSegment(path.basename(filename)) || 'documento';
       const storageFilename = `${entityId}_${Date.now()}_${cleanName}`;
-      const uploadUrl = await dataAdapter.getPresignedUploadUrl(storageFilename, contentType, 300);
+      const uploadUrl = await dataAdapter.getPresignedUploadUrl(storageFilename, contentType, 300, size);
 
       res.json({
         uploadUrl,
@@ -61,7 +69,7 @@ function registerEntityDocAndNoteRoutes<
         expiresIn: 300,
       });
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      return sendSafeError(res, error, 'Error generando la URL de subida');
     }
   });
 
@@ -115,7 +123,12 @@ function registerEntityDocAndNoteRoutes<
         entity: savedEntity,
       });
     } catch (error: any) {
-      res.status(error.message?.includes('formato') ? 400 : 500).json({ error: error.message });
+      return sendSafeError(
+        res,
+        error,
+        'Error confirmando el documento subido',
+        error?.message?.includes('formato') ? 400 : 500
+      );
     }
   });
 
@@ -159,7 +172,7 @@ function registerEntityDocAndNoteRoutes<
 
       res.status(201).json(saved);
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      return sendSafeError(res, error, 'Error subiendo el documento');
     }
   });
 
@@ -194,7 +207,7 @@ function registerEntityDocAndNoteRoutes<
       await auditLog(req, 'BAJA', 'DOCUMENTO', docId, { animalId: rawId, documento: doc?.nombre });
       res.json(saved);
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      return sendSafeError(res, error, 'Error eliminando el documento');
     }
   });
 
@@ -221,7 +234,7 @@ function registerEntityDocAndNoteRoutes<
       await auditLog(req, 'ALTA', 'ANOTACION', newAnnotation.id, { animalId: rawId, categoria });
       res.status(201).json(saved);
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      return sendSafeError(res, error, 'Error añadiendo la anotación');
     }
   });
 }
@@ -261,13 +274,19 @@ app.post('/api/documents/shared/presign', requireAdmin, async (req: Authenticate
     if (!ALLOWED_DOC_MIME_TYPES.has(contentType)) {
       return res.status(400).json({ error: 'Sólo se permiten PDF, JPG y PNG' });
     }
-    if (typeof size === 'number' && size > MAX_DOC_SIZE_BYTES) {
+    if (!extensionMatchesMime(filename, contentType)) {
+      return res.status(400).json({ error: 'La extensión del archivo no coincide con el tipo MIME indicado' });
+    }
+    if (typeof size !== 'number' || !Number.isInteger(size) || size <= 0) {
+      return res.status(400).json({ error: 'Debe indicar el tamaño exacto del archivo en bytes' });
+    }
+    if (size > MAX_DOC_SIZE_BYTES) {
       return res.status(400).json({ error: 'El archivo excede el límite máximo permitido de 25 MB' });
     }
 
     const cleanName = sanitizeStorageSegment(path.basename(filename)) || 'documento';
     const storageFilename = `shared_${Date.now()}_${cleanName}`;
-    const uploadUrl = await dataAdapter.getPresignedUploadUrl(storageFilename, contentType, 300);
+    const uploadUrl = await dataAdapter.getPresignedUploadUrl(storageFilename, contentType, 300, size);
 
     res.json({
       uploadUrl,
@@ -276,7 +295,7 @@ app.post('/api/documents/shared/presign', requireAdmin, async (req: Authenticate
       expiresIn: 300,
     });
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    return sendSafeError(res, error, 'Error generando la URL de subida compartida');
   }
 });
 
@@ -403,7 +422,12 @@ app.post('/api/documents/shared/attach', requireAdmin, async (req: Authenticated
       updatedStallions,
     });
   } catch (error: any) {
-    res.status(error.message?.includes('formato') ? 400 : 500).json({ error: error.message });
+    return sendSafeError(
+      res,
+      error,
+      'Error vinculando el documento compartido',
+      error?.message?.includes('formato') ? 400 : 500
+    );
   }
 });
 
@@ -411,16 +435,38 @@ app.post('/api/documents/shared/attach', requireAdmin, async (req: Authenticated
 const handleDocumentDownload = async (req: AuthenticatedRequest, res: any) => {
   try {
     const { filename } = req.params;
-    const safeFilename = path.basename(filename);
+    const safeFilename = path.basename(String(filename || ''));
+    if (
+      !safeFilename ||
+      !/^[a-zA-Z0-9._-]+$/.test(safeFilename) ||
+      safeFilename.startsWith('_backups')
+    ) {
+      return res.status(400).send('Nombre de documento no válido');
+    }
+
+    const isAdmin = req.user?.rol === 'ADMINISTRADOR';
     const meta = await dataAdapter.headDocument(safeFilename);
 
     if (meta) {
+      const contentType = meta.contentType || inferMimeTypeFromFilename(safeFilename);
+      const isReferenced = await dataAdapter.isDocumentFileReferenced(safeFilename);
+
+      if (!isReferenced) {
+        if (!isAdmin) {
+          return res.status(404).send('Documento no encontrado');
+        }
+        // Vista previa de borrador para administrador: exigir firma binaria válida
+        const headerBuf = await dataAdapter.downloadDocumentRange(safeFilename, 0, 7);
+        if (!ALLOWED_DOC_MIME_TYPES.has(contentType) || !headerBuf || !hasValidSignature(headerBuf, contentType)) {
+          return res.status(404).send('Documento no encontrado');
+        }
+      }
+
       const wantsDownload = req.query.download === '1' || req.query.download === 'true';
       const requestedName =
         typeof req.query.name === 'string' && req.query.name.trim()
-          ? path.basename(req.query.name.trim())
+          ? path.basename(req.query.name.trim()).replace(/["\r\n]/g, '_')
           : safeFilename;
-      const contentType = meta.contentType || inferMimeTypeFromFilename(safeFilename);
 
       const presignedUrl = await dataAdapter.getPresignedDownloadUrl(safeFilename, {
         expiresIn: 600,
@@ -435,10 +481,16 @@ const handleDocumentDownload = async (req: AuthenticatedRequest, res: any) => {
     }
 
     // Fallback a almacenamiento local si existiera un archivo previo en disco
-    const localPath = path.resolve(process.cwd(), 'uploads', 'documents', safeFilename);
-    if (fs.existsSync(localPath)) {
+    const localDocsRoot = path.resolve(process.cwd(), 'uploads', 'documents');
+    const localPath = path.resolve(localDocsRoot, safeFilename);
+    if (localPath.startsWith(localDocsRoot + path.sep) && fs.existsSync(localPath)) {
+      const isReferencedLocal = await dataAdapter.isDocumentFileReferenced(safeFilename);
+      if (!isReferencedLocal && !isAdmin) {
+        return res.status(404).send('Documento no encontrado');
+      }
+      const headerSafeName = safeFilename.replace(/["\r\n]/g, '_');
       res.setHeader('Content-Type', inferMimeTypeFromFilename(safeFilename));
-      res.setHeader('Content-Disposition', `inline; filename="${safeFilename}"`);
+      res.setHeader('Content-Disposition', `inline; filename="${headerSafeName}"`);
       return res.sendFile(localPath);
     }
 

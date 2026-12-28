@@ -9,20 +9,36 @@ import {
   isPrivateOrReservedIp,
   isSafeSmtpHost,
   assertSafeExternalHost,
+  isAllowedSmtpPort,
+  type ResolvedExternalHost,
 } from './networkSafety.js';
 
-export { isPrivateOrReservedIp, isSafeSmtpHost, assertSafeExternalHost };
+export { isPrivateOrReservedIp, isSafeSmtpHost, assertSafeExternalHost, isAllowedSmtpPort };
 
 // Clave y algoritmo para blindar y cifrar contraseñas en reposo (AES-256-GCM)
 const ALGORITHM = 'aes-256-gcm';
+const MAX_EMAIL_ATTACHMENTS_BYTES = 20 * 1024 * 1024; // 20 MB acumulado
 const devFallbackEncryptionSecret = crypto.randomBytes(32).toString('base64url');
 let cachedEncryptionKey: Buffer | null = null;
 let cachedKeyMaterial = '';
+let warnedEncryptionFallback = false;
+
+function isProdEnv(): boolean {
+  return process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+}
 
 function getEncryptionKey(): Buffer {
+  const hasDedicatedSecret = Boolean(process.env.ENCRYPTION_SECRET);
+  const hasDedicatedSalt = Boolean(process.env.ENCRYPTION_SALT);
   const secretForEncryption = process.env.ENCRYPTION_SECRET || process.env.JWT_SECRET;
-  if (!secretForEncryption && process.env.NODE_ENV === 'production') {
+  if (!secretForEncryption && isProdEnv()) {
     throw new Error('[SEGURIDAD CRÍTICA] Debe configurar ENCRYPTION_SECRET (o JWT_SECRET) en las variables de entorno.');
+  }
+  if (isProdEnv() && !warnedEncryptionFallback && (!hasDedicatedSecret || !hasDedicatedSalt)) {
+    warnedEncryptionFallback = true;
+    console.warn(
+      '[SEGURIDAD] Recomendación: configure ENCRYPTION_SECRET y ENCRYPTION_SALT independientes de JWT_SECRET en producción.'
+    );
   }
   const effectiveSecret = secretForEncryption || devFallbackEncryptionSecret;
   const effectiveSalt = process.env.ENCRYPTION_SALT || 'marisma_salt';
@@ -47,20 +63,29 @@ export function encryptPassword(plainText: string): string {
 export function decryptPassword(cipherText: string): string {
   if (!cipherText) return '';
   if (!cipherText.startsWith('enc:')) {
-    // Si aún no estaba cifrado, devolver en texto plano para compatibilidad
+    // Compatibilidad temporal con valores heredados anteriores al cifrado
     return cipherText;
   }
   try {
-    const [, ivHex, authTagHex, encryptedHex] = cipherText.split(':');
+    const parts = cipherText.split(':');
+    if (parts.length !== 4) {
+      throw new Error('Formato de secreto cifrado inválido');
+    }
+    const [, ivHex, authTagHex, encryptedHex] = parts;
     const iv = Buffer.from(ivHex, 'hex');
     const authTag = Buffer.from(authTagHex, 'hex');
-    const decipher = crypto.createDecipheriv(ALGORITHM, getEncryptionKey(), iv);
+    if (iv.length !== 12 || authTag.length !== 16) {
+      throw new Error('Longitud de IV o etiqueta GCM inválida');
+    }
+    const decipher = crypto.createDecipheriv(ALGORITHM, getEncryptionKey(), iv, {
+      authTagLength: 16,
+    });
     decipher.setAuthTag(authTag);
     let decrypted = decipher.update(encryptedHex, 'hex', 'utf8');
     decrypted += decipher.final('utf8');
     return decrypted;
   } catch (err) {
-    console.error('Error descifrando contraseña SMTP:', err);
+    console.error('Error descifrando secreto en reposo:', err);
     return '';
   }
 }
@@ -108,36 +133,47 @@ export async function getSmtpConfig(): Promise<SmtpConfig> {
 }
 
 /**
- * Crea un transporter SMTP manteniendo verificación estricta de CA en producción
- * y validando el certificado legítimo de la Diputación de Huelva (*.diphuelva.es)
- * cuando se utiliza el alias municipal smtp.hinojos.es.
+ * Crea un transporter SMTP manteniendo verificación estricta de CA en producción,
+ * fijando la IP previamente validada (anti DNS Rebinding), exigiendo STARTTLS en
+ * conexiones no implícitas y validando el certificado legítimo de la Diputación
+ * de Huelva (*.diphuelva.es) cuando se utiliza el alias municipal smtp.hinojos.es.
  */
-function createSmtpTransporter(config: {
-  host: string;
-  port?: number;
-  secure?: boolean;
-  user: string;
-  pass: string;
-}) {
+function createSmtpTransporter(
+  config: {
+    host: string;
+    port?: number;
+    secure?: boolean;
+    user: string;
+    pass: string;
+  },
+  resolved: ResolvedExternalHost
+) {
   const cleanHost = config.host.trim().toLowerCase();
-  const allowSelfSigned =
-    process.env.NODE_ENV !== 'production' || process.env.SMTP_ALLOW_SELFSIGNED === 'true';
+  const effectivePort = config.port || 587;
+  if (!isAllowedSmtpPort(effectivePort)) {
+    throw new Error('El puerto SMTP no está permitido. Use 25, 465, 587 o 2525.');
+  }
+  const isProd = isProdEnv();
+  const isSecure = config.secure ?? effectivePort === 465;
+  const allowSelfSigned = !isProd || process.env.SMTP_ALLOW_SELFSIGNED === 'true';
 
   return nodemailer.createTransport({
-    host: config.host,
-    port: config.port || 587,
-    secure: config.secure ?? config.port === 465,
+    host: resolved.address,
+    port: effectivePort,
+    secure: isSecure,
+    requireTLS: isProd && !isSecure,
     auth: {
       user: config.user,
       pass: config.pass,
     },
     tls: {
+      servername: cleanHost,
       rejectUnauthorized: !allowSelfSigned,
-      checkServerIdentity: (hostname, cert) => {
-        const defaultErr = tls.checkServerIdentity(hostname, cert);
+      checkServerIdentity: (_hostname, cert) => {
+        const defaultErr = tls.checkServerIdentity(cleanHost, cert);
         if (!defaultErr) return undefined;
 
-        if (cleanHost === 'smtp.hinojos.es' && hostname.toLowerCase() === 'smtp.hinojos.es') {
+        if (cleanHost === 'smtp.hinojos.es') {
           const diphuelvaErr = tls.checkServerIdentity('smtp.diphuelva.es', cert);
           if (!diphuelvaErr) return undefined;
         }
@@ -153,19 +189,20 @@ export async function testSmtpConnection(config: SmtpConfig, testRecipient?: str
     throw new Error('Faltan datos de configuración SMTP (servidor o usuario)');
   }
 
-  await assertSafeExternalHost(config.host);
+  const resolved = await assertSafeExternalHost(config.host);
 
-  if (config.port && (config.port < 1 || config.port > 65535)) {
-    throw new Error('El puerto SMTP debe ser un número válido entre 1 y 65535.');
+  const effectivePort = config.port || 587;
+  if (!isAllowedSmtpPort(effectivePort)) {
+    throw new Error('El puerto SMTP no está permitido. Use 25, 465, 587 o 2525.');
   }
 
-  const transporter = createSmtpTransporter(config);
+  const transporter = createSmtpTransporter({ ...config, port: effectivePort }, resolved);
 
   await transporter.verify();
 
   if (testRecipient && testRecipient.trim()) {
     await transporter.sendMail({
-      from: `"${config.fromName}" <${config.user}>`,
+      from: { name: config.fromName, address: config.user },
       to: testRecipient.trim(),
       subject: 'Prueba de Conexión SMTP - Control Ganadero Hinojos',
       text: 'Este es un mensaje de prueba emitido desde la aplicación de Gestión Marisma de Hinojos para verificar la correcta configuración del servidor de correo.',
@@ -188,7 +225,7 @@ export async function sendEntradaEmail(params: {
     throw new Error('El servidor SMTP no está configurado en Ajustes. Configure primero las credenciales de correo.');
   }
 
-  await assertSafeExternalHost(config.host);
+  const resolved = await assertSafeExternalHost(config.host);
 
   const targetRecipients = destinatariosOverride && destinatariosOverride.trim()
     ? destinatariosOverride.trim()
@@ -219,7 +256,7 @@ export async function sendEntradaEmail(params: {
     bccList.push(user.email.trim());
   }
 
-  const transporter = createSmtpTransporter(config);
+  const transporter = createSmtpTransporter(config, resolved);
 
   const shortCamp = (remesa.campana || '2026-2027')
     .trim()
@@ -271,14 +308,24 @@ export async function sendEntradaEmail(params: {
   // Recopilar guías y documentos adjuntos de cada animal incluido en la remesa
   const attachedFilesSet = new Set<string>();
   const attachedGuideNames: string[] = [];
+  let totalAttachmentsBytes = odsBuffer.length;
+  const localDocsRoot = path.resolve(process.cwd(), 'uploads', 'documents');
 
   if (Array.isArray(remesa.personas)) {
     for (const persona of remesa.personas) {
       if (Array.isArray(persona.animales)) {
         for (const animal of persona.animales) {
           if (animal.guiaArchivoUrl) {
-            const rawFilename = path.basename(animal.guiaArchivoUrl);
-            if (rawFilename && !attachedFilesSet.has(rawFilename)) {
+            const cleanUrl = String(animal.guiaArchivoUrl).split('?')[0].trim();
+            if (!cleanUrl.startsWith('/uploads/documents/')) {
+              console.warn(`[sendEntradaEmail] Ruta de adjunto omitida por no pertenecer a /uploads/documents/: ${cleanUrl}`);
+              continue;
+            }
+            const rawFilename = path.basename(cleanUrl);
+            if (!rawFilename || !/^[a-zA-Z0-9._-]+$/.test(rawFilename)) {
+              continue;
+            }
+            if (!attachedFilesSet.has(rawFilename)) {
               attachedFilesSet.add(rawFilename);
 
               let fileBuffer: Buffer | null = null;
@@ -295,8 +342,8 @@ export async function sendEntradaEmail(params: {
               // 2. Si no se descargó de Storage, probar en almacenamiento local (uploads/documents)
               if (!fileBuffer) {
                 try {
-                  const localPath = path.resolve(process.cwd(), 'uploads', 'documents', rawFilename);
-                  if (fs.existsSync(localPath)) {
+                  const localPath = path.resolve(localDocsRoot, rawFilename);
+                  if (localPath.startsWith(localDocsRoot + path.sep) && fs.existsSync(localPath)) {
                     fileBuffer = fs.readFileSync(localPath);
                   }
                 } catch (localErr) {
@@ -305,6 +352,10 @@ export async function sendEntradaEmail(params: {
               }
 
               if (fileBuffer) {
+                if (totalAttachmentsBytes + fileBuffer.length > MAX_EMAIL_ATTACHMENTS_BYTES) {
+                  throw new Error('El tamaño total de los documentos adjuntos supera el límite máximo permitido (20 MB).');
+                }
+                totalAttachmentsBytes += fileBuffer.length;
                 // Nombre legible para el archivo adjunto en el correo
                 const baseDisplayName = animal.guiaArchivoNombre || rawFilename;
                 let cleanDisplayName = baseDisplayName.replace(/[^\w.-]/g, '_');
@@ -350,7 +401,7 @@ Un saludo.
 `;
 
   const mailOptions: SendMailOptions = {
-    from: `"${config.fromName}" <${config.user}>`,
+    from: { name: config.fromName, address: config.user },
     to: recipientsList,
     bcc: bccList.length > 0 ? bccList : undefined,
     subject,

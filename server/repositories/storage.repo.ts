@@ -41,8 +41,13 @@ export const storageRepo = {
     return await headR2Object(filename);
   },
 
-  async getPresignedUploadUrl(filename: string, mimeType: string, expiresIn = 300): Promise<string> {
-    return await createR2PresignedUploadUrl(filename, mimeType, expiresIn);
+  async getPresignedUploadUrl(
+    filename: string,
+    mimeType: string,
+    expiresIn = 300,
+    contentLength?: number
+  ): Promise<string> {
+    return await createR2PresignedUploadUrl(filename, mimeType, expiresIn, contentLength);
   },
 
   async getPresignedDownloadUrl(

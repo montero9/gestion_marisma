@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
 import { EntradaRemesa, EntradaPersona } from '../../src/types/marisma.js';
+import { escapeSpreadsheetXml } from '../../src/utils/spreadsheetSafety.js';
 import { PLANTILLA_ENTRADAS_DONANA_BASE64 } from '../templates/embeddedTemplates.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -23,13 +24,7 @@ function getTemplateBuffer(): Buffer {
 }
 
 function escapeXml(str: any): string {
-  if (str === null || str === undefined) return '';
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
+  return escapeSpreadsheetXml(str);
 }
 
 /**
@@ -70,7 +65,7 @@ export async function generateEntradaOds(remesa: EntradaRemesa): Promise<Buffer>
   const tituloOficial = remesa.tituloOficial || 'PERMISOS DE ENTRADA A LA MARISMA DE HINOJOS';
   contentXml = contentXml.replace(
     /(<text:p>)PERMISOS PARA EL [^<]*(<\/text:p>)/i,
-    `$1${escapeXml(tituloOficial)}$2`
+    (_m, openTag, closeTag) => `${openTag}${escapeXml(tituloOficial)}${closeTag}`
   );
 
   // Inyectar estilos personalizados para asegurar que todas las celdas tengan bordes completos
