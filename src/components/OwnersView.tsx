@@ -9,7 +9,6 @@ import {
   Mail,
   MapPin,
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
   ArrowUpDown,
   ArrowUp,
@@ -27,6 +26,7 @@ import {
 import { DeleteOwnerModal } from './owners/DeleteOwnerModal';
 import { OwnerModal } from './owners/OwnerModal';
 import { AssociationsModal } from './owners/AssociationsModal';
+import { PaginationControls } from './PaginationControls';
 
 interface OwnersViewProps {
   owners: Owner[];
@@ -768,44 +768,15 @@ export const OwnersView: React.FC<OwnersViewProps> = ({
               )}
             </span>
 
-            <div className="flex items-center gap-1.5">
-              {!showAll && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                    disabled={currentPage === 1}
-                    className="px-3 py-1.5 border border-gray-300 rounded-lg text-xs font-bold text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1 cursor-pointer"
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5" />
-                    <span>Anterior</span>
-                  </button>
-                  <span className="px-2 font-semibold text-gray-600">
-                    Página {currentPage} de {totalPages}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                    disabled={currentPage === totalPages}
-                    className="px-3 py-1.5 border border-gray-300 rounded-lg text-xs font-bold text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1 cursor-pointer"
-                  >
-                    <span>Siguiente</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowAll((prev) => !prev)}
-                className={`px-3 py-1.5 border rounded-lg text-xs font-bold transition cursor-pointer ${
-                  showAll
-                    ? 'border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                    : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-                }`}
-              >
-                {showAll ? 'Paginar' : 'Ver todos'}
-              </button>
-            </div>
+            <PaginationControls
+              currentPage={currentPage}
+              totalPages={totalPages}
+              onPageChange={setCurrentPage}
+              showAll={showAll}
+              onToggleShowAll={() => setShowAll((prev) => !prev)}
+              showAllLabel="Ver todos"
+              paginateLabel="Paginar"
+            />
           </div>
         )}
       </div>

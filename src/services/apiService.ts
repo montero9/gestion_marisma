@@ -15,6 +15,7 @@ import {
   PigganAiConfig,
   PigganImportMeta,
   PigganAnimalRecord,
+  CampaignSaneamientosMap,
 } from '../types/marisma';
 
 const CURRENT_USER_KEY = 'marisma_hinojos_current_user_v1';
@@ -33,6 +34,7 @@ export const ApiService = {
     stallions: Stallion[];
     movements: Movement[];
     campaigns: string[];
+    campaignSaneamientos?: CampaignSaneamientosMap;
     activeCampaign: string;
     users: User[];
     scope?: 'active' | 'all';
@@ -79,6 +81,17 @@ export const ApiService = {
   async deleteAnimal(id: string): Promise<{ success: boolean; id: string }> {
     return apiClient.request(`/api/animals/${id}`, {
       method: 'DELETE',
+    });
+  },
+
+  async updateAnimalSaneamiento(
+    id: string,
+    patch: { saneamiento1?: boolean; saneamiento2?: boolean }
+  ): Promise<Animal> {
+    return apiClient.request<Animal>(`/api/animals/${encodeURIComponent(id)}/saneamiento`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
     });
   },
 
@@ -388,6 +401,17 @@ export const ApiService = {
     });
   },
 
+  async updateStallionSaneamiento(
+    id: string,
+    patch: { saneamiento1?: boolean; saneamiento2?: boolean }
+  ): Promise<Stallion> {
+    return apiClient.request<Stallion>(`/api/stallions/${encodeURIComponent(id)}/saneamiento`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+  },
+
   // 6. Movimientos
   async getMovements(campana?: string): Promise<Movement[]> {
     const qs = campana ? `?campana=${encodeURIComponent(campana)}` : '';
@@ -459,6 +483,24 @@ export const ApiService = {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ campana }),
+    });
+  },
+
+  async updateCampaignSaneamientos(
+    campana: string,
+    dates: { saneamiento1Fecha: string | null; saneamiento2Fecha: string | null },
+    options?: { clearMarked?: boolean }
+  ): Promise<{
+    campana: string;
+    saneamiento1Fecha: string | null;
+    saneamiento2Fecha: string | null;
+    clearedCount1?: number;
+    clearedCount2?: number;
+  }> {
+    return apiClient.request(`/api/campaigns/${encodeURIComponent(campana)}/saneamientos`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...dates, clearMarked: Boolean(options?.clearMarked) }),
     });
   },
 

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, Suspense, useRef, useCallback } from 'react';
-import { Animal, AnimalDocument, AnimalType, Owner, Stallion, Movement, User, Association } from './types/marisma';
+import { Animal, AnimalDocument, AnimalType, Owner, Stallion, Movement, User, Association, CampaignSaneamientoDates, CampaignSaneamientosMap } from './types/marisma';
 import { exportAnimalsToExcelCSV } from './utils/csvExport';
 import { ApiService } from './services/apiService';
 import { notifyTabsDataChanged, subscribeToTabSync, TabSyncScope } from './utils/tabSync';
@@ -192,6 +192,7 @@ export default function App() {
   const [stallionsInitialType, setStallionsInitialType] = useState<'TODOS' | 'EQUINO' | 'BOVINO'>('TODOS');
   const [activeCampaign, setActiveCampaign] = useState<string>('2025-2026');
   const [campaigns, setCampaigns] = useState<string[]>([]);
+  const [campaignSaneamientos, setCampaignSaneamientos] = useState<CampaignSaneamientosMap>({});
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   // Core Data
@@ -312,6 +313,7 @@ export default function App() {
       setStallions(data.stallions);
       setMovements(data.movements);
       setCampaigns(data.campaigns);
+      setCampaignSaneamientos(data.campaignSaneamientos || {});
       setUsers(data.users);
 
       let effectiveActiveCamp = data.activeCampaign;
@@ -414,6 +416,7 @@ export default function App() {
         setMovements(b.movements);
         setAssociations(b.associations);
         setCampaigns(b.campaigns);
+        setCampaignSaneamientos(b.campaignSaneamientos || {});
         setUsers(b.users);
         allCampaignsLoadedRef.current = b.scope === 'all' || b.campaigns.length <= 1;
       }
@@ -469,6 +472,7 @@ export default function App() {
             setStallions(b.stallions);
             setMovements(b.movements);
             setCampaigns(b.campaigns);
+            setCampaignSaneamientos(b.campaignSaneamientos || {});
             setUsers(b.users);
             allCampaignsLoadedRef.current = b.scope === 'all' || b.campaigns.length <= 1;
             return;
@@ -569,6 +573,201 @@ export default function App() {
   };
 
   // Animal CRUD
+  const handleUpdateCampaignSaneamientos = async (
+    campana: string,
+    dates: CampaignSaneamientoDates
+  ): Promise<boolean> => {
+    const prevDates = campaignSaneamientos[campana];
+    const clearingS1 = Boolean(prevDates?.saneamiento1Fecha && !dates.saneamiento1Fecha);
+    const clearingS2 = Boolean(prevDates?.saneamiento2Fecha && !dates.saneamiento2Fecha);
+
+    const markedS1 = clearingS1
+      ? animals.filter(
+          (a) =>
+            a.campana === campana &&
+            a.tipo === 'BOVINO' &&
+            !a.esPlazaVacante &&
+            a.estadoPresencia !== 'PLAZA_VACANTE' &&
+            Boolean(a.saneamiento1)
+        ).length +
+        stallions.filter(
+          (s) => s.campana === campana && s.tipo === 'BOVINO' && Boolean(s.saneamiento1)
+        ).length
+      : 0;
+    const markedS2 = clearingS2
+      ? animals.filter(
+          (a) =>
+            a.campana === campana &&
+            a.tipo === 'BOVINO' &&
+            !a.esPlazaVacante &&
+            a.estadoPresencia !== 'PLAZA_VACANTE' &&
+            Boolean(a.saneamiento2)
+        ).length +
+        stallions.filter(
+          (s) => s.campana === campana && s.tipo === 'BOVINO' && Boolean(s.saneamiento2)
+        ).length
+      : 0;
+
+    let shouldClearMarked = false;
+    if (markedS1 > 0 || markedS2 > 0) {
+      const details: string[] = [];
+      if (markedS1 > 0) details.push(`• 1º saneamiento: ${markedS1} registro(s) bovino(s) marcado(s)`);
+      if (markedS2 > 0) details.push(`• 2º saneamiento: ${markedS2} registro(s) bovino(s) marcado(s)`);
+      const confirmed = await dialogService.confirm({
+        title: 'Eliminar fecha de saneamiento',
+        message:
+          `Al dejar en blanco la fecha en la campaña ${campana}, se desmarcarán automáticamente todos los bovinos y sementales bovinos afectados:\n\n` +
+          `${details.join('\n')}\n\n` +
+          `¿Desea continuar y desmarcar estos registros?`,
+        isDestructive: true,
+        confirmText: 'Eliminar fecha y desmarcar',
+        cancelText: 'Cancelar',
+      });
+      if (!confirmed) return false;
+      shouldClearMarked = true;
+    }
+
+    const applyLocalUpdate = (updated: {
+      saneamiento1Fecha: string | null;
+      saneamiento2Fecha: string | null;
+    }) => {
+      setCampaignSaneamientos((prev) => ({
+        ...prev,
+        [campana]: {
+          saneamiento1Fecha: updated.saneamiento1Fecha,
+          saneamiento2Fecha: updated.saneamiento2Fecha,
+        },
+      }));
+      const cleared1 = Boolean(prevDates?.saneamiento1Fecha && !updated.saneamiento1Fecha);
+      const cleared2 = Boolean(prevDates?.saneamiento2Fecha && !updated.saneamiento2Fecha);
+      if (cleared1 || cleared2) {
+        setAnimals((prev) =>
+          prev.map((a) =>
+            a.campana === campana && a.tipo === 'BOVINO'
+              ? {
+                  ...a,
+                  saneamiento1: cleared1 ? false : a.saneamiento1,
+                  saneamiento2: cleared2 ? false : a.saneamiento2,
+                }
+              : a
+          )
+        );
+        setStallions((prev) =>
+          prev.map((s) =>
+            s.campana === campana && s.tipo === 'BOVINO'
+              ? {
+                  ...s,
+                  saneamiento1: cleared1 ? false : s.saneamiento1,
+                  saneamiento2: cleared2 ? false : s.saneamiento2,
+                }
+              : s
+          )
+        );
+        setViewingAnimal((prev) =>
+          prev && prev.campana === campana && prev.tipo === 'BOVINO'
+            ? {
+                ...prev,
+                saneamiento1: cleared1 ? false : prev.saneamiento1,
+                saneamiento2: cleared2 ? false : prev.saneamiento2,
+              }
+            : prev
+        );
+      }
+      notifyTabsDataChanged(['all']);
+    };
+
+    try {
+      const updated = await ApiService.updateCampaignSaneamientos(campana, dates, {
+        clearMarked: shouldClearMarked,
+      });
+      applyLocalUpdate(updated);
+      return true;
+    } catch (e: any) {
+      if (e?.status === 409 && !shouldClearMarked) {
+        const confirmed = await dialogService.confirm({
+          title: 'Eliminar fecha de saneamiento',
+          message:
+            `${e.message || 'Hay registros bovinos marcados en esta campaña.'}\n\n` +
+            `¿Desea eliminar la fecha y desmarcar todos los registros afectados?`,
+          isDestructive: true,
+          confirmText: 'Eliminar fecha y desmarcar',
+          cancelText: 'Cancelar',
+        });
+        if (!confirmed) return false;
+        try {
+          const updated = await ApiService.updateCampaignSaneamientos(campana, dates, {
+            clearMarked: true,
+          });
+          applyLocalUpdate(updated);
+          return true;
+        } catch (retryErr: any) {
+          dialogService.showError(
+            retryErr.message || 'No se pudieron guardar las fechas de saneamiento.',
+            'Error al Guardar'
+          );
+          throw retryErr;
+        }
+      }
+      dialogService.showError(e.message || 'No se pudieron guardar las fechas de saneamiento.', 'Error al Guardar');
+      throw e;
+    }
+  };
+
+  const handleToggleAnimalSaneamiento = async (
+    animalId: string,
+    patch: { saneamiento1?: boolean; saneamiento2?: boolean }
+  ) => {
+    const previous = animals.find((a) => a.id === animalId);
+    if (!previous) return;
+
+    setAnimals((prev) =>
+      prev.map((a) => (a.id === animalId ? { ...a, ...patch } : a))
+    );
+    if (viewingAnimal?.id === animalId) {
+      setViewingAnimal((prev) => (prev ? { ...prev, ...patch } : prev));
+    }
+
+    try {
+      const saved = await ApiService.updateAnimalSaneamiento(animalId, patch);
+      setAnimals((prev) => prev.map((a) => (a.id === animalId ? saved : a)));
+      if (viewingAnimal?.id === animalId) {
+        setViewingAnimal(saved);
+      }
+      notifyTabsDataChanged(['animals']);
+    } catch (e: any) {
+      setAnimals((prev) =>
+        prev.map((a) => (a.id === animalId ? previous : a))
+      );
+      if (viewingAnimal?.id === animalId) {
+        setViewingAnimal(previous);
+      }
+      dialogService.showError(e.message || 'No se pudo actualizar el saneamiento del animal.', 'Error');
+    }
+  };
+
+  const handleToggleStallionSaneamiento = async (
+    stallionId: string,
+    patch: { saneamiento1?: boolean; saneamiento2?: boolean }
+  ) => {
+    const previous = stallions.find((s) => s.id === stallionId);
+    if (!previous) return;
+
+    setStallions((prev) =>
+      prev.map((s) => (s.id === stallionId ? { ...s, ...patch } : s))
+    );
+
+    try {
+      const saved = await ApiService.updateStallionSaneamiento(stallionId, patch);
+      setStallions((prev) => prev.map((s) => (s.id === stallionId ? saved : s)));
+      notifyTabsDataChanged(['stallions']);
+    } catch (e: any) {
+      setStallions((prev) =>
+        prev.map((s) => (s.id === stallionId ? previous : s))
+      );
+      dialogService.showError(e.message || 'No se pudo actualizar el saneamiento del semental.', 'Error');
+    }
+  };
+
   const handleAddAnimalClick = () => {
     setEditingAnimal(null);
     setAnimalModalPrefill(null);
@@ -1263,6 +1462,9 @@ export default function App() {
                 currentUser={currentUser}
                 initialType={stallionsInitialType}
                 backLabel="← Volver al Listado de Equinos"
+                saneamientoDates={campaignSaneamientos[activeCampaign]}
+                onUpdateCampaignSaneamientos={handleUpdateCampaignSaneamientos}
+                onToggleStallionSaneamiento={handleToggleStallionSaneamiento}
                 onSaveStallion={handleSaveStallion}
                 onDeleteStallion={handleDeleteStallion}
                 onRegisterMovement={handleRegisterStallionMovementClick}
@@ -1321,6 +1523,9 @@ export default function App() {
                 }
                 onSwapPlazas={handleSwapPlazas}
                 onReorderPlazas={handleReorderPlazas}
+                saneamientoDates={campaignSaneamientos[activeCampaign]}
+                onUpdateCampaignSaneamientos={handleUpdateCampaignSaneamientos}
+                onToggleAnimalSaneamiento={handleToggleAnimalSaneamiento}
               />
             ) : (
               <StallionsView
@@ -1333,6 +1538,9 @@ export default function App() {
                 currentUser={currentUser}
                 initialType={stallionsInitialType}
                 backLabel="← Volver al Listado de Bovinos"
+                saneamientoDates={campaignSaneamientos[activeCampaign]}
+                onUpdateCampaignSaneamientos={handleUpdateCampaignSaneamientos}
+                onToggleStallionSaneamiento={handleToggleStallionSaneamiento}
                 onSaveStallion={handleSaveStallion}
                 onDeleteStallion={handleDeleteStallion}
                 onRegisterMovement={handleRegisterStallionMovementClick}
@@ -1481,6 +1689,8 @@ export default function App() {
           ) : (
             <SettingsView
               campaigns={campaigns}
+              campaignSaneamientos={campaignSaneamientos}
+              onUpdateCampaignSaneamientos={handleUpdateCampaignSaneamientos}
               activeCampaign={activeCampaign}
               activeSection={settingsSection}
               onSelectSection={handleSelectSettingsSection}
@@ -1525,6 +1735,7 @@ export default function App() {
           existingAnimals={animals}
           defaultTipo={currentTab === 'BOVINO' ? 'BOVINO' : 'EQUINO'}
           defaultCampana={activeCampaign}
+          campaignSaneamientos={campaignSaneamientos}
           owners={owners}
           associations={associations}
           currentUser={currentUser!}
@@ -1557,6 +1768,7 @@ export default function App() {
           isOpen={isDetailModalOpen}
           animal={viewingAnimal}
           allAnimals={animals}
+          saneamientoDates={campaignSaneamientos[viewingAnimal.campana]}
           currentUser={currentUser}
           onClose={() => {
             setIsDetailModalOpen(false);

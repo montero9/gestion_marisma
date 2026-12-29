@@ -249,8 +249,9 @@ export const campaignsAndBackupRepo = {
     isAdmin: boolean,
     options: { campana?: string; scope?: 'active' | 'all' } = {}
   ) {
-    const [campaigns, activeCampVal, associations, users] = await Promise.all([
+    const [campaigns, campaignSaneamientos, activeCampVal, associations, users] = await Promise.all([
       settingsRepo.getCampaigns(),
+      settingsRepo.getCampaignSaneamientos(),
       settingsRepo.getSetting('active_campaign'),
       ownersRepo.getAssociations(),
       isAdmin ? usersRepo.getUsers() : Promise.resolve([] as User[]),
@@ -286,6 +287,7 @@ export const campaignsAndBackupRepo = {
       stallions,
       movements,
       campaigns,
+      campaignSaneamientos,
       activeCampaign: effectiveCampaign,
       users,
       scope: effectiveScope,
@@ -412,6 +414,7 @@ export const campaignsAndBackupRepo = {
       associations,
       movements,
       campaigns,
+      campaign_saneamientos,
       stallions,
       users,
       audit,
@@ -427,6 +430,7 @@ export const campaignsAndBackupRepo = {
       ownersRepo.getAssociations(),
       movementsRepo.getMovements(),
       settingsRepo.getCampaigns(),
+      settingsRepo.getCampaignSaneamientos(),
       stallionsRepo.getStallions(),
       usersRepo.getUsers(),
       auditRepo.getAuditLogs(30),
@@ -458,6 +462,7 @@ export const campaignsAndBackupRepo = {
       associations,
       movements,
       campaigns,
+      campaign_saneamientos,
       stallions,
       users,
       audit,
@@ -496,10 +501,24 @@ export const campaignsAndBackupRepo = {
 
     // 1. Campañas (en lotes)
     if (Array.isArray(backupData.campaigns)) {
+      const sanMap =
+        backupData.campaign_saneamientos && typeof backupData.campaign_saneamientos === 'object'
+          ? backupData.campaign_saneamientos
+          : {};
       const rows = backupData.campaigns
         .map((c: any) => {
           const nombre = typeof c === 'string' ? c : c?.nombre;
-          return nombre ? { nombre, activa: 0, creado_en: c?.creado_en || nowIso } : null;
+          if (!nombre) return null;
+          const sanEntry = sanMap[nombre] || {};
+          return {
+            nombre,
+            activa: 0,
+            creado_en: c?.creado_en || nowIso,
+            saneamiento1_fecha:
+              c?.saneamiento1_fecha ?? c?.saneamiento1Fecha ?? sanEntry?.saneamiento1Fecha ?? sanEntry?.saneamiento1_fecha ?? null,
+            saneamiento2_fecha:
+              c?.saneamiento2_fecha ?? c?.saneamiento2Fecha ?? sanEntry?.saneamiento2Fecha ?? sanEntry?.saneamiento2_fecha ?? null,
+          };
         })
         .filter(Boolean);
       await upsertInBatches('campaigns', rows, { onConflict: 'nombre' });
@@ -614,6 +633,8 @@ export const campaignsAndBackupRepo = {
             observaciones: toUpperClean(s.observaciones),
             documentos_json: parseSafeDocsJson(s.documentos_json, s.documentos || []),
             anotaciones_json: parseSafeNotesJson(s.anotaciones_json, notesArr),
+            saneamiento1: s.tipo === 'BOVINO' && (s.saneamiento1 ? 1 : 0) ? 1 : 0,
+            saneamiento2: s.tipo === 'BOVINO' && (s.saneamiento2 ? 1 : 0) ? 1 : 0,
           };
         });
       await upsertInBatches('stallions', rows, { onConflict: 'id' });
@@ -666,6 +687,10 @@ export const campaignsAndBackupRepo = {
           rastra_json: parseSafeRastraJson(an.rastra_json, normalizedRastra),
           documentos_json: parseSafeDocsJson(an.documentos_json, an.documentos || []),
           anotaciones_json: parseSafeNotesJson(an.anotaciones_json, notesArr),
+          saneamiento1:
+            an.tipo === 'BOVINO' && !(an.esPlazaVacante || an.es_plaza_vacante) && (an.saneamiento1 ? 1 : 0) ? 1 : 0,
+          saneamiento2:
+            an.tipo === 'BOVINO' && !(an.esPlazaVacante || an.es_plaza_vacante) && (an.saneamiento2 ? 1 : 0) ? 1 : 0,
           creado_en: an.creadoEn || an.creado_en || nowIso,
           actualizado_en: nowIso,
         };

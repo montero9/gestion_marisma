@@ -64,15 +64,17 @@ app.get('/api/export/bovinos-ods', async (req: AuthenticatedRequest, res) => {
     }
     const campanaRaw = (req.query.campana as string) || '2025-2026';
     const campana = campanaRaw.replace(/[^\w.-]/g, '_');
-    const [animals, owners] = await Promise.all([
+    const [animals, owners, saneamientoDates] = await Promise.all([
       dataAdapter.getAnimals(campana, 'BOVINO'),
       dataAdapter.getOwners(campana),
+      dataAdapter.getCampaignSaneamiento(campana),
     ]);
 
     const odsBuffer = await OdsExportService.generateBovinosWorkbook({
       campaign: campana,
       animals,
       owners,
+      saneamientoDates,
     });
 
     const filename = `CENSO_BOVINO_HINOJOS_${campana}.ods`;

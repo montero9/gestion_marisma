@@ -86,9 +86,18 @@ export interface Animal {
   rastra?: Rastra | null;
   documentos: AnimalDocument[];
   anotaciones: Annotation[];
+  saneamiento1?: boolean;
+  saneamiento2?: boolean;
   creadoEn: string;
   actualizadoEn: string;
 }
+
+export interface CampaignSaneamientoDates {
+  saneamiento1Fecha: string | null;
+  saneamiento2Fecha: string | null;
+}
+
+export type CampaignSaneamientosMap = Record<string, CampaignSaneamientoDates>;
 
 export interface Owner {
   id: string;
@@ -124,6 +133,8 @@ export interface Stallion {
   observaciones?: string;
   documentos?: AnimalDocument[];
   anotaciones?: Annotation[];
+  saneamiento1?: boolean;
+  saneamiento2?: boolean;
 }
 
 export type UserRole = 'ADMINISTRADOR' | 'CONSULTA';

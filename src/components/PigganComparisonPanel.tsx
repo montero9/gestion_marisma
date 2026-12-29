@@ -26,6 +26,7 @@ import {
   Users,
   Building2,
 } from 'lucide-react';
+import { PaginationControls } from './PaginationControls';
 
 interface PigganComparisonPanelProps {
   especie: AnimalType;
@@ -756,42 +757,15 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
                   </>
                 )}
               </span>
-              <div className="flex items-center gap-2">
-                {!showAll && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={safeOwnersPage <= 1}
-                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                      className="px-2.5 py-1 rounded border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed font-semibold cursor-pointer"
-                    >
-                      Anterior
-                    </button>
-                    <span className="font-bold text-gray-800">
-                      Página {safeOwnersPage} de {totalOwnersPages}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={safeOwnersPage >= totalOwnersPages}
-                      onClick={() => setCurrentPage((p) => Math.min(totalOwnersPages, p + 1))}
-                      className="px-2.5 py-1 rounded border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed font-semibold cursor-pointer"
-                    >
-                      Siguiente
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setShowAll((prev) => !prev)}
-                  className={`px-2.5 py-1 rounded border font-bold transition cursor-pointer ${
-                    showAll
-                      ? 'border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                      : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-100'
-                  }`}
-                >
-                  {showAll ? 'Paginar' : 'Ver todos'}
-                </button>
-              </div>
+              <PaginationControls
+                currentPage={safeOwnersPage}
+                totalPages={totalOwnersPages}
+                onPageChange={setCurrentPage}
+                showAll={showAll}
+                onToggleShowAll={() => setShowAll((prev) => !prev)}
+                showAllLabel="Ver todos"
+                paginateLabel="Paginar"
+              />
             </div>
           )}
         </div>
@@ -918,42 +892,15 @@ export const PigganComparisonPanel: React.FC<PigganComparisonPanelProps> = ({
                   </>
                 )}
               </span>
-              <div className="flex items-center gap-2">
-                {!showAll && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={safeItemsPage <= 1}
-                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                      className="px-2.5 py-1 rounded border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed font-semibold cursor-pointer"
-                    >
-                      Anterior
-                    </button>
-                    <span className="font-bold text-gray-800">
-                      Página {safeItemsPage} de {totalItemsPages}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={safeItemsPage >= totalItemsPages}
-                      onClick={() => setCurrentPage((p) => Math.min(totalItemsPages, p + 1))}
-                      className="px-2.5 py-1 rounded border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed font-semibold cursor-pointer"
-                    >
-                      Siguiente
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setShowAll((prev) => !prev)}
-                  className={`px-2.5 py-1 rounded border font-bold transition cursor-pointer ${
-                    showAll
-                      ? 'border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                      : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-100'
-                  }`}
-                >
-                  {showAll ? 'Paginar' : 'Ver todos'}
-                </button>
-              </div>
+              <PaginationControls
+                currentPage={safeItemsPage}
+                totalPages={totalItemsPages}
+                onPageChange={setCurrentPage}
+                showAll={showAll}
+                onToggleShowAll={() => setShowAll((prev) => !prev)}
+                showAllLabel="Ver todos"
+                paginateLabel="Paginar"
+              />
             </div>
           )}
         </div>

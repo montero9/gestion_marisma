@@ -33,6 +33,7 @@ import {
   downloadPigganExcel,
 } from '../utils/pigganComparison';
 import { PigganAiConfigPanel } from './PigganAiConfigPanel';
+import { PaginationControls } from './PaginationControls';
 import { PigganStatsPanel } from './PigganStatsPanel';
 import { PigganComparisonPanel } from './PigganComparisonPanel';
 import { PigganChatModal } from './PigganChatModal';
@@ -1307,42 +1308,15 @@ export const PigganView: React.FC<PigganViewProps> = ({
                           </>
                         )}
                       </span>
-                      <div className="flex items-center gap-2">
-                        {!showAllList && (
-                          <>
-                            <button
-                              type="button"
-                              disabled={safePage <= 1}
-                              onClick={() => setListPage((p) => Math.max(1, p - 1))}
-                              className="px-2.5 py-1 rounded border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed font-semibold cursor-pointer"
-                            >
-                              Anterior
-                            </button>
-                            <span className="font-bold text-gray-800">
-                              Página {safePage} de {totalPages}
-                            </span>
-                            <button
-                              type="button"
-                              disabled={safePage >= totalPages}
-                              onClick={() => setListPage((p) => Math.min(totalPages, p + 1))}
-                              className="px-2.5 py-1 rounded border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed font-semibold cursor-pointer"
-                            >
-                              Siguiente
-                            </button>
-                          </>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setShowAllList((prev) => !prev)}
-                          className={`px-2.5 py-1 rounded border font-bold transition cursor-pointer ${
-                            showAllList
-                              ? 'border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                              : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-100'
-                          }`}
-                        >
-                          {showAllList ? 'Paginar' : 'Ver todos'}
-                        </button>
-                      </div>
+                      <PaginationControls
+                        currentPage={safePage}
+                        totalPages={totalPages}
+                        onPageChange={setListPage}
+                        showAll={showAllList}
+                        onToggleShowAll={() => setShowAllList((prev) => !prev)}
+                        showAllLabel="Ver todos"
+                        paginateLabel="Paginar"
+                      />
                     </div>
                   );
                 })()}

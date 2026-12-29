@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef, useDeferredValue } from 'react';
-import { Animal, AnimalType, Movement, Owner, User } from '../types/marisma';
+import { Animal, AnimalType, Movement, Owner, User, CampaignSaneamientoDates } from '../types/marisma';
 import { CAPAS_PELAJES } from '../constants/capas';
 import {
   Search,
@@ -15,8 +15,6 @@ import {
   Calendar,
   Baby,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   X,
   Award,
   Repeat,
@@ -26,8 +24,17 @@ import {
   Files,
 } from 'lucide-react';
 import { SwapPlazasModal } from './SwapPlazasModal';
+import { PaginationControls } from './PaginationControls';
 import { ReorderPlazasModal, ReorderPlazasPayload } from './ReorderPlazasModal';
 import { formatDateDDMMYY } from '../utils/dateUtils';
+import {
+  SaneamientoModeBar,
+  SaneamientoCell,
+  SaneamientoColumnHeader,
+  SaneamientoFilterValue,
+  SANEAMIENTO_FILTER_OPTIONS,
+  matchesSaneamientoFilter,
+} from './SaneamientoModeBar';
 
 interface AnimalTableProps {
   tipo: AnimalType;
@@ -49,6 +56,9 @@ interface AnimalTableProps {
   onOpenBatchDocument?: () => void;
   onSwapPlazas?: (animalAId: string, animalBId: string, motivo?: string) => void;
   onReorderPlazas?: (payload: ReorderPlazasPayload) => Promise<void>;
+  saneamientoDates?: CampaignSaneamientoDates;
+  onUpdateCampaignSaneamientos?: (campana: string, dates: CampaignSaneamientoDates) => Promise<boolean | void>;
+  onToggleAnimalSaneamiento?: (animalId: string, patch: { saneamiento1?: boolean; saneamiento2?: boolean }) => void;
 }
 
 export const AnimalTable: React.FC<AnimalTableProps> = ({
@@ -71,6 +81,9 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
   onOpenBatchDocument,
   onSwapPlazas,
   onReorderPlazas,
+  saneamientoDates,
+  onUpdateCampaignSaneamientos,
+  onToggleAnimalSaneamiento,
 }) => {
   const isReadOnly = currentUser?.rol !== 'ADMINISTRADOR';
   // Filters state
@@ -127,6 +140,16 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
   const [filterSexo, setFilterSexo] = useState('');
   const [filterCapa, setFilterCapa] = useState('');
   const [filterRastra, setFilterRastra] = useState('');
+  const [filterSaneamiento, setFilterSaneamiento] = useState<SaneamientoFilterValue>('');
+  const [isSaneamientoMode, setIsSaneamientoMode] = useState(false);
+
+  // Al salir de BOVINO desactivar Modo Saneamiento y su filtro
+  useEffect(() => {
+    if (tipo !== 'BOVINO') {
+      setIsSaneamientoMode(false);
+      setFilterSaneamiento('');
+    }
+  }, [tipo]);
 
   // Sorting state: 'plaza' (por defecto) o 'propietario'
   const [sortBy, setSortBy] = useState<'plaza' | 'propietario'>('plaza');
@@ -211,6 +234,17 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
       if (filterCapa && !animal.capa.toLowerCase().includes(filterCapa.toLowerCase())) return false;
       if (filterRastra === 'SI' && !animal.rastra) return false;
       if (filterRastra === 'NO' && animal.rastra) return false;
+      if (
+        tipo === 'BOVINO' &&
+        !matchesSaneamientoFilter(
+          filterSaneamiento,
+          animal.saneamiento1,
+          animal.saneamiento2,
+          Boolean(animal.esPlazaVacante || animal.estadoPresencia === 'PLAZA_VACANTE')
+        )
+      ) {
+        return false;
+      }
 
       return true;
     });
@@ -226,6 +260,8 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
     filterSexo,
     filterCapa,
     filterRastra,
+    filterSaneamiento,
+    tipo,
   ]);
 
   // Reiniciar a la página 1 al cambiar cualquier filtro, pestaña, ordenación o campaña
@@ -244,6 +280,7 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
     filterSexo,
     filterCapa,
     filterRastra,
+    filterSaneamiento,
     sortBy,
     sortDirection,
     showAll,
@@ -259,12 +296,16 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
 
   // Statistics counts for the tabs
   const counts = useMemo(() => {
+    const ocupados = campaignAnimals.filter((a) => !a.esPlazaVacante && a.estadoPresencia !== 'PLAZA_VACANTE');
     return {
       todos: campaignAnimals.length,
       dentro: campaignAnimals.filter((a) => !a.esPlazaVacante && a.estadoPresencia === 'DENTRO').length,
       fuera: campaignAnimals.filter((a) => !a.esPlazaVacante && a.estadoPresencia === 'FUERA').length,
       vacantes: campaignAnimals.filter((a) => a.esPlazaVacante || a.estadoPresencia === 'PLAZA_VACANTE').length,
       conRastra: campaignAnimals.filter((a) => !a.esPlazaVacante && !!a.rastra).length,
+      saneablesTotal: ocupados.length,
+      saneamiento1: ocupados.filter((a) => Boolean(a.saneamiento1)).length,
+      saneamiento2: ocupados.filter((a) => Boolean(a.saneamiento2)).length,
     };
   }, [campaignAnimals]);
 
@@ -279,6 +320,7 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
     setFilterSexo('');
     setFilterCapa('');
     setFilterRastra('');
+    setFilterSaneamiento('');
     setSortBy('plaza');
     setSortDirection('asc');
   };
@@ -293,7 +335,8 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
     Boolean(filterNombre) ||
     Boolean(filterSexo) ||
     Boolean(filterCapa) ||
-    Boolean(filterRastra);
+    Boolean(filterRastra) ||
+    Boolean(filterSaneamiento);
 
   return (
     <div className="space-y-4">
@@ -308,6 +351,17 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
 
           {/* Action buttons */}
           <div className="flex flex-wrap items-center gap-2">
+            {onOpenStallions && (
+              <button
+                onClick={onOpenStallions}
+                className="flex items-center gap-1.5 px-3 py-2.5 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-xs sm:text-sm font-bold rounded-lg shadow-xs transition cursor-pointer"
+                title={tipo === 'BOVINO' ? 'Ver registro municipal de toros sementales autorizados' : 'Ver registro municipal de sementales autorizados'}
+              >
+                <Award className="w-4 h-4 text-amber-700" />
+                <span>SEMENTALES</span>
+              </button>
+            )}
+
             <button
               onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
               className={`flex items-center gap-1.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-semibold border transition shadow-xs cursor-pointer ${
@@ -322,111 +376,109 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
               <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showAdvancedFilters ? 'rotate-180' : ''}`} />
             </button>
 
-            {onOpenStallions && (
+            <div ref={moreActionsRef} className="relative">
               <button
-                onClick={onOpenStallions}
-                className="flex items-center gap-1.5 px-3 py-2.5 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-xs sm:text-sm font-bold rounded-lg shadow-xs transition cursor-pointer"
-                title={tipo === 'BOVINO' ? 'Ver registro municipal de toros sementales autorizados' : 'Ver registro municipal de sementales autorizados'}
+                type="button"
+                onClick={() => setIsMoreActionsOpen((prev) => !prev)}
+                aria-expanded={isMoreActionsOpen}
+                aria-haspopup="menu"
+                className={`flex items-center gap-1.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-semibold border transition shadow-xs cursor-pointer ${
+                  isMoreActionsOpen
+                    ? 'bg-slate-100 text-gray-900 border-gray-400'
+                    : 'bg-white hover:bg-gray-50 text-gray-700 border-gray-300'
+                }`}
+                title="Herramientas adicionales (Exportar Excel, Intercambiar plazas, Reordenar plazas, Documento múltiple)"
               >
-                <Award className="w-4 h-4 text-amber-700" />
-                <span>SEMENTALES</span>
+                <span>Más acciones</span>
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isMoreActionsOpen ? 'rotate-180' : ''}`} />
               </button>
-            )}
 
-            <button
-              onClick={onExportCSV}
-              className="flex items-center gap-1.5 px-3 py-2.5 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 text-xs sm:text-sm font-medium rounded-lg shadow-sm transition cursor-pointer"
-              title={
-                tipo === 'EQUINO'
-                  ? 'Descargar Libro Oficial ODS de Equinos (4 Hojas: Censo, Sementales, Expedientes y Movimientos)'
-                  : 'Descargar Censo Oficial ODS de Bovinos (Hoja única con formato oficial Hinojos)'
-              }
-            >
-              <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
-              <span>Exportar Excel</span>
-            </button>
-
-            {(onSwapPlazas || (!isReadOnly && (onOpenBatchDocument || onReorderPlazas))) && (
-              <div ref={moreActionsRef} className="relative">
-                <button
-                  type="button"
-                  onClick={() => setIsMoreActionsOpen((prev) => !prev)}
-                  aria-expanded={isMoreActionsOpen}
-                  aria-haspopup="menu"
-                  className={`flex items-center gap-1.5 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-semibold border transition shadow-xs cursor-pointer ${
-                    isMoreActionsOpen
-                      ? 'bg-slate-100 text-gray-900 border-gray-400'
-                      : 'bg-white hover:bg-gray-50 text-gray-700 border-gray-300'
-                  }`}
-                  title="Herramientas adicionales (Intercambiar plazas, Reordenar plazas, Documento múltiple)"
+              {isMoreActionsOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-1.5 w-64 bg-white rounded-xl shadow-xl border border-gray-200 py-1.5 z-40"
                 >
-                  <span>Más acciones</span>
-                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isMoreActionsOpen ? 'rotate-180' : ''}`} />
-                </button>
-
-                {isMoreActionsOpen && (
-                  <div
-                    role="menu"
-                    className="absolute right-0 mt-1.5 w-64 bg-white rounded-xl shadow-xl border border-gray-200 py-1.5 z-40"
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsMoreActionsOpen(false);
+                      onExportCSV();
+                    }}
+                    className="w-full text-left px-3.5 py-2.5 hover:bg-emerald-50/70 transition flex items-start gap-2.5 cursor-pointer"
                   >
-                    {onSwapPlazas && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setIsMoreActionsOpen(false);
-                          setSwapTargetAnimal(null);
-                          setIsSwapModalOpen(true);
-                        }}
-                        className="w-full text-left px-3.5 py-2.5 hover:bg-indigo-50/70 transition flex items-start gap-2.5 cursor-pointer"
-                      >
-                        <Repeat className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
-                        <div>
-                          <div className="text-xs font-bold text-gray-900">Intercambiar Plazas</div>
-                          <div className="text-[11px] text-gray-500">Permutar animales entre dos plazas</div>
-                        </div>
-                      </button>
-                    )}
+                    <FileSpreadsheet className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="text-xs font-bold text-gray-900">Exportar Excel</div>
+                      <div className="text-[11px] text-gray-500">
+                        {tipo === 'EQUINO'
+                          ? 'Libro oficial ODS de equinos'
+                          : 'Censo oficial ODS de bovinos'}
+                      </div>
+                    </div>
+                  </button>
 
-                    {!isReadOnly && onReorderPlazas && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setIsMoreActionsOpen(false);
-                          setIsReorderModalOpen(true);
-                        }}
-                        className="w-full text-left px-3.5 py-2.5 hover:bg-emerald-50/70 transition flex items-start gap-2.5 cursor-pointer"
-                      >
-                        <ArrowUpDown className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                        <div>
-                          <div className="text-xs font-bold text-gray-900">Reordenar Plazas</div>
-                          <div className="text-[11px] text-gray-500">Abrir o cerrar huecos correlativos</div>
-                        </div>
-                      </button>
-                    )}
+                  {(onSwapPlazas || (!isReadOnly && (onOpenBatchDocument || onReorderPlazas))) && (
+                    <div className="my-1 border-t border-gray-100" />
+                  )}
 
-                    {!isReadOnly && onOpenBatchDocument && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setIsMoreActionsOpen(false);
-                          onOpenBatchDocument();
-                        }}
-                        className="w-full text-left px-3.5 py-2.5 hover:bg-blue-50/70 transition flex items-start gap-2.5 cursor-pointer"
-                      >
-                        <Files className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-                        <div>
-                          <div className="text-xs font-bold text-gray-900">Documento Múltiple</div>
-                          <div className="text-[11px] text-gray-500">Subir 1 guía y asociarla a varios animales</div>
-                        </div>
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
+                  {onSwapPlazas && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsMoreActionsOpen(false);
+                        setSwapTargetAnimal(null);
+                        setIsSwapModalOpen(true);
+                      }}
+                      className="w-full text-left px-3.5 py-2.5 hover:bg-indigo-50/70 transition flex items-start gap-2.5 cursor-pointer"
+                    >
+                      <Repeat className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                      <div>
+                        <div className="text-xs font-bold text-gray-900">Intercambiar Plazas</div>
+                        <div className="text-[11px] text-gray-500">Permutar animales entre dos plazas</div>
+                      </div>
+                    </button>
+                  )}
+
+                  {!isReadOnly && onReorderPlazas && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsMoreActionsOpen(false);
+                        setIsReorderModalOpen(true);
+                      }}
+                      className="w-full text-left px-3.5 py-2.5 hover:bg-emerald-50/70 transition flex items-start gap-2.5 cursor-pointer"
+                    >
+                      <ArrowUpDown className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                      <div>
+                        <div className="text-xs font-bold text-gray-900">Reordenar Plazas</div>
+                        <div className="text-[11px] text-gray-500">Abrir o cerrar huecos correlativos</div>
+                      </div>
+                    </button>
+                  )}
+
+                  {!isReadOnly && onOpenBatchDocument && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsMoreActionsOpen(false);
+                        onOpenBatchDocument();
+                      }}
+                      className="w-full text-left px-3.5 py-2.5 hover:bg-blue-50/70 transition flex items-start gap-2.5 cursor-pointer"
+                    >
+                      <Files className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                      <div>
+                        <div className="text-xs font-bold text-gray-900">Documento Múltiple</div>
+                        <div className="text-[11px] text-gray-500">Subir 1 guía y asociarla a varios animales</div>
+                      </div>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
 
             {!isReadOnly && (
               <button
@@ -685,8 +737,39 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
                   <option value="NO">Sin Rastra</option>
                 </select>
               </div>
+
+              {tipo === 'BOVINO' && (
+                <div>
+                  <label className="block text-[11px] font-semibold text-gray-700 mb-1">Saneamiento:</label>
+                  <select
+                    value={filterSaneamiento}
+                    onChange={(e) => setFilterSaneamiento(e.target.value as SaneamientoFilterValue)}
+                    className="w-full text-xs px-2.5 py-1.5 bg-white border border-gray-300 rounded focus:ring-1 focus:ring-teal-500"
+                  >
+                    {SANEAMIENTO_FILTER_OPTIONS.map((opt) => (
+                      <option key={opt.value || 'ALL'} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
           </div>
+        )}
+
+        {tipo === 'BOVINO' && isSaneamientoMode && !isReadOnly && (
+          <SaneamientoModeBar
+            campana={activeCampaign}
+            dates={saneamientoDates}
+            s1Count={counts.saneamiento1}
+            s2Count={counts.saneamiento2}
+            totalEligible={counts.saneablesTotal}
+            entityLabel="bovinos"
+            filterValue={filterSaneamiento}
+            onFilterChange={setFilterSaneamiento}
+            onSaveDates={onUpdateCampaignSaneamientos}
+          />
         )}
       </div>
 
@@ -767,12 +850,26 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
                     </div>
                   </button>
                 </th>
-                <th className="py-2.5 px-2 whitespace-nowrap">
+                <th className={`py-2.5 px-2 whitespace-nowrap ${tipo === 'BOVINO' ? 'w-[1%] pr-4' : ''}`}>
                   <div>IDENTIFICACIÓN</div>
                   <div className="text-[10px] text-gray-300 font-normal">
                     {tipo === 'BOVINO' ? 'CROTAL' : 'CHIP / UELN'}
                   </div>
                 </th>
+                {tipo === 'BOVINO' && (
+                  <th
+                    className={`py-2.5 px-2 text-center whitespace-nowrap w-[1%] transition-colors ${
+                      isSaneamientoMode && !isReadOnly ? 'bg-teal-900 text-teal-100' : ''
+                    }`}
+                  >
+                    <SaneamientoColumnHeader
+                      dates={saneamientoDates}
+                      isActive={isSaneamientoMode}
+                      isReadOnly={isReadOnly}
+                      onToggle={() => setIsSaneamientoMode((prev) => !prev)}
+                    />
+                  </th>
+                )}
                 {tipo === 'EQUINO' && (
                   <th className="py-2.5 px-2 w-[135px] max-w-[135px] leading-tight">NOMBRE ANIMAL</th>
                 )}
@@ -798,7 +895,7 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
             <tbody className="divide-y divide-gray-200 bg-white">
               {filteredAnimals.length === 0 ? (
                 <tr>
-                  <td colSpan={tipo === 'BOVINO' ? 8 : 10} className="py-12 text-center text-gray-500">
+                  <td colSpan={tipo === 'BOVINO' ? 9 : 10} className="py-12 text-center text-gray-500">
                     <p className="text-base font-semibold text-gray-700">No se encontraron animales</p>
                     <p className="text-xs text-gray-500 mt-1">
                       {hasActiveFilters
@@ -856,6 +953,13 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
                         <td className="py-2.5 px-2 whitespace-nowrap font-mono text-xs text-gray-400 italic">
                           (Sin identificar)
                         </td>
+
+                        {/* Saneamiento: vacante */}
+                        {tipo === 'BOVINO' && (
+                          <td className="py-2.5 px-2 text-center whitespace-nowrap">
+                            <SaneamientoCell isVacant editable={false} />
+                          </td>
+                        )}
 
                         {/* Nombre Animal: vacante */}
                         {tipo === 'EQUINO' && (
@@ -976,6 +1080,27 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
                           </div>
                         )}
                       </td>
+
+                      {/* Saneamiento (solo Bovinos) */}
+                      {tipo === 'BOVINO' && (
+                        <td
+                          className={`py-2.5 px-2 text-center whitespace-nowrap ${
+                            isSaneamientoMode && !isReadOnly ? 'bg-teal-50/40' : ''
+                          }`}
+                        >
+                          <SaneamientoCell
+                            s1={Boolean(animal.saneamiento1)}
+                            s2={Boolean(animal.saneamiento2)}
+                            dates={saneamientoDates}
+                            editable={isSaneamientoMode && !isReadOnly}
+                            onToggle={
+                              onToggleAnimalSaneamiento
+                                ? (patch) => onToggleAnimalSaneamiento(animal.id, patch)
+                                : undefined
+                            }
+                          />
+                        </td>
+                      )}
 
                       {/* Nombre Animal (solo el nombre en equinos) */}
                       {tipo === 'EQUINO' && (
@@ -1173,44 +1298,15 @@ export const AnimalTable: React.FC<AnimalTableProps> = ({
               )}
             </span>
 
-            <div className="flex flex-wrap items-center justify-center gap-1.5">
-              {!showAll && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                    disabled={safePage === 1}
-                    className="px-3 py-1.5 border border-gray-300 rounded-lg text-xs font-bold text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1 cursor-pointer"
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Anterior</span>
-                  </button>
-                  <span className="px-2 font-semibold text-gray-600 whitespace-nowrap">
-                    Página {safePage} de {totalPages}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                    disabled={safePage === totalPages}
-                    className="px-3 py-1.5 border border-gray-300 rounded-lg text-xs font-bold text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1 cursor-pointer"
-                  >
-                    <span>Siguiente</span>
-                    <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowAll((prev) => !prev)}
-                className={`px-3 py-1.5 border rounded-lg text-xs font-bold transition cursor-pointer ${
-                  showAll
-                    ? 'border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                    : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-                }`}
-              >
-                {showAll ? `Paginar (${ITEMS_PER_PAGE})` : 'Ver todo'}
-              </button>
-            </div>
+            <PaginationControls
+              currentPage={safePage}
+              totalPages={totalPages}
+              onPageChange={setCurrentPage}
+              showAll={showAll}
+              onToggleShowAll={() => setShowAll((prev) => !prev)}
+              showAllLabel="Ver todo"
+              paginateLabel={`Paginar (${ITEMS_PER_PAGE})`}
+            />
           </div>
         )}
 

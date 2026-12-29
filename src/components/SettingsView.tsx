@@ -25,8 +25,11 @@ import {
   ShieldCheck,
   Database,
   Mail,
+  ClipboardCheck,
+  Loader2,
 } from 'lucide-react';
-import { Animal, Owner, Stallion, Movement, User, Association } from '../types/marisma';
+import { Animal, Owner, Stallion, Movement, User, Association, CampaignSaneamientoDates, CampaignSaneamientosMap } from '../types/marisma';
+import { formatDateDDMMYYYY } from '../utils/dateUtils';
 import { ApiService } from '../services/apiService';
 import { dialogService } from '../services/dialogService';
 import { UsersView } from './UsersView';
@@ -36,6 +39,8 @@ import { AuditLogsView } from './AuditLogsView';
 
 interface SettingsViewProps {
   campaigns: string[];
+  campaignSaneamientos?: CampaignSaneamientosMap;
+  onUpdateCampaignSaneamientos?: (campana: string, dates: CampaignSaneamientoDates) => Promise<boolean | void>;
   activeCampaign: string;
   onAddCampaign: (campaign: string, cloneFrom?: string, selectedOwners?: Owner[]) => void;
   onUpdateCampaign?: (oldName: string, newName: string) => void;
@@ -60,6 +65,8 @@ export type SettingsSection = 'ESTADISTICAS' | 'CAMPANAS' | 'USUARIOS' | 'SMTP' 
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   campaigns,
+  campaignSaneamientos = {},
+  onUpdateCampaignSaneamientos,
   activeCampaign,
   onAddCampaign,
   onUpdateCampaign,
@@ -118,6 +125,35 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const [editingCampaign, setEditingCampaign] = useState<string | null>(null);
   const [editingCampaignNewName, setEditingCampaignNewName] = useState('');
+  const [editingSanCampaign, setEditingSanCampaign] = useState<string | null>(null);
+  const [draftSan1, setDraftSan1] = useState('');
+  const [draftSan2, setDraftSan2] = useState('');
+  const [isSavingSan, setIsSavingSan] = useState(false);
+
+  const handleStartEditSaneamientos = (camp: string) => {
+    const current = campaignSaneamientos[camp];
+    setEditingSanCampaign(camp);
+    setDraftSan1(current?.saneamiento1Fecha || '');
+    setDraftSan2(current?.saneamiento2Fecha || '');
+  };
+
+  const handleSaveSaneamientos = async (camp: string) => {
+    if (!onUpdateCampaignSaneamientos || isSavingSan) return;
+    setIsSavingSan(true);
+    try {
+      const saved = await onUpdateCampaignSaneamientos(camp, {
+        saneamiento1Fecha: draftSan1.trim() || null,
+        saneamiento2Fecha: draftSan2.trim() || null,
+      });
+      if (saved === false) return;
+      setEditingSanCampaign(null);
+      setFeedbackMsg(`Fechas de saneamiento actualizadas para la campaña ${camp}.`);
+    } catch {
+      // Error ya mostrado con dialogService
+    } finally {
+      setIsSavingSan(false);
+    }
+  };
 
   const handleStartEditCampaign = (camp: string) => {
     setEditingCampaign(camp);
@@ -1164,11 +1200,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   Campañas Registradas en el Sistema:
                 </h3>
                 <div className="space-y-1.5">
-                  {campaigns.map((camp) => (
+                  {campaigns.map((camp) => {
+                    const sanDates = campaignSaneamientos[camp];
+                    const isEditingSan = editingSanCampaign === camp;
+                    return (
                     <div
                       key={camp}
-                      className="flex items-center justify-between p-2.5 bg-gray-50 border border-gray-200 rounded-lg text-xs font-semibold gap-2"
+                      className="p-2.5 bg-gray-50 border border-gray-200 rounded-lg text-xs font-semibold space-y-2"
                     >
+                      <div className="flex items-center justify-between gap-2">
                       {editingCampaign === camp ? (
                         <div className="flex items-center gap-1.5 flex-1">
                           <input
@@ -1212,6 +1252,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           {currentUser.rol === 'ADMINISTRADOR' && (
                             <div className="flex items-center gap-1">
                               <button
+                                type="button"
+                                onClick={() =>
+                                  isEditingSan ? setEditingSanCampaign(null) : handleStartEditSaneamientos(camp)
+                                }
+                                className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-bold cursor-pointer transition ${
+                                  isEditingSan
+                                    ? 'bg-teal-700 text-white'
+                                    : 'text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200'
+                                }`}
+                                title="Configurar fechas de 1º y 2º saneamiento bovino"
+                              >
+                                <ClipboardCheck className="w-3.5 h-3.5" />
+                                <span>Saneamientos</span>
+                              </button>
+                              <button
                                 onClick={() => handleStartEditCampaign(camp)}
                                 className="p-1 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded cursor-pointer"
                                 title="Editar nombre de la campaña"
@@ -1231,8 +1286,101 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           )}
                         </>
                       )}
+                      </div>
+
+                      {/* Fechas de Saneamiento Bovino de la campaña */}
+                      {isEditingSan && currentUser.rol === 'ADMINISTRADOR' ? (
+                        <div className="pt-2 border-t border-gray-200 flex flex-wrap items-center gap-2 bg-teal-50/70 -mx-2.5 -mb-2.5 px-3 py-2.5 rounded-b-lg">
+                          <label className="flex items-center gap-1.5 text-[11px] font-bold text-teal-950">
+                            <span>1º San.:</span>
+                            <input
+                              type="date"
+                              value={draftSan1}
+                              onChange={(e) => setDraftSan1(e.target.value)}
+                              className="text-xs font-mono px-2 py-1 bg-white border border-teal-300 rounded focus:outline-none focus:ring-2 focus:ring-teal-500"
+                            />
+                            {draftSan1 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setDraftSan1('');
+                                }}
+                                disabled={isSavingSan}
+                                title="Eliminar fecha del 1º saneamiento"
+                                aria-label="Eliminar fecha del 1º saneamiento"
+                                className="p-1 rounded text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </label>
+                          <label className="flex items-center gap-1.5 text-[11px] font-bold text-teal-950">
+                            <span>2º San.:</span>
+                            <input
+                              type="date"
+                              value={draftSan2}
+                              onChange={(e) => setDraftSan2(e.target.value)}
+                              className="text-xs font-mono px-2 py-1 bg-white border border-teal-300 rounded focus:outline-none focus:ring-2 focus:ring-teal-500"
+                            />
+                            {draftSan2 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setDraftSan2('');
+                                }}
+                                disabled={isSavingSan}
+                                title="Eliminar fecha del 2º saneamiento"
+                                aria-label="Eliminar fecha del 2º saneamiento"
+                                className="p-1 rounded text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </label>
+                          <div className="flex items-center gap-1.5 ml-auto">
+                            <button
+                              type="button"
+                              onClick={() => handleSaveSaneamientos(camp)}
+                              disabled={isSavingSan}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 bg-teal-700 hover:bg-teal-800 text-white rounded text-[11px] font-bold cursor-pointer disabled:opacity-60"
+                            >
+                              {isSavingSan && <Loader2 className="w-3 h-3 animate-spin" />}
+                              <span>Guardar fechas</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingSanCampaign(null)}
+                              disabled={isSavingSan}
+                              className="px-2.5 py-1 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded text-[11px] font-semibold cursor-pointer"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="pt-1.5 border-t border-gray-200/80 flex flex-wrap items-center gap-3 text-[11px] text-gray-600 font-normal">
+                          <span className="inline-flex items-center gap-1">
+                            <ClipboardCheck className="w-3 h-3 text-teal-700" />
+                            <span>1º San. bovino:</span>
+                            <strong className="font-mono text-gray-900">
+                              {sanDates?.saneamiento1Fecha ? formatDateDDMMYYYY(sanDates.saneamiento1Fecha) : 'Sin definir'}
+                            </strong>
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <span>2º San. bovino:</span>
+                            <strong className="font-mono text-gray-900">
+                              {sanDates?.saneamiento2Fecha ? formatDateDDMMYYYY(sanDates.saneamiento2Fecha) : 'Sin definir'}
+                            </strong>
+                          </span>
+                        </div>
+                      )}
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </div>

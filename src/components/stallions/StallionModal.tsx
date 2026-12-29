@@ -8,6 +8,7 @@ import {
   Annotation,
   Movement,
   User,
+  CampaignSaneamientoDates,
 } from '../../types/marisma';
 import { CAPAS_PELAJES, toInputDate, fromInputDate, getNextStallionCode } from '../../constants/capas';
 import {
@@ -32,8 +33,9 @@ import {
   ArrowUpRight,
   Lock,
   Link2,
+  ClipboardCheck,
 } from 'lucide-react';
-import { formatDateDDMMYY } from '../../utils/dateUtils';
+import { formatDateDDMMYY, formatDateDDMMYYYY } from '../../utils/dateUtils';
 import { dialogService } from '../../services/dialogService';
 import { acquireBodyScrollLock } from '../../utils/scrollLock';
 import { OwnerSearchSelect } from '../OwnerSearchSelect';
@@ -51,6 +53,7 @@ interface StallionModalProps {
   animals: Animal[];
   movements?: Movement[];
   activeCampaign: string;
+  saneamientoDates?: CampaignSaneamientoDates;
   currentUser?: User;
   onClose: () => void;
   onSave: (st: Stallion) => void;
@@ -70,6 +73,7 @@ export const StallionModal: React.FC<StallionModalProps> = ({
   animals,
   movements = [],
   activeCampaign,
+  saneamientoDates,
   currentUser,
   onClose,
   onSave,
@@ -122,6 +126,8 @@ export const StallionModal: React.FC<StallionModalProps> = ({
   const [fechaEntradaMarisma, setFechaEntradaMarisma] = useState(stallion?.fechaEntradaMarisma || '');
   const [fechaSalidaMarisma, setFechaSalidaMarisma] = useState(stallion?.fechaSalidaMarisma || '');
   const [observaciones, setObservaciones] = useState(stallion?.observaciones || '');
+  const [saneamiento1, setSaneamiento1] = useState<boolean>(Boolean(stallion?.saneamiento1));
+  const [saneamiento2, setSaneamiento2] = useState<boolean>(Boolean(stallion?.saneamiento2));
 
   // Documentos y Anotaciones (igual que en AnimalModal)
   const [documentos, setDocumentos] = useState<AnimalDocument[]>(stallion?.documentos || []);
@@ -152,6 +158,8 @@ export const StallionModal: React.FC<StallionModalProps> = ({
     if (stallion.plazaNumero) setPlazaNumero(stallion.plazaNumero);
     setDocumentos(stallion.documentos || []);
     setAnotaciones(stallion.anotaciones || []);
+    setSaneamiento1(Boolean(stallion.saneamiento1));
+    setSaneamiento2(Boolean(stallion.saneamiento2));
   }, [stallion]);
 
   // Actualizar código correlativo al cambiar especie en modo creación si no se editó manualmente
@@ -635,6 +643,8 @@ export const StallionModal: React.FC<StallionModalProps> = ({
       observaciones: observaciones.trim().toUpperCase(),
       documentos,
       anotaciones,
+      saneamiento1: tipo === 'BOVINO' ? saneamiento1 : false,
+      saneamiento2: tipo === 'BOVINO' ? saneamiento2 : false,
     };
     onSave(saved);
   };
@@ -1147,6 +1157,95 @@ export const StallionModal: React.FC<StallionModalProps> = ({
                 />
               </div>
             </div>
+
+            {/* Control de Saneamientos (solo Sementales Bovinos) */}
+            {tipo === 'BOVINO' && (() => {
+              const d1 = saneamientoDates?.saneamiento1Fecha || null;
+              const d2 = saneamientoDates?.saneamiento2Fecha || null;
+              const canEdit1 = isStallionFormUnlocked && !isReadOnly && Boolean(d1 || saneamiento1);
+              const canEdit2 = isStallionFormUnlocked && !isReadOnly && Boolean(d2 || saneamiento2);
+              return (
+                <div className="p-3.5 bg-teal-50/60 border border-teal-200 rounded-xl space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-teal-950 uppercase tracking-wide flex items-center gap-1.5">
+                      <ClipboardCheck className="w-4 h-4 text-teal-700" />
+                      <span>Control de Saneamientos · Campaña {campana}</span>
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label
+                      className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg border transition ${
+                        !canEdit1
+                          ? 'bg-gray-50 border-gray-200 opacity-75 cursor-not-allowed'
+                          : saneamiento1
+                          ? 'bg-emerald-50 border-emerald-300 cursor-pointer'
+                          : 'bg-white border-teal-200 cursor-pointer hover:bg-teal-50/50'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={saneamiento1}
+                          disabled={!canEdit1}
+                          onChange={(e) => setSaneamiento1(e.target.checked)}
+                          className="w-4 h-4 accent-emerald-600 cursor-pointer disabled:cursor-not-allowed"
+                        />
+                        <div>
+                          <div className="text-xs font-bold text-gray-900">1º Saneamiento</div>
+                          <div className="text-[11px] font-mono text-gray-500">
+                            {d1 ? formatDateDDMMYYYY(d1) : 'Fecha sin definir en campaña'}
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          saneamiento1
+                            ? 'bg-emerald-100 text-emerald-900'
+                            : 'bg-gray-100 text-gray-500'
+                        }`}
+                      >
+                        {saneamiento1 ? 'Pasado' : 'Pendiente'}
+                      </span>
+                    </label>
+
+                    <label
+                      className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg border transition ${
+                        !canEdit2
+                          ? 'bg-gray-50 border-gray-200 opacity-75 cursor-not-allowed'
+                          : saneamiento2
+                          ? 'bg-emerald-50 border-emerald-300 cursor-pointer'
+                          : 'bg-white border-teal-200 cursor-pointer hover:bg-teal-50/50'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={saneamiento2}
+                          disabled={!canEdit2}
+                          onChange={(e) => setSaneamiento2(e.target.checked)}
+                          className="w-4 h-4 accent-emerald-600 cursor-pointer disabled:cursor-not-allowed"
+                        />
+                        <div>
+                          <div className="text-xs font-bold text-gray-900">2º Saneamiento</div>
+                          <div className="text-[11px] font-mono text-gray-500">
+                            {d2 ? formatDateDDMMYYYY(d2) : 'Fecha sin definir en campaña'}
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          saneamiento2
+                            ? 'bg-emerald-100 text-emerald-900'
+                            : 'bg-gray-100 text-gray-500'
+                        }`}
+                      >
+                        {saneamiento2 ? 'Pasado' : 'Pendiente'}
+                      </span>
+                    </label>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div>
               <label className="block text-xs font-bold text-gray-700 mb-1">Observaciones</label>

@@ -99497,6 +99497,8 @@ function mapAnimalRow(row) {
     rastra: safeParseJsonObject(row.rastra_json),
     documentos: parseJsonArray(row.documentos_json),
     anotaciones: parseJsonArray(row.anotaciones_json),
+    saneamiento1: row.tipo === "BOVINO" && !row.es_plaza_vacante ? Boolean(row.saneamiento1) : false,
+    saneamiento2: row.tipo === "BOVINO" && !row.es_plaza_vacante ? Boolean(row.saneamiento2) : false,
     creadoEn: row.creado_en,
     actualizadoEn: row.actualizado_en
   };
@@ -99549,7 +99551,9 @@ function mapStallionRow(row) {
     zonaMarisma: row.zona_marisma || void 0,
     observaciones: row.observaciones || void 0,
     documentos: parseJsonArray(row.documentos_json),
-    anotaciones: parseJsonArray(row.anotaciones_json)
+    anotaciones: parseJsonArray(row.anotaciones_json),
+    saneamiento1: row.tipo === "BOVINO" ? Boolean(row.saneamiento1) : false,
+    saneamiento2: row.tipo === "BOVINO" ? Boolean(row.saneamiento2) : false
   };
 }
 function mapMovementRow(row) {
@@ -99796,6 +99800,32 @@ var usersRepo = {
 };
 
 // server/repositories/settings.repo.ts
+function normalizeSaneamientoDate(raw) {
+  if (raw === null || raw === void 0) return null;
+  if (typeof raw !== "string") {
+    const err = new Error("La fecha de saneamiento debe ser una cadena en formato YYYY-MM-DD.");
+    err.statusCode = 400;
+    throw err;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!isoMatch) {
+    const err = new Error("Formato de fecha inv\xE1lido. Use YYYY-MM-DD.");
+    err.statusCode = 400;
+    throw err;
+  }
+  const year2 = Number(isoMatch[1]);
+  const month = Number(isoMatch[2]);
+  const day = Number(isoMatch[3]);
+  const check = new Date(Date.UTC(year2, month - 1, day));
+  if (Number.isNaN(check.getTime()) || check.getUTCFullYear() !== year2 || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) {
+    const err = new Error("La fecha de saneamiento no es una fecha v\xE1lida del calendario.");
+    err.statusCode = 400;
+    throw err;
+  }
+  return trimmed;
+}
 var settingsRepo = {
   // 2. CONFIGURACIÓN Y CAMPAÑAS
   async getSettings() {
@@ -99820,6 +99850,92 @@ var settingsRepo = {
     const { data, error: error3 } = await supabase.from("campaigns").select("nombre").order("creado_en", { ascending: false });
     if (error3) throw error3;
     return (data || []).map((r5) => r5.nombre);
+  },
+  async getCampaignSaneamientos() {
+    const { data, error: error3 } = await supabase.from("campaigns").select("nombre, saneamiento1_fecha, saneamiento2_fecha");
+    if (error3) throw error3;
+    const map4 = {};
+    for (const row of data || []) {
+      map4[row.nombre] = {
+        saneamiento1Fecha: row.saneamiento1_fecha || null,
+        saneamiento2Fecha: row.saneamiento2_fecha || null
+      };
+    }
+    return map4;
+  },
+  async getCampaignSaneamiento(campana) {
+    const { data, error: error3 } = await supabase.from("campaigns").select("saneamiento1_fecha, saneamiento2_fecha").eq("nombre", campana).maybeSingle();
+    if (error3) throw error3;
+    return {
+      saneamiento1Fecha: data?.saneamiento1_fecha || null,
+      saneamiento2Fecha: data?.saneamiento2_fecha || null
+    };
+  },
+  async updateCampaignSaneamientos(campana, dates, options) {
+    const cleanCampana = String(campana || "").trim();
+    if (!cleanCampana) {
+      const err = new Error("El nombre de la campa\xF1a es obligatorio.");
+      err.statusCode = 400;
+      throw err;
+    }
+    const { data: existing, error: existingErr } = await supabase.from("campaigns").select("nombre, saneamiento1_fecha, saneamiento2_fecha").eq("nombre", cleanCampana).maybeSingle();
+    if (existingErr) throw existingErr;
+    if (!existing) {
+      const err = new Error(`La campa\xF1a "${cleanCampana}" no existe.`);
+      err.statusCode = 404;
+      throw err;
+    }
+    const nextS1 = dates.saneamiento1Fecha !== void 0 ? normalizeSaneamientoDate(dates.saneamiento1Fecha) : existing.saneamiento1_fecha || null;
+    const nextS2 = dates.saneamiento2Fecha !== void 0 ? normalizeSaneamientoDate(dates.saneamiento2Fecha) : existing.saneamiento2_fecha || null;
+    const countMarked = async (column) => {
+      const [animalsCountRes, stallionsCountRes] = await Promise.all([
+        supabase.from("animals").select("*", { count: "exact", head: true }).eq("campana", cleanCampana).eq("tipo", "BOVINO").eq("es_plaza_vacante", 0).eq(column, 1),
+        supabase.from("stallions").select("*", { count: "exact", head: true }).eq("campana", cleanCampana).eq("tipo", "BOVINO").eq(column, 1)
+      ]);
+      if (animalsCountRes.error) throw animalsCountRes.error;
+      if (stallionsCountRes.error) throw stallionsCountRes.error;
+      return (animalsCountRes.count ?? 0) + (stallionsCountRes.count ?? 0);
+    };
+    const clearingS1 = nextS1 === null && Boolean(existing.saneamiento1_fecha);
+    const clearingS2 = nextS2 === null && Boolean(existing.saneamiento2_fecha);
+    const markedS1 = clearingS1 ? await countMarked("saneamiento1") : 0;
+    const markedS2 = clearingS2 ? await countMarked("saneamiento2") : 0;
+    if (!options?.clearMarked && (markedS1 > 0 || markedS2 > 0)) {
+      const parts = [];
+      if (markedS1 > 0) parts.push(`${markedS1} en el 1\xBA saneamiento`);
+      if (markedS2 > 0) parts.push(`${markedS2} en el 2\xBA saneamiento`);
+      const err = new Error(
+        `Hay registros bovinos marcados (${parts.join(" y ")}) en la campa\xF1a ${cleanCampana}. Para dejar la fecha en blanco, debe confirmar que se desmarcar\xE1n todos.`
+      );
+      err.statusCode = 409;
+      throw err;
+    }
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const clearColumn = async (column) => {
+      const [animalsUpdateRes, stallionsUpdateRes] = await Promise.all([
+        supabase.from("animals").update({ [column]: 0, actualizado_en: nowIso }).eq("campana", cleanCampana).eq("tipo", "BOVINO").eq(column, 1),
+        supabase.from("stallions").update({ [column]: 0 }).eq("campana", cleanCampana).eq("tipo", "BOVINO").eq(column, 1)
+      ]);
+      if (animalsUpdateRes.error) throw animalsUpdateRes.error;
+      if (stallionsUpdateRes.error) throw stallionsUpdateRes.error;
+    };
+    if (clearingS1 && markedS1 > 0) {
+      await clearColumn("saneamiento1");
+    }
+    if (clearingS2 && markedS2 > 0) {
+      await clearColumn("saneamiento2");
+    }
+    const { data, error: error3 } = await supabase.from("campaigns").update({
+      saneamiento1_fecha: nextS1,
+      saneamiento2_fecha: nextS2
+    }).eq("nombre", cleanCampana).select("saneamiento1_fecha, saneamiento2_fecha").single();
+    if (error3) throw error3;
+    return {
+      saneamiento1Fecha: data.saneamiento1_fecha || null,
+      saneamiento2Fecha: data.saneamiento2_fecha || null,
+      clearedCount1: clearingS1 ? markedS1 : 0,
+      clearedCount2: clearingS2 ? markedS2 : 0
+    };
   },
   async saveCampaign(nombre, activa = 0) {
     const { error: error3 } = await supabase.from("campaigns").upsert({
@@ -100312,6 +100428,8 @@ var animalsRepo = {
       rastra_json: normalizedRastra ? JSON.stringify(normalizedRastra) : null,
       documentos_json: JSON.stringify(sanitizedDocs),
       anotaciones_json: JSON.stringify(normalizedAnotaciones),
+      saneamiento1: animal.tipo === "BOVINO" && !animal.esPlazaVacante && animal.estadoPresencia !== "PLAZA_VACANTE" && animal.saneamiento1 ? 1 : 0,
+      saneamiento2: animal.tipo === "BOVINO" && !animal.esPlazaVacante && animal.estadoPresencia !== "PLAZA_VACANTE" && animal.saneamiento2 ? 1 : 0,
       creado_en: animal.creadoEn || (/* @__PURE__ */ new Date()).toISOString(),
       actualizado_en: (/* @__PURE__ */ new Date()).toISOString()
     };
@@ -100339,6 +100457,51 @@ var animalsRepo = {
     const { error: error3 } = await supabase.from("animals").delete().eq("id", id);
     if (error3) throw error3;
     return true;
+  },
+  async updateAnimalSaneamiento(id, patch) {
+    const existing = await animalsRepo.getAnimalById(id);
+    if (!existing) {
+      const err = new Error("Animal no encontrado.");
+      err.statusCode = 404;
+      throw err;
+    }
+    if (existing.tipo !== "BOVINO") {
+      const err = new Error("El control de saneamientos solo aplica a ganado bovino.");
+      err.statusCode = 400;
+      throw err;
+    }
+    if (existing.esPlazaVacante || existing.estadoPresencia === "PLAZA_VACANTE") {
+      const err = new Error("No se puede marcar el saneamiento en una plaza vacante.");
+      err.statusCode = 400;
+      throw err;
+    }
+    const dates = await settingsRepo.getCampaignSaneamiento(existing.campana);
+    if (patch.saneamiento1 === true && !dates.saneamiento1Fecha) {
+      const err = new Error(
+        "Debe establecer primero la fecha del 1\xBA saneamiento en la campa\xF1a antes de marcar animales."
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+    if (patch.saneamiento2 === true && !dates.saneamiento2Fecha) {
+      const err = new Error(
+        "Debe establecer primero la fecha del 2\xBA saneamiento en la campa\xF1a antes de marcar animales."
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+    const payload = {
+      actualizado_en: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    if (typeof patch.saneamiento1 === "boolean") {
+      payload.saneamiento1 = patch.saneamiento1 ? 1 : 0;
+    }
+    if (typeof patch.saneamiento2 === "boolean") {
+      payload.saneamiento2 = patch.saneamiento2 ? 1 : 0;
+    }
+    const { data, error: error3 } = await supabase.from("animals").update(payload).eq("id", id).select().single();
+    if (error3) throw error3;
+    return mapAnimalRow(data);
   },
   async updateAnimalPlazasBatch(updates) {
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
@@ -100743,7 +100906,9 @@ var stallionsRepo = {
       zona_marisma: toUpperClean(stallion.zonaMarisma),
       observaciones: toUpperClean(stallion.observaciones),
       documentos_json: JSON.stringify(sanitizedDocs),
-      anotaciones_json: JSON.stringify(normalizedAnotaciones)
+      anotaciones_json: JSON.stringify(normalizedAnotaciones),
+      saneamiento1: stallion.tipo === "BOVINO" && stallion.saneamiento1 ? 1 : 0,
+      saneamiento2: stallion.tipo === "BOVINO" && stallion.saneamiento2 ? 1 : 0
     };
     const { data, error: error3 } = await supabase.from("stallions").upsert(row).select().single();
     if (error3) throw error3;
@@ -100760,6 +100925,44 @@ var stallionsRepo = {
     const { error: error3 } = await supabase.from("stallions").delete().eq("id", id);
     if (error3) throw error3;
     return true;
+  },
+  async updateStallionSaneamiento(id, patch) {
+    const existing = await stallionsRepo.getStallionById(id);
+    if (!existing) {
+      const err = new Error("Semental no encontrado.");
+      err.statusCode = 404;
+      throw err;
+    }
+    if (existing.tipo !== "BOVINO") {
+      const err = new Error("El control de saneamientos solo aplica a sementales bovinos.");
+      err.statusCode = 400;
+      throw err;
+    }
+    const dates = await settingsRepo.getCampaignSaneamiento(existing.campana);
+    if (patch.saneamiento1 === true && !dates.saneamiento1Fecha) {
+      const err = new Error(
+        "Debe establecer primero la fecha del 1\xBA saneamiento en la campa\xF1a antes de marcar sementales."
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+    if (patch.saneamiento2 === true && !dates.saneamiento2Fecha) {
+      const err = new Error(
+        "Debe establecer primero la fecha del 2\xBA saneamiento en la campa\xF1a antes de marcar sementales."
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+    const payload = {};
+    if (typeof patch.saneamiento1 === "boolean") {
+      payload.saneamiento1 = patch.saneamiento1 ? 1 : 0;
+    }
+    if (typeof patch.saneamiento2 === "boolean") {
+      payload.saneamiento2 = patch.saneamiento2 ? 1 : 0;
+    }
+    const { data, error: error3 } = await supabase.from("stallions").update(payload).eq("id", id).select().single();
+    if (error3) throw error3;
+    return mapStallionRow(data);
   }
 };
 
@@ -101772,8 +101975,9 @@ var campaignsAndBackupRepo = {
   },
   // 3. BOOTSTRAP UNIFICADO (B9: soporta carga solo de la campaña activa o todas, con paginación A1)
   async getBootstrap(isAdmin, options = {}) {
-    const [campaigns, activeCampVal, associations, users] = await Promise.all([
+    const [campaigns, campaignSaneamientos, activeCampVal, associations, users] = await Promise.all([
       settingsRepo.getCampaigns(),
+      settingsRepo.getCampaignSaneamientos(),
       settingsRepo.getSetting("active_campaign"),
       ownersRepo.getAssociations(),
       isAdmin ? usersRepo.getUsers() : Promise.resolve([])
@@ -101798,6 +102002,7 @@ var campaignsAndBackupRepo = {
       stallions,
       movements,
       campaigns,
+      campaignSaneamientos,
       activeCampaign: effectiveCampaign,
       users,
       scope: effectiveScope
@@ -101883,6 +102088,7 @@ var campaignsAndBackupRepo = {
       associations,
       movements,
       campaigns,
+      campaign_saneamientos,
       stallions,
       users,
       audit,
@@ -101898,6 +102104,7 @@ var campaignsAndBackupRepo = {
       ownersRepo.getAssociations(),
       movementsRepo.getMovements(),
       settingsRepo.getCampaigns(),
+      settingsRepo.getCampaignSaneamientos(),
       stallionsRepo.getStallions(),
       usersRepo.getUsers(),
       auditRepo.getAuditLogs(30),
@@ -101927,6 +102134,7 @@ var campaignsAndBackupRepo = {
       associations,
       movements,
       campaigns,
+      campaign_saneamientos,
       stallions,
       users,
       audit,
@@ -101958,9 +102166,18 @@ var campaignsAndBackupRepo = {
     };
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     if (Array.isArray(backupData.campaigns)) {
+      const sanMap = backupData.campaign_saneamientos && typeof backupData.campaign_saneamientos === "object" ? backupData.campaign_saneamientos : {};
       const rows = backupData.campaigns.map((c5) => {
         const nombre = typeof c5 === "string" ? c5 : c5?.nombre;
-        return nombre ? { nombre, activa: 0, creado_en: c5?.creado_en || nowIso } : null;
+        if (!nombre) return null;
+        const sanEntry = sanMap[nombre] || {};
+        return {
+          nombre,
+          activa: 0,
+          creado_en: c5?.creado_en || nowIso,
+          saneamiento1_fecha: c5?.saneamiento1_fecha ?? c5?.saneamiento1Fecha ?? sanEntry?.saneamiento1Fecha ?? sanEntry?.saneamiento1_fecha ?? null,
+          saneamiento2_fecha: c5?.saneamiento2_fecha ?? c5?.saneamiento2Fecha ?? sanEntry?.saneamiento2Fecha ?? sanEntry?.saneamiento2_fecha ?? null
+        };
       }).filter(Boolean);
       await upsertInBatches("campaigns", rows, { onConflict: "nombre" });
       counts.campaigns = rows.length;
@@ -102058,7 +102275,9 @@ var campaignsAndBackupRepo = {
           zona_marisma: toUpperClean(s2.zonaMarisma ?? s2.zona_marisma),
           observaciones: toUpperClean(s2.observaciones),
           documentos_json: parseSafeDocsJson(s2.documentos_json, s2.documentos || []),
-          anotaciones_json: parseSafeNotesJson(s2.anotaciones_json, notesArr)
+          anotaciones_json: parseSafeNotesJson(s2.anotaciones_json, notesArr),
+          saneamiento1: s2.tipo === "BOVINO" && (s2.saneamiento1 ? 1 : 0) ? 1 : 0,
+          saneamiento2: s2.tipo === "BOVINO" && (s2.saneamiento2 ? 1 : 0) ? 1 : 0
         };
       });
       await upsertInBatches("stallions", rows, { onConflict: "id" });
@@ -102106,6 +102325,8 @@ var campaignsAndBackupRepo = {
           rastra_json: parseSafeRastraJson(an.rastra_json, normalizedRastra),
           documentos_json: parseSafeDocsJson(an.documentos_json, an.documentos || []),
           anotaciones_json: parseSafeNotesJson(an.anotaciones_json, notesArr),
+          saneamiento1: an.tipo === "BOVINO" && !(an.esPlazaVacante || an.es_plaza_vacante) && (an.saneamiento1 ? 1 : 0) ? 1 : 0,
+          saneamiento2: an.tipo === "BOVINO" && !(an.esPlazaVacante || an.es_plaza_vacante) && (an.saneamiento2 ? 1 : 0) ? 1 : 0,
           creado_en: an.creadoEn || an.creado_en || nowIso,
           actualizado_en: nowIso
         };
@@ -102839,6 +103060,32 @@ function registerAnimalsRoutes(app2) {
     }
     if (a5.tipo === "BOVINO") a5.nombreAnimal = "";
     const existing = a5.id ? await dataAdapter.getAnimalById(a5.id) : null;
+    if (a5.tipo === "BOVINO" && !a5.esPlazaVacante && a5.estadoPresencia !== "PLAZA_VACANTE") {
+      const markingS1 = Boolean(a5.saneamiento1) && !existing?.saneamiento1;
+      const markingS2 = Boolean(a5.saneamiento2) && !existing?.saneamiento2;
+      if (markingS1 || markingS2) {
+        const sanDates = await dataAdapter.getCampaignSaneamiento(a5.campana);
+        if (markingS1 && !sanDates.saneamiento1Fecha) {
+          return {
+            status: 400,
+            body: {
+              error: "Debe establecer primero la fecha del 1\xBA saneamiento en la campa\xF1a antes de marcar animales."
+            }
+          };
+        }
+        if (markingS2 && !sanDates.saneamiento2Fecha) {
+          return {
+            status: 400,
+            body: {
+              error: "Debe establecer primero la fecha del 2\xBA saneamiento en la campa\xF1a antes de marcar animales."
+            }
+          };
+        }
+      }
+    } else {
+      a5.saneamiento1 = false;
+      a5.saneamiento2 = false;
+    }
     if (existing && Array.isArray(existing.documentos)) {
       const nextIds = new Set((a5.documentos || []).map((d5) => d5.id).filter(Boolean));
       const nextUrls = new Set((a5.documentos || []).map((d5) => d5.url).filter(Boolean));
@@ -102949,6 +103196,22 @@ function registerAnimalsRoutes(app2) {
       res.status(result.status).json(result.body);
     } catch (error3) {
       return sendSafeError(res, error3, "Error actualizando el animal", error3?.statusCode === 409 ? 409 : 500);
+    }
+  });
+  app2.patch("/api/animals/:id/saneamiento", async (req, res) => {
+    try {
+      const { saneamiento1, saneamiento2 } = req.body || {};
+      const patch = {};
+      if (typeof saneamiento1 === "boolean") patch.saneamiento1 = saneamiento1;
+      if (typeof saneamiento2 === "boolean") patch.saneamiento2 = saneamiento2;
+      if (patch.saneamiento1 === void 0 && patch.saneamiento2 === void 0) {
+        return res.status(400).json({ error: "Debe indicar saneamiento1 o saneamiento2 como booleano." });
+      }
+      const updated = await dataAdapter.updateAnimalSaneamiento(req.params.id, patch);
+      res.json(updated);
+    } catch (error3) {
+      const status = [400, 404, 409].includes(error3?.statusCode) ? error3.statusCode : 500;
+      return sendSafeError(res, error3, "Error actualizando el saneamiento del animal", status);
     }
   });
   app2.delete("/api/animals/:id", async (req, res) => {
@@ -103846,6 +104109,24 @@ function registerStallionsRoutes(app2) {
       return sendSafeError(res, error3, "Error consultando los sementales");
     }
   });
+  async function validateStallionSaneamientos(s2, existing) {
+    if (s2.tipo !== "BOVINO") {
+      s2.saneamiento1 = false;
+      s2.saneamiento2 = false;
+      return null;
+    }
+    const markingS1 = Boolean(s2.saneamiento1) && !existing?.saneamiento1;
+    const markingS2 = Boolean(s2.saneamiento2) && !existing?.saneamiento2;
+    if (!markingS1 && !markingS2) return null;
+    const dates = await dataAdapter.getCampaignSaneamiento(s2.campana);
+    if (markingS1 && !dates.saneamiento1Fecha) {
+      return "Debe establecer primero la fecha del 1\xBA saneamiento en la campa\xF1a antes de marcar sementales.";
+    }
+    if (markingS2 && !dates.saneamiento2Fecha) {
+      return "Debe establecer primero la fecha del 2\xBA saneamiento en la campa\xF1a antes de marcar sementales.";
+    }
+    return null;
+  }
   app2.post("/api/stallions", async (req, res) => {
     try {
       const s2 = req.body || {};
@@ -103856,6 +104137,9 @@ function registerStallionsRoutes(app2) {
         return res.status(400).json({ error: "La campa\xF1a del semental es obligatoria." });
       }
       s2.id = s2.id || `stl-${Date.now()}`;
+      const existing = await dataAdapter.getStallionById(s2.id);
+      const sanErr = await validateStallionSaneamientos(s2, existing);
+      if (sanErr) return res.status(400).json({ error: sanErr });
       const saved = await dataAdapter.saveStallion(s2);
       await auditLog(req, "ALTA", "SEMENTAL", saved.id, { nombre: saved.nombre, propietario: saved.propietario });
       res.status(201).json(saved);
@@ -103873,11 +104157,30 @@ function registerStallionsRoutes(app2) {
         return res.status(400).json({ error: "La campa\xF1a del semental es obligatoria." });
       }
       s2.id = req.params.id;
+      const existing = await dataAdapter.getStallionById(s2.id);
+      const sanErr = await validateStallionSaneamientos(s2, existing);
+      if (sanErr) return res.status(400).json({ error: sanErr });
       const saved = await dataAdapter.saveStallion(s2);
       await auditLog(req, "MODIFICACION", "SEMENTAL", saved.id, { nombre: saved.nombre });
       res.json(saved);
     } catch (error3) {
       return sendSafeError(res, error3, "Error actualizando el semental");
+    }
+  });
+  app2.patch("/api/stallions/:id/saneamiento", async (req, res) => {
+    try {
+      const { saneamiento1, saneamiento2 } = req.body || {};
+      const patch = {};
+      if (typeof saneamiento1 === "boolean") patch.saneamiento1 = saneamiento1;
+      if (typeof saneamiento2 === "boolean") patch.saneamiento2 = saneamiento2;
+      if (patch.saneamiento1 === void 0 && patch.saneamiento2 === void 0) {
+        return res.status(400).json({ error: "Debe indicar saneamiento1 o saneamiento2 como booleano." });
+      }
+      const updated = await dataAdapter.updateStallionSaneamiento(req.params.id, patch);
+      res.json(updated);
+    } catch (error3) {
+      const status = [400, 404, 409].includes(error3?.statusCode) ? error3.statusCode : 500;
+      return sendSafeError(res, error3, "Error actualizando el saneamiento del semental", status);
     }
   });
   app2.delete("/api/stallions/:id", async (req, res) => {
@@ -104177,6 +104480,30 @@ function registerCampaignsRoutes(app2) {
       res.json({ success: true, nuevaCampanaActiva: result.nuevaCampanaActiva });
     } catch (error3) {
       return sendSafeError(res, error3, "Error eliminando la campa\xF1a");
+    }
+  });
+  app2.put("/api/campaigns/:nombre/saneamientos", async (req, res) => {
+    try {
+      const campana = req.params.nombre;
+      const { saneamiento1Fecha, saneamiento2Fecha, clearMarked } = req.body || {};
+      const updated = await dataAdapter.updateCampaignSaneamientos(
+        campana,
+        {
+          saneamiento1Fecha,
+          saneamiento2Fecha
+        },
+        { clearMarked: Boolean(clearMarked) }
+      );
+      await auditLog(req, "MODIFICACION", "CAMPANA", campana, {
+        saneamiento1Fecha: updated.saneamiento1Fecha,
+        saneamiento2Fecha: updated.saneamiento2Fecha,
+        clearedCount1: updated.clearedCount1,
+        clearedCount2: updated.clearedCount2
+      });
+      res.json({ campana, ...updated });
+    } catch (error3) {
+      const status = [400, 404, 409].includes(error3?.statusCode) ? error3.statusCode : 500;
+      return sendSafeError(res, error3, "Error actualizando fechas de saneamiento de la campa\xF1a", status);
     }
   });
   app2.put("/api/campaigns/active", async (req, res) => {
@@ -105174,7 +105501,7 @@ var OdsExportService = class _OdsExportService {
    * Genera el libro ODS oficial para Bovinos (1 sola hoja, réplica exacta de la plantilla oficial)
    */
   static async generateBovinosWorkbook(options) {
-    const { campaign, animals, owners } = options;
+    const { campaign, animals, owners, saneamientoDates } = options;
     const templateBuffer = getBovinoTemplateBuffer();
     const zip = await import_jszip2.default.loadAsync(templateBuffer);
     let contentXml = await zip.file("content.xml").async("string");
@@ -105189,7 +105516,7 @@ var OdsExportService = class _OdsExportService {
     if (ssStartIdx === -1 || ssEndIdx === -1) {
       throw new Error("Formato ODS inv\xE1lido: no se encontr\xF3 office:spreadsheet");
     }
-    const sheetXml = _OdsExportService.buildBovinosSheet(campaign, animals, owners);
+    const sheetXml = _OdsExportService.buildBovinosSheet(campaign, animals, owners, saneamientoDates);
     const newSpreadsheetXml = `${spreadsheetStartTag}
 ${sheetXml}
 ${spreadsheetEndTag}`;
@@ -105209,8 +105536,10 @@ ${spreadsheetEndTag}`;
   /**
    * Hoja única: Censo oficial de Bovino con la estética exacta de la plantilla
    */
-  static buildBovinosSheet(campaign, allAnimals, owners) {
+  static buildBovinosSheet(campaign, allAnimals, owners, saneamientoDates) {
     const bovinos = allAnimals.filter((a5) => a5.tipo === "BOVINO" && a5.campana === campaign).sort((a5, b5) => (a5.plazaNumero || "").localeCompare(b5.plazaNumero || "", void 0, { numeric: true }));
+    const s1DateFormatted = formatDate(saneamientoDates?.saneamiento1Fecha || void 0);
+    const s2DateFormatted = formatDate(saneamientoDates?.saneamiento2Fecha || void 0);
     const groups = /* @__PURE__ */ new Map();
     for (const a5 of bovinos) {
       const ownerKey = (a5.propietario || "").trim().toUpperCase() || "SIN ASIGNAR";
@@ -105241,6 +105570,10 @@ ${spreadsheetEndTag}`;
 `;
     out += `  <table:table-column table:style-name="co8" table:default-cell-style-name="ce52"/>
 `;
+    out += `  <table:table-column table:style-name="co8" table:default-cell-style-name="ce52"/>
+`;
+    out += `  <table:table-column table:style-name="co8" table:default-cell-style-name="ce52"/>
+`;
     out += `  <table:table-row table:style-name="ro1">
 `;
     out += `    <table:table-cell table:style-name="ce1" office:value-type="string"><text:p>PLAZA</text:p></table:table-cell>
@@ -105261,6 +105594,10 @@ ${spreadsheetEndTag}`;
 `;
     out += `    <table:table-cell table:style-name="ce14" office:value-type="string"><text:p>ULTIMA REVISION</text:p></table:table-cell>
 `;
+    out += `    <table:table-cell table:style-name="ce14" office:value-type="string"><text:p>1\xBA SANEAMIENTO</text:p></table:table-cell>
+`;
+    out += `    <table:table-cell table:style-name="ce14" office:value-type="string"><text:p>2\xBA SANEAMIENTO</text:p></table:table-cell>
+`;
     out += `  </table:table-row>
 `;
     let totalAnimals = 0;
@@ -105280,6 +105617,8 @@ ${spreadsheetEndTag}`;
         const birthDate = isVacant ? "" : formatDate(anim.fechaNacimiento);
         const crotal = isVacant ? "" : anim.identificacion1 || "";
         const revDate = isVacant ? "" : formatDate(anim.fechaUltimaRevision);
+        const s1Cell = !isVacant && anim.saneamiento1 ? s1DateFormatted : "";
+        const s2Cell = !isVacant && anim.saneamiento2 ? s2DateFormatted : "";
         out += `  <table:table-row table:style-name="ro2">
 `;
         out += `    <table:table-cell table:style-name="ce2" office:value-type="string"><text:p>${escapeXml(plazaFormatted)}</text:p></table:table-cell>
@@ -105305,6 +105644,10 @@ ${spreadsheetEndTag}`;
 `;
         out += `    <table:table-cell table:style-name="ce45" office:value-type="string"><text:p>${escapeXml(revDate)}</text:p></table:table-cell>
 `;
+        out += `    <table:table-cell table:style-name="ce45" office:value-type="string"><text:p>${escapeXml(s1Cell)}</text:p></table:table-cell>
+`;
+        out += `    <table:table-cell table:style-name="ce45" office:value-type="string"><text:p>${escapeXml(s2Cell)}</text:p></table:table-cell>
+`;
         out += `  </table:table-row>
 `;
       });
@@ -105319,7 +105662,7 @@ ${spreadsheetEndTag}`;
 `;
     out += `    <table:table-cell table:style-name="ce16" table:number-columns-repeated="2"/>
 `;
-    out += `    <table:table-cell table:style-name="ce46"/>
+    out += `    <table:table-cell table:style-name="ce46" table:number-columns-repeated="3"/>
 `;
     out += `  </table:table-row>
 `;
@@ -105948,14 +106291,16 @@ function registerExportsRoutes(app2) {
       }
       const campanaRaw = req.query.campana || "2025-2026";
       const campana = campanaRaw.replace(/[^\w.-]/g, "_");
-      const [animals, owners] = await Promise.all([
+      const [animals, owners, saneamientoDates] = await Promise.all([
         dataAdapter.getAnimals(campana, "BOVINO"),
-        dataAdapter.getOwners(campana)
+        dataAdapter.getOwners(campana),
+        dataAdapter.getCampaignSaneamiento(campana)
       ]);
       const odsBuffer = await OdsExportService.generateBovinosWorkbook({
         campaign: campana,
         animals,
-        owners
+        owners,
+        saneamientoDates
       });
       const filename = `CENSO_BOVINO_HINOJOS_${campana}.ods`;
       await auditLog(req, "EXPORTAR_ODS_BOVINOS", "EXPORTACION", campana, { archivo: filename });

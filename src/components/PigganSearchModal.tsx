@@ -3,6 +3,7 @@ import { Animal, AnimalType, Owner, PigganAnimalRecord, PigganImportMeta } from 
 import { normalizeDni, normalizeIdentifier, normalizeName } from '../utils/pigganComparison';
 import { findMatchingOwnerForPiggan, normalizePigganCapa } from '../utils/pigganAutofill';
 import { Search, X, FileSpreadsheet, AlertTriangle, CheckCircle2, History, Loader2 } from 'lucide-react';
+import { PaginationControls } from './PaginationControls';
 
 interface PigganSearchModalProps {
   isOpen: boolean;
@@ -342,29 +343,13 @@ export const PigganSearchModal: React.FC<PigganSearchModalProps> = ({
 
         {/* Footer / Pagination */}
         <div className="px-4 sm:px-5 py-2.5 bg-gray-50 border-t border-gray-200 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600">
-          <div className="flex items-center gap-2">
+          <div>
             {filteredRecords.length > PAGE_SIZE && (
-              <>
-                <button
-                  type="button"
-                  disabled={safePage <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="px-2.5 py-1 rounded border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed font-semibold cursor-pointer"
-                >
-                  Anterior
-                </button>
-                <span className="font-bold text-gray-800">
-                  Página {safePage} de {totalPages}
-                </span>
-                <button
-                  type="button"
-                  disabled={safePage >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="px-2.5 py-1 rounded border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed font-semibold cursor-pointer"
-                >
-                  Siguiente
-                </button>
-              </>
+              <PaginationControls
+                currentPage={safePage}
+                totalPages={totalPages}
+                onPageChange={setPage}
+              />
             )}
           </div>
           <button

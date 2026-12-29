@@ -12,6 +12,7 @@ import {
   Movement,
   PigganAnimalRecord,
   PigganImportMeta,
+  CampaignSaneamientosMap,
 } from '../types/marisma';
 import { apiClient } from '../services/apiClient';
 import { ApiService } from '../services/apiService';
@@ -68,6 +69,7 @@ import {
   RotateCcw,
   FileSpreadsheet,
   Search,
+  ClipboardCheck,
 } from 'lucide-react';
 import { OwnerSearchSelect } from './OwnerSearchSelect';
 import { AnimalRastraTab } from './animalModal/AnimalRastraTab';
@@ -102,6 +104,7 @@ interface AnimalModalProps {
   existingAnimals?: Animal[];
   defaultTipo: AnimalType;
   defaultCampana: string;
+  campaignSaneamientos?: CampaignSaneamientosMap;
   owners: Owner[];
   associations?: Association[];
   currentUser: User;
@@ -125,6 +128,7 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
   existingAnimals = [],
   defaultTipo,
   defaultCampana,
+  campaignSaneamientos = {},
   owners,
   associations = [],
   currentUser,
@@ -233,6 +237,8 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
       ? initialAnimal.estadoPresencia
       : 'DENTRO'
   );
+  const [saneamiento1, setSaneamiento1] = useState<boolean>(Boolean(initialAnimal?.saneamiento1));
+  const [saneamiento2, setSaneamiento2] = useState<boolean>(Boolean(initialAnimal?.saneamiento2));
 
   // Rastra (Cría) State
   const [hasRastra, setHasRastra] = useState<boolean>(!!initialAnimal?.rastra);
@@ -320,6 +326,8 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
       capa,
       fechaUltimaRevision,
       estadoPresencia,
+      saneamiento1,
+      saneamiento2,
     });
     const currentRastra = JSON.stringify({
       hasRastra,
@@ -476,6 +484,8 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
         setEstadoPresencia(
           initialAnimal.estadoPresencia === 'PLAZA_VACANTE' ? 'DENTRO' : initialAnimal.estadoPresencia
         );
+        setSaneamiento1(Boolean(initialAnimal.saneamiento1));
+        setSaneamiento2(Boolean(initialAnimal.saneamiento2));
         setHasRastra(!!initialAnimal.rastra);
         setRastraPropietario(initialAnimal.rastra?.propietarioRastra || '');
         const rProp = (initialAnimal.rastra?.propietarioRastra || '').trim().toUpperCase();
@@ -514,6 +524,8 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
             fechaUltimaRevision: initialAnimal.fechaUltimaRevision || '',
             estadoPresencia:
               initialAnimal.estadoPresencia === 'PLAZA_VACANTE' ? 'DENTRO' : initialAnimal.estadoPresencia,
+            saneamiento1: Boolean(initialAnimal.saneamiento1),
+            saneamiento2: Boolean(initialAnimal.saneamiento2),
           }),
           rastra: JSON.stringify({
             hasRastra: !!initialAnimal.rastra,
@@ -553,6 +565,8 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
         setCapa(targetTipo === 'BOVINO' ? 'OTRO' : 'CASTAÑO');
         setFechaUltimaRevision('');
         setEstadoPresencia('DENTRO');
+        setSaneamiento1(false);
+        setSaneamiento2(false);
         setHasRastra(false);
         setRastraPropietario('');
         setRastraOwnerMode('MISMO');
@@ -1380,6 +1394,8 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
       rastra: rastraData,
       documentos,
       anotaciones,
+      saneamiento1: tipo === 'BOVINO' ? saneamiento1 : false,
+      saneamiento2: tipo === 'BOVINO' ? saneamiento2 : false,
       creadoEn: initialAnimal?.creadoEn || new Date().toISOString(),
       actualizadoEn: new Date().toISOString(),
     };
@@ -2310,6 +2326,97 @@ export const AnimalModal: React.FC<AnimalModalProps> = ({
                     </select>
                   </div>
                 </div>
+
+                {/* Control de Saneamientos (solo Bovinos) */}
+                {tipo === 'BOVINO' && (() => {
+                  const sanDates = campaignSaneamientos[campana];
+                  const d1 = sanDates?.saneamiento1Fecha || null;
+                  const d2 = sanDates?.saneamiento2Fecha || null;
+                  const isReadOnlyUser = currentUser.rol !== 'ADMINISTRADOR';
+                  const canEdit1 = isAnimalFormUnlocked && !isReadOnlyUser && Boolean(d1 || saneamiento1);
+                  const canEdit2 = isAnimalFormUnlocked && !isReadOnlyUser && Boolean(d2 || saneamiento2);
+                  return (
+                    <div className="p-3.5 bg-teal-50/60 border border-teal-200 rounded-xl space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-teal-950 uppercase tracking-wide flex items-center gap-1.5">
+                          <ClipboardCheck className="w-4 h-4 text-teal-700" />
+                          <span>Control de Saneamientos · Campaña {campana}</span>
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label
+                          className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg border transition ${
+                            !canEdit1
+                              ? 'bg-gray-50 border-gray-200 opacity-75 cursor-not-allowed'
+                              : saneamiento1
+                              ? 'bg-emerald-50 border-emerald-300 cursor-pointer'
+                              : 'bg-white border-teal-200 cursor-pointer hover:bg-teal-50/50'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <input
+                              type="checkbox"
+                              checked={saneamiento1}
+                              disabled={!canEdit1}
+                              onChange={(e) => setSaneamiento1(e.target.checked)}
+                              className="w-4 h-4 accent-emerald-600 cursor-pointer disabled:cursor-not-allowed"
+                            />
+                            <div>
+                              <div className="text-xs font-bold text-gray-900">1º Saneamiento</div>
+                              <div className="text-[11px] font-mono text-gray-500">
+                                {d1 ? formatDateDDMMYYYY(d1) : 'Fecha sin definir en campaña'}
+                              </div>
+                            </div>
+                          </div>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              saneamiento1
+                                ? 'bg-emerald-100 text-emerald-900'
+                                : 'bg-gray-100 text-gray-500'
+                            }`}
+                          >
+                            {saneamiento1 ? 'Pasado' : 'Pendiente'}
+                          </span>
+                        </label>
+
+                        <label
+                          className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg border transition ${
+                            !canEdit2
+                              ? 'bg-gray-50 border-gray-200 opacity-75 cursor-not-allowed'
+                              : saneamiento2
+                              ? 'bg-emerald-50 border-emerald-300 cursor-pointer'
+                              : 'bg-white border-teal-200 cursor-pointer hover:bg-teal-50/50'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <input
+                              type="checkbox"
+                              checked={saneamiento2}
+                              disabled={!canEdit2}
+                              onChange={(e) => setSaneamiento2(e.target.checked)}
+                              className="w-4 h-4 accent-emerald-600 cursor-pointer disabled:cursor-not-allowed"
+                            />
+                            <div>
+                              <div className="text-xs font-bold text-gray-900">2º Saneamiento</div>
+                              <div className="text-[11px] font-mono text-gray-500">
+                                {d2 ? formatDateDDMMYYYY(d2) : 'Fecha sin definir en campaña'}
+                              </div>
+                            </div>
+                          </div>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              saneamiento2
+                                ? 'bg-emerald-100 text-emerald-900'
+                                : 'bg-gray-100 text-gray-500'
+                            }`}
+                          >
+                            {saneamiento2 ? 'Pasado' : 'Pendiente'}
+                          </span>
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })()}
                 {isEditing &&
                   initialAnimal &&
                   onReoccupyPlaza &&

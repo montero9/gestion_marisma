@@ -6,7 +6,9 @@
 CREATE TABLE IF NOT EXISTS campaigns (
   nombre TEXT PRIMARY KEY,
   activa INTEGER DEFAULT 0,
-  creado_en TEXT
+  creado_en TEXT,
+  saneamiento1_fecha TEXT,
+  saneamiento2_fecha TEXT
 );
 
 -- 2. TABLA: associations (Asociaciones ganaderas)
@@ -53,7 +55,9 @@ CREATE TABLE IF NOT EXISTS stallions (
   zona_marisma TEXT,
   observaciones TEXT,
   documentos_json TEXT,
-  anotaciones_json TEXT
+  anotaciones_json TEXT,
+  saneamiento1 INTEGER NOT NULL DEFAULT 0,
+  saneamiento2 INTEGER NOT NULL DEFAULT 0
 );
 
 -- 5. TABLA: animals (Censo oficial de animales / Plazas)
@@ -81,6 +85,8 @@ CREATE TABLE IF NOT EXISTS animals (
   rastra_json TEXT,
   documentos_json TEXT,
   anotaciones_json TEXT,
+  saneamiento1 INTEGER NOT NULL DEFAULT 0,
+  saneamiento2 INTEGER NOT NULL DEFAULT 0,
   creado_en TEXT,
   actualizado_en TEXT
 );

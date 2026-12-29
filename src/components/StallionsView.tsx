@@ -7,6 +7,7 @@ import {
   AnimalDocument,
   Movement,
   User,
+  CampaignSaneamientoDates,
 } from '../types/marisma';
 import {
   Award,
@@ -15,8 +16,6 @@ import {
   Edit2,
   Trash2,
   ArrowLeft,
-  ChevronLeft,
-  ChevronRight,
   ArrowUp,
   ArrowDown,
   Eye,
@@ -28,6 +27,14 @@ import {
 import { formatDateDDMMYY } from '../utils/dateUtils';
 import { dialogService } from '../services/dialogService';
 import { StallionModal } from './stallions/StallionModal';
+import { PaginationControls } from './PaginationControls';
+import {
+  SaneamientoModeBar,
+  SaneamientoCell,
+  SaneamientoColumnHeader,
+  SaneamientoFilterValue,
+  matchesSaneamientoFilter,
+} from './SaneamientoModeBar';
 
 interface StallionsViewProps {
   stallions: Stallion[];
@@ -48,6 +55,9 @@ interface StallionsViewProps {
   focusedStallionId?: string | null;
   onClearFocusedStallion?: () => void;
   onBack?: () => void;
+  saneamientoDates?: CampaignSaneamientoDates;
+  onUpdateCampaignSaneamientos?: (campana: string, dates: CampaignSaneamientoDates) => Promise<boolean | void>;
+  onToggleStallionSaneamiento?: (stallionId: string, patch: { saneamiento1?: boolean; saneamiento2?: boolean }) => void;
 }
 
 export const StallionsView: React.FC<StallionsViewProps> = ({
@@ -69,6 +79,9 @@ export const StallionsView: React.FC<StallionsViewProps> = ({
   focusedStallionId,
   onClearFocusedStallion,
   onBack,
+  saneamientoDates,
+  onUpdateCampaignSaneamientos,
+  onToggleStallionSaneamiento,
 }) => {
   const isReadOnly = currentUser?.rol !== 'ADMINISTRADOR';
   const ITEMS_PER_PAGE = 9;
@@ -79,6 +92,16 @@ export const StallionsView: React.FC<StallionsViewProps> = ({
   const [showAll, setShowAll] = useState(false);
   const [sortField, setSortField] = useState<'plazaNumero' | 'propietario'>('plazaNumero');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
+  const [isSaneamientoMode, setIsSaneamientoMode] = useState(false);
+  const [filterSaneamiento, setFilterSaneamiento] = useState<SaneamientoFilterValue>('');
+
+  // Solo permitir Modo Saneamiento y su filtro en la pestaña BOVINO
+  useEffect(() => {
+    if (selectedType !== 'BOVINO') {
+      setIsSaneamientoMode(false);
+      setFilterSaneamiento('');
+    }
+  }, [selectedType]);
 
   const handleSort = (field: 'plazaNumero' | 'propietario') => {
     if (sortField === field) {
@@ -133,10 +156,25 @@ export const StallionsView: React.FC<StallionsViewProps> = ({
     };
   }, [speciesStallions]);
 
+  const saneamientoCounts = useMemo(() => {
+    const bovinos = speciesStallions.filter((s) => s.tipo === 'BOVINO');
+    return {
+      total: bovinos.length,
+      s1: bovinos.filter((s) => Boolean(s.saneamiento1)).length,
+      s2: bovinos.filter((s) => Boolean(s.saneamiento2)).length,
+    };
+  }, [speciesStallions]);
+
   // Filtered by species tab first, then search query, ordered alphabetically by owner name
   const filteredStallions = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
     const list = speciesStallions.filter((s) => {
+      if (
+        selectedType === 'BOVINO' &&
+        !matchesSaneamientoFilter(filterSaneamiento, s.saneamiento1, s.saneamiento2, false)
+      ) {
+        return false;
+      }
       if (!q) return true;
       return (
         (s.plazaNumero || '').toLowerCase().includes(q) ||
@@ -172,12 +210,12 @@ export const StallionsView: React.FC<StallionsViewProps> = ({
       }
       return (a.nombre || '').localeCompare(b.nombre || '', 'es', { sensitivity: 'base' });
     });
-  }, [speciesStallions, deferredSearch, sortField, sortDirection]);
+  }, [speciesStallions, deferredSearch, sortField, sortDirection, selectedType, filterSaneamiento]);
 
   // Reiniciar a la página 1 al cambiar especie, campaña, búsqueda, orden o modo Ver todo
   useEffect(() => {
     setCurrentPage(1);
-  }, [selectedType, activeCampaign, deferredSearch, sortField, sortDirection, showAll]);
+  }, [selectedType, activeCampaign, deferredSearch, filterSaneamiento, sortField, sortDirection, showAll]);
 
   const totalPages = Math.max(1, Math.ceil(filteredStallions.length / ITEMS_PER_PAGE));
   const safePage = Math.min(currentPage, totalPages);
@@ -335,6 +373,20 @@ export const StallionsView: React.FC<StallionsViewProps> = ({
             )}
           </div>
         </div>
+
+        {selectedType === 'BOVINO' && isSaneamientoMode && !isReadOnly && (
+          <SaneamientoModeBar
+            campana={activeCampaign}
+            dates={saneamientoDates}
+            s1Count={saneamientoCounts.s1}
+            s2Count={saneamientoCounts.s2}
+            totalEligible={saneamientoCounts.total}
+            entityLabel="sementales bovinos"
+            filterValue={filterSaneamiento}
+            onFilterChange={setFilterSaneamiento}
+            onSaveDates={onUpdateCampaignSaneamientos}
+          />
+        )}
       </div>
 
       {/* Main Table Card (Misma estructura de tabla agrupada por propietario que AnimalTable) */}
@@ -418,6 +470,20 @@ export const StallionsView: React.FC<StallionsViewProps> = ({
                       : 'CHIP / CROTAL'}
                   </div>
                 </th>
+                {selectedType === 'BOVINO' && (
+                  <th
+                    className={`py-2.5 px-2 text-center whitespace-nowrap w-[1%] transition-colors ${
+                      isSaneamientoMode && !isReadOnly ? 'bg-teal-900 text-teal-100' : ''
+                    }`}
+                  >
+                    <SaneamientoColumnHeader
+                      dates={saneamientoDates}
+                      isActive={isSaneamientoMode}
+                      isReadOnly={isReadOnly}
+                      onToggle={() => setIsSaneamientoMode((prev) => !prev)}
+                    />
+                  </th>
+                )}
                 <th className="py-2.5 px-2 whitespace-nowrap">NOMBRE SEMENTAL</th>
                 <th className="py-2.5 px-2 text-center whitespace-nowrap">
                   <div>F.N.</div>
@@ -436,7 +502,7 @@ export const StallionsView: React.FC<StallionsViewProps> = ({
               {filteredStallions.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={9}
+                    colSpan={selectedType === 'BOVINO' ? 10 : 9}
                     className="py-12 text-center text-gray-500"
                   >
                     <p className="text-2xl mb-2">{selectedType === 'BOVINO' ? '🐂' : '🐎'}</p>
@@ -544,6 +610,27 @@ export const StallionsView: React.FC<StallionsViewProps> = ({
                           </div>
                         )}
                       </td>
+
+                      {/* Saneamiento (solo Sementales Bovinos) */}
+                      {selectedType === 'BOVINO' && (
+                        <td
+                          className={`py-2.5 px-2 text-center whitespace-nowrap ${
+                            isSaneamientoMode && !isReadOnly ? 'bg-teal-50/40' : ''
+                          }`}
+                        >
+                          <SaneamientoCell
+                            s1={Boolean(st.saneamiento1)}
+                            s2={Boolean(st.saneamiento2)}
+                            dates={saneamientoDates}
+                            editable={isSaneamientoMode && !isReadOnly}
+                            onToggle={
+                              onToggleStallionSaneamiento
+                                ? (patch) => onToggleStallionSaneamiento(st.id, patch)
+                                : undefined
+                            }
+                          />
+                        </td>
+                      )}
 
                       {/* Nombre Semental */}
                       <td className="py-2.5 px-2 font-bold text-emerald-950 text-xs leading-snug break-words">
@@ -744,44 +831,15 @@ export const StallionsView: React.FC<StallionsViewProps> = ({
               )}
             </span>
 
-            <div className="flex flex-wrap items-center justify-center gap-1.5">
-              {!showAll && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                    disabled={safePage === 1}
-                    className="px-3 py-1.5 border border-gray-300 rounded-lg text-xs font-bold text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1 cursor-pointer"
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Anterior</span>
-                  </button>
-                  <span className="px-2 font-semibold text-gray-600 whitespace-nowrap">
-                    Página {safePage} de {totalPages}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                    disabled={safePage === totalPages}
-                    className="px-3 py-1.5 border border-gray-300 rounded-lg text-xs font-bold text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1 cursor-pointer"
-                  >
-                    <span>Siguiente</span>
-                    <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowAll((prev) => !prev)}
-                className={`px-3 py-1.5 border rounded-lg text-xs font-bold transition cursor-pointer ${
-                  showAll
-                    ? 'border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                    : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-                }`}
-              >
-                {showAll ? `Paginar (${ITEMS_PER_PAGE})` : 'Ver todo'}
-              </button>
-            </div>
+            <PaginationControls
+              currentPage={safePage}
+              totalPages={totalPages}
+              onPageChange={setCurrentPage}
+              showAll={showAll}
+              onToggleShowAll={() => setShowAll((prev) => !prev)}
+              showAllLabel="Ver todo"
+              paginateLabel={`Paginar (${ITEMS_PER_PAGE})`}
+            />
           </div>
         )}
 
@@ -819,6 +877,7 @@ export const StallionsView: React.FC<StallionsViewProps> = ({
           animals={animals}
           movements={movements}
           activeCampaign={activeCampaign}
+          saneamientoDates={saneamientoDates}
           currentUser={currentUser}
           onClose={() => setIsModalOpen(false)}
           onSave={(st) => {

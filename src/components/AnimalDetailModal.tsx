@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Animal, Movement, User } from '../types/marisma';
+import { Animal, Movement, User, CampaignSaneamientoDates } from '../types/marisma';
 import { ApiService } from '../services/apiService';
 import { apiClient } from '../services/apiClient';
 import { HinojosLogo } from './HinojosLogo';
@@ -21,6 +21,7 @@ import {
   Paperclip,
   Eye,
   RotateCcw,
+  ClipboardCheck,
 } from 'lucide-react';
 import { formatDateDDMMYY, formatDateDDMMYYYY } from '../utils/dateUtils';
 import { acquireBodyScrollLock } from '../utils/scrollLock';
@@ -29,6 +30,7 @@ interface AnimalDetailModalProps {
   isOpen?: boolean;
   animal: Animal | null;
   allAnimals?: Animal[];
+  saneamientoDates?: CampaignSaneamientoDates;
   onClose: () => void;
   onEdit: (animal: Animal) => void;
   onReoccupyPlaza?: (animal: Animal) => void;
@@ -43,6 +45,7 @@ export const AnimalDetailModal: React.FC<AnimalDetailModalProps> = ({
   isOpen = true,
   animal,
   allAnimals = [],
+  saneamientoDates,
   onClose,
   onEdit,
   onReoccupyPlaza,
@@ -433,6 +436,58 @@ export const AnimalDetailModal: React.FC<AnimalDetailModalProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Control de Saneamientos (solo Bovinos no vacantes) */}
+          {animal.tipo === 'BOVINO' && !animal.esPlazaVacante && animal.estadoPresencia !== 'PLAZA_VACANTE' && (
+            <div className="bg-teal-50/60 border border-teal-200 rounded-xl p-4 space-y-3">
+              <div className="flex items-center justify-between border-b border-teal-200 pb-2">
+                <h3 className="text-xs font-black uppercase text-teal-950 flex items-center gap-1.5">
+                  <ClipboardCheck className="w-4 h-4 text-teal-700" />
+                  <span>Control de Saneamientos · Campaña {animal.campana}</span>
+                </h3>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                {[
+                  {
+                    label: '1º Saneamiento',
+                    passed: Boolean(animal.saneamiento1),
+                    fecha: saneamientoDates?.saneamiento1Fecha || null,
+                  },
+                  {
+                    label: '2º Saneamiento',
+                    passed: Boolean(animal.saneamiento2),
+                    fecha: saneamientoDates?.saneamiento2Fecha || null,
+                  },
+                ].map((item) => (
+                  <div
+                    key={item.label}
+                    className={`flex items-center justify-between rounded-lg border px-3.5 py-2.5 ${
+                      item.passed
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                        : 'bg-white border-gray-200 text-gray-700'
+                    }`}
+                  >
+                    <div>
+                      <div className="font-bold text-xs">{item.label}</div>
+                      <div className="text-[11px] text-gray-500 font-mono">
+                        {item.fecha ? formatDateDDMMYYYY(item.fecha) : 'Sin fecha definida'}
+                      </div>
+                    </div>
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                        item.passed
+                          ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                      }`}
+                    >
+                      {item.passed ? 'Pasado ✓' : 'Pendiente'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Rastra (Cría al pie) section if present */}
           {animal.rastra ? (

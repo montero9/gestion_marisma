@@ -47,6 +47,8 @@ export function mapAnimalRow(row: any): Animal {
     rastra: safeParseJsonObject(row.rastra_json),
     documentos: parseJsonArray(row.documentos_json),
     anotaciones: parseJsonArray(row.anotaciones_json),
+    saneamiento1: row.tipo === 'BOVINO' && !row.es_plaza_vacante ? Boolean(row.saneamiento1) : false,
+    saneamiento2: row.tipo === 'BOVINO' && !row.es_plaza_vacante ? Boolean(row.saneamiento2) : false,
     creadoEn: row.creado_en,
     actualizadoEn: row.actualizado_en,
   };
@@ -103,6 +105,8 @@ export function mapStallionRow(row: any): Stallion {
     observaciones: row.observaciones || undefined,
     documentos: parseJsonArray(row.documentos_json),
     anotaciones: parseJsonArray(row.anotaciones_json),
+    saneamiento1: row.tipo === 'BOVINO' ? Boolean(row.saneamiento1) : false,
+    saneamiento2: row.tipo === 'BOVINO' ? Boolean(row.saneamiento2) : false,
   };
 }
 

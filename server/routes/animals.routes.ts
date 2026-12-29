@@ -40,6 +40,36 @@ async function saveAnimalWithLifecycle(
   if (a.tipo === 'BOVINO') a.nombreAnimal = '';
 
   const existing = a.id ? await dataAdapter.getAnimalById(a.id) : null;
+
+  // Validar fechas de saneamiento si se marca 1º o 2º en un bovino no vacante
+  if (a.tipo === 'BOVINO' && !a.esPlazaVacante && a.estadoPresencia !== 'PLAZA_VACANTE') {
+    const markingS1 = Boolean(a.saneamiento1) && !existing?.saneamiento1;
+    const markingS2 = Boolean(a.saneamiento2) && !existing?.saneamiento2;
+    if (markingS1 || markingS2) {
+      const sanDates = await dataAdapter.getCampaignSaneamiento(a.campana);
+      if (markingS1 && !sanDates.saneamiento1Fecha) {
+        return {
+          status: 400,
+          body: {
+            error:
+              'Debe establecer primero la fecha del 1º saneamiento en la campaña antes de marcar animales.',
+          },
+        };
+      }
+      if (markingS2 && !sanDates.saneamiento2Fecha) {
+        return {
+          status: 400,
+          body: {
+            error:
+              'Debe establecer primero la fecha del 2º saneamiento en la campaña antes de marcar animales.',
+          },
+        };
+      }
+    }
+  } else {
+    a.saneamiento1 = false;
+    a.saneamiento2 = false;
+  }
   if (existing && Array.isArray(existing.documentos)) {
     const nextIds = new Set((a.documentos || []).map((d) => d.id).filter(Boolean));
     const nextUrls = new Set((a.documentos || []).map((d) => d.url).filter(Boolean));
@@ -184,6 +214,24 @@ app.put('/api/animals/:id', async (req: AuthenticatedRequest, res) => {
     res.status(result.status).json(result.body);
   } catch (error: any) {
     return sendSafeError(res, error, 'Error actualizando el animal', error?.statusCode === 409 ? 409 : 500);
+  }
+});
+
+app.patch('/api/animals/:id/saneamiento', async (req: AuthenticatedRequest, res) => {
+  try {
+    const { saneamiento1, saneamiento2 } = req.body || {};
+    const patch: { saneamiento1?: boolean; saneamiento2?: boolean } = {};
+    if (typeof saneamiento1 === 'boolean') patch.saneamiento1 = saneamiento1;
+    if (typeof saneamiento2 === 'boolean') patch.saneamiento2 = saneamiento2;
+    if (patch.saneamiento1 === undefined && patch.saneamiento2 === undefined) {
+      return res.status(400).json({ error: 'Debe indicar saneamiento1 o saneamiento2 como booleano.' });
+    }
+    // No se registra en audit_logs por cada clic en Modo Saneamiento para no purgar el historial de 30 entradas
+    const updated = await dataAdapter.updateAnimalSaneamiento(req.params.id, patch);
+    res.json(updated);
+  } catch (error: any) {
+    const status = [400, 404, 409].includes(error?.statusCode) ? error.statusCode : 500;
+    return sendSafeError(res, error, 'Error actualizando el saneamiento del animal', status);
   }
 });
 

@@ -52,6 +52,31 @@ app.delete('/api/campaigns/:nombre', async (req: AuthenticatedRequest, res) => {
   }
 });
 
+app.put('/api/campaigns/:nombre/saneamientos', async (req: AuthenticatedRequest, res) => {
+  try {
+    const campana = req.params.nombre;
+    const { saneamiento1Fecha, saneamiento2Fecha, clearMarked } = req.body || {};
+    const updated = await dataAdapter.updateCampaignSaneamientos(
+      campana,
+      {
+        saneamiento1Fecha,
+        saneamiento2Fecha,
+      },
+      { clearMarked: Boolean(clearMarked) }
+    );
+    await auditLog(req, 'MODIFICACION', 'CAMPANA', campana, {
+      saneamiento1Fecha: updated.saneamiento1Fecha,
+      saneamiento2Fecha: updated.saneamiento2Fecha,
+      clearedCount1: updated.clearedCount1,
+      clearedCount2: updated.clearedCount2,
+    });
+    res.json({ campana, ...updated });
+  } catch (error: any) {
+    const status = [400, 404, 409].includes(error?.statusCode) ? error.statusCode : 500;
+    return sendSafeError(res, error, 'Error actualizando fechas de saneamiento de la campaña', status);
+  }
+});
+
 app.put('/api/campaigns/active', async (req: AuthenticatedRequest, res) => {
   try {
     const { campana } = req.body || {};

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
-import { Animal, Stallion, Movement, Owner, Rastra } from '../../src/types/marisma';
+import { Animal, Stallion, Movement, Owner, Rastra, CampaignSaneamientoDates } from '../../src/types/marisma';
 import { escapeSpreadsheetXml } from '../../src/utils/spreadsheetSafety.js';
 import { PLANTILLA_EQUINO_BASE64, PLANTILLA_BOVINO_BASE64 } from '../templates/embeddedTemplates.js';
 
@@ -302,6 +302,7 @@ export interface GenerateBovinosOdsOptions {
   campaign: string;
   animals: Animal[];
   owners: Owner[];
+  saneamientoDates?: CampaignSaneamientoDates;
 }
 
 export class OdsExportService {
@@ -403,7 +404,7 @@ export class OdsExportService {
    * Genera el libro ODS oficial para Bovinos (1 sola hoja, réplica exacta de la plantilla oficial)
    */
   public static async generateBovinosWorkbook(options: GenerateBovinosOdsOptions): Promise<Buffer> {
-    const { campaign, animals, owners } = options;
+    const { campaign, animals, owners, saneamientoDates } = options;
 
     const templateBuffer = getBovinoTemplateBuffer();
     const zip = await JSZip.loadAsync(templateBuffer);
@@ -427,8 +428,8 @@ export class OdsExportService {
       throw new Error('Formato ODS inválido: no se encontró office:spreadsheet');
     }
 
-    // Generar la única hoja (Hoja1) idéntica a la plantilla
-    const sheetXml = OdsExportService.buildBovinosSheet(campaign, animals, owners);
+    // Generar la única hoja (Hoja1) idéntica a la plantilla (con columnas de saneamientos al final)
+    const sheetXml = OdsExportService.buildBovinosSheet(campaign, animals, owners, saneamientoDates);
 
     const newSpreadsheetXml = `${spreadsheetStartTag}\n${sheetXml}\n${spreadsheetEndTag}`;
     contentXml =
@@ -455,10 +456,17 @@ export class OdsExportService {
   /**
    * Hoja única: Censo oficial de Bovino con la estética exacta de la plantilla
    */
-  private static buildBovinosSheet(campaign: string, allAnimals: Animal[], owners: Owner[]): string {
+  private static buildBovinosSheet(
+    campaign: string,
+    allAnimals: Animal[],
+    owners: Owner[],
+    saneamientoDates?: CampaignSaneamientoDates
+  ): string {
     const bovinos = allAnimals
       .filter((a) => a.tipo === 'BOVINO' && a.campana === campaign)
       .sort((a, b) => (a.plazaNumero || '').localeCompare(b.plazaNumero || '', undefined, { numeric: true }));
+    const s1DateFormatted = formatDate(saneamientoDates?.saneamiento1Fecha || undefined);
+    const s2DateFormatted = formatDate(saneamientoDates?.saneamiento2Fecha || undefined);
 
     // Agrupar por ganadero manteniendo el orden correlativo de plazas
     const groups = new Map<string, Animal[]>();
@@ -481,6 +489,8 @@ export class OdsExportService {
     out += `  <table:table-column table:style-name="co6" table:default-cell-style-name="ce38"/>\n`;
     out += `  <table:table-column table:style-name="co7" table:default-cell-style-name="ce13"/>\n`;
     out += `  <table:table-column table:style-name="co8" table:default-cell-style-name="ce52"/>\n`;
+    out += `  <table:table-column table:style-name="co8" table:default-cell-style-name="ce52"/>\n`;
+    out += `  <table:table-column table:style-name="co8" table:default-cell-style-name="ce52"/>\n`;
 
     // Fila 1: Encabezados (Fondo amarillo institucional #ffff00)
     out += `  <table:table-row table:style-name="ro1">\n`;
@@ -493,6 +503,8 @@ export class OdsExportService {
     out += `    <table:table-cell table:style-name="ce14" office:value-type="string"><text:p>FECHA NACIMIENTO</text:p></table:table-cell>\n`;
     out += `    <table:table-cell table:style-name="ce14" office:value-type="string"><text:p>N.º CROTAL</text:p></table:table-cell>\n`;
     out += `    <table:table-cell table:style-name="ce14" office:value-type="string"><text:p>ULTIMA REVISION</text:p></table:table-cell>\n`;
+    out += `    <table:table-cell table:style-name="ce14" office:value-type="string"><text:p>1º SANEAMIENTO</text:p></table:table-cell>\n`;
+    out += `    <table:table-cell table:style-name="ce14" office:value-type="string"><text:p>2º SANEAMIENTO</text:p></table:table-cell>\n`;
     out += `  </table:table-row>\n`;
 
     let totalAnimals = 0;
@@ -518,6 +530,8 @@ export class OdsExportService {
         const birthDate = isVacant ? '' : formatDate(anim.fechaNacimiento);
         const crotal = isVacant ? '' : anim.identificacion1 || '';
         const revDate = isVacant ? '' : formatDate(anim.fechaUltimaRevision);
+        const s1Cell = !isVacant && anim.saneamiento1 ? s1DateFormatted : '';
+        const s2Cell = !isVacant && anim.saneamiento2 ? s2DateFormatted : '';
 
         out += `  <table:table-row table:style-name="ro2">\n`;
         out += `    <table:table-cell table:style-name="ce2" office:value-type="string"><text:p>${escapeXml(plazaFormatted)}</text:p></table:table-cell>\n`;
@@ -533,6 +547,8 @@ export class OdsExportService {
         out += `    <table:table-cell table:style-name="ce15" office:value-type="string"><text:p>${escapeXml(birthDate)}</text:p></table:table-cell>\n`;
         out += `    <table:table-cell table:style-name="ce15" office:value-type="string"><text:p>${escapeXml(crotal)}</text:p></table:table-cell>\n`;
         out += `    <table:table-cell table:style-name="ce45" office:value-type="string"><text:p>${escapeXml(revDate)}</text:p></table:table-cell>\n`;
+        out += `    <table:table-cell table:style-name="ce45" office:value-type="string"><text:p>${escapeXml(s1Cell)}</text:p></table:table-cell>\n`;
+        out += `    <table:table-cell table:style-name="ce45" office:value-type="string"><text:p>${escapeXml(s2Cell)}</text:p></table:table-cell>\n`;
         out += `  </table:table-row>\n`;
       });
     }
@@ -543,7 +559,7 @@ export class OdsExportService {
     out += `    <table:table-cell table:style-name="ce16" table:number-columns-repeated="4"/>\n`;
     out += `    <table:table-cell table:style-name="ce23"/>\n`;
     out += `    <table:table-cell table:style-name="ce16" table:number-columns-repeated="2"/>\n`;
-    out += `    <table:table-cell table:style-name="ce46"/>\n`;
+    out += `    <table:table-cell table:style-name="ce46" table:number-columns-repeated="3"/>\n`;
     out += `  </table:table-row>\n`;
 
     // Fila TOTAL general (fondo naranja #ff8000)

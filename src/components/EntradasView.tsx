@@ -5,6 +5,7 @@ import { dialogService } from '../services/dialogService';
 import { EntradaEditorModal } from './EntradaEditorModal';
 import { EntradaConsultaPersonaModal } from './EntradaConsultaPersonaModal';
 import { EnviandoEmailModal } from './EnviandoEmailModal';
+import { PaginationControls } from './PaginationControls';
 import {
   FileText,
   Plus,
@@ -24,8 +25,6 @@ import {
   ShieldCheck,
   AlertCircle,
   Eye,
-  ChevronLeft,
-  ChevronRight,
   X,
 } from 'lucide-react';
 
@@ -885,78 +884,15 @@ export const EntradasView: React.FC<EntradasViewProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5">
-            {!showAll && (
-              <>
-            <button
-              type="button"
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              disabled={currentPage === 1}
-              className="px-3 py-1.5 border border-gray-300 rounded-lg text-xs font-bold text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1 cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4" />
-              <span>Anterior</span>
-            </button>
-
-            <div className="flex items-center gap-1">
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => {
-                // Si hay más de 7 páginas, compactar con puntos suspensivos
-                if (
-                  totalPages > 7 &&
-                  page !== 1 &&
-                  page !== totalPages &&
-                  Math.abs(page - currentPage) > 2
-                ) {
-                  if (page === 2 || page === totalPages - 1) {
-                    return (
-                      <span key={page} className="px-1 text-gray-400 text-xs font-bold">
-                        ...
-                      </span>
-                    );
-                  }
-                  return null;
-                }
-
-                return (
-                  <button
-                    key={page}
-                    type="button"
-                    onClick={() => setCurrentPage(page)}
-                    className={`min-w-8 h-8 px-2 rounded-lg text-xs font-bold transition cursor-pointer flex items-center justify-center ${
-                      currentPage === page
-                        ? 'bg-emerald-700 text-white shadow-xs'
-                        : 'bg-gray-50 text-gray-700 hover:bg-gray-100 border border-gray-200'
-                    }`}
-                  >
-                    {page}
-                  </button>
-                );
-              })}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              disabled={currentPage === totalPages}
-              className="px-3 py-1.5 border border-gray-300 rounded-lg text-xs font-bold text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1 cursor-pointer"
-            >
-              <span>Siguiente</span>
-              <ChevronRight className="w-4 h-4" />
-            </button>
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() => setShowAll((prev) => !prev)}
-              className={`px-3 py-1.5 border rounded-lg text-xs font-bold transition cursor-pointer ${
-                showAll
-                  ? 'border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                  : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-              }`}
-            >
-              {showAll ? 'Paginar' : 'Ver todos'}
-            </button>
-          </div>
+          <PaginationControls
+            currentPage={currentPage}
+            totalPages={totalPages}
+            onPageChange={setCurrentPage}
+            showAll={showAll}
+            onToggleShowAll={() => setShowAll((prev) => !prev)}
+            showAllLabel="Ver todos"
+            paginateLabel="Paginar"
+          />
         </div>
       )}
       </div>
