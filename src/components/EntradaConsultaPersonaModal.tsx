@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   EntradaRemesa,
   EntradaPersona,
@@ -6,6 +6,12 @@ import {
   Animal,
 } from '../types/marisma';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
+import {
+  buildConsultaPrintSubject,
+  buildConsultaPrintFilters,
+  buildConsultaPrintTitle,
+} from '../utils/entradaConsultaPrint';
+import { HinojosLogo } from './HinojosLogo';
 import {
   X,
   Search,
@@ -220,7 +226,52 @@ export const EntradaConsultaPersonaModal: React.FC<EntradaConsultaPersonaModalPr
     };
   }, [accesosEncontrados]);
 
+  const printSubject = useMemo(
+    () =>
+      buildConsultaPrintSubject(
+        selectedOwner,
+        searchQuery,
+        accesosEncontrados.map((item) => item.persona)
+      ),
+    [selectedOwner, searchQuery, accesosEncontrados]
+  );
+
+  const printFilters = useMemo(
+    () =>
+      buildConsultaPrintFilters({
+        fechaDesde,
+        fechaHasta,
+        filtroFaena,
+        filtroRol,
+        incluirBorradores,
+        activeCampaign,
+      }),
+    [fechaDesde, fechaHasta, filtroFaena, filtroRol, incluirBorradores, activeCampaign]
+  );
+
+  const previousTitleRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (previousTitleRef.current !== null) {
+        document.title = previousTitleRef.current;
+        previousTitleRef.current = null;
+      }
+    };
+  }, []);
+
   const handlePrint = () => {
+    previousTitleRef.current = document.title;
+    document.title = buildConsultaPrintTitle(printSubject, activeCampaign);
+
+    const restoreTitle = () => {
+      if (previousTitleRef.current !== null) {
+        document.title = previousTitleRef.current;
+        previousTitleRef.current = null;
+      }
+    };
+
+    window.addEventListener('afterprint', restoreTitle, { once: true });
     window.print();
   };
 
@@ -251,18 +302,97 @@ export const EntradaConsultaPersonaModal: React.FC<EntradaConsultaPersonaModalPr
         </div>
 
         {/* Cuerpo del Modal */}
-        <div className="p-4 sm:p-6 overflow-y-auto space-y-5 flex-1">
+        <div className="p-4 sm:p-6 overflow-y-auto space-y-5 flex-1 print:p-0 print:space-y-3">
           {/* Cabecera Membretada para Imprimir (solo visible en print) */}
-          <div className="hidden print:block text-center border-b pb-4 mb-4">
-            <h1 className="text-lg font-black uppercase text-gray-900">
-              AYUNTAMIENTO DE HINOJOS
-            </h1>
-            <h2 className="text-base font-bold mt-2 text-gray-900 underline">
-              INFORME OFICIAL DE AUTORIZACIONES DE ACCESO A LA MARISMA
-            </h2>
-            <p className="text-xs text-gray-500 mt-1">
-              Fecha de emisión: {new Date().toLocaleDateString('es-ES', { dateStyle: 'long' })} · Campaña: {activeCampaign}
-            </p>
+          <div className="hidden print:block mb-4">
+            <div className="border-b-2 border-emerald-900 pb-3 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <HinojosLogo className="w-12 h-12" />
+                <div className="text-left">
+                  <h1 className="text-lg font-black uppercase tracking-tight text-gray-900">
+                    AYUNTAMIENTO DE HINOJOS
+                  </h1>
+                  <h2 className="text-[11px] font-bold uppercase text-emerald-900 mt-0.5">
+                    INFORME OFICIAL DE AUTORIZACIONES DE ACCESO A LA MARISMA
+                  </h2>
+                </div>
+              </div>
+              <div className="text-right shrink-0">
+                <span className="inline-block bg-emerald-900 text-white text-[11px] font-bold px-2.5 py-0.5 rounded">
+                  Campaña {activeCampaign}
+                </span>
+                <p className="text-[11px] text-gray-600 mt-1">
+                  Fecha de emisión: {new Date().toLocaleDateString('es-ES', { dateStyle: 'long' })}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-3 border-2 border-emerald-800/80 bg-emerald-50/40 rounded-xl p-3.5 text-left">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-900">
+                {printSubject.esBusquedaLibreMultiple
+                  ? 'Búsqueda de personas consultadas'
+                  : 'Ganadero / Persona consultada'}
+              </p>
+              <p className="text-lg font-black text-gray-950 uppercase tracking-tight mt-0.5">
+                {printSubject.nombre}
+              </p>
+
+              {printSubject.esBusquedaLibreMultiple &&
+                printSubject.personasCoincidentes.length > 0 && (
+                  <p className="text-[11px] text-gray-800 mt-1">
+                    <span className="font-bold">Personas coincidentes:</span>{' '}
+                    {printSubject.personasCoincidentes.join(' · ')}
+                  </p>
+                )}
+
+              {(printSubject.dni ||
+                printSubject.telefono ||
+                printSubject.codigoRega ||
+                printSubject.asociacion) && (
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-gray-800">
+                  {printSubject.dni && (
+                    <span>
+                      <span className="font-bold">DNI/NIF:</span>{' '}
+                      <span className="font-mono">{printSubject.dni}</span>
+                    </span>
+                  )}
+                  {printSubject.telefono && (
+                    <span>
+                      <span className="font-bold">Teléfono:</span>{' '}
+                      <span className="font-mono">{printSubject.telefono}</span>
+                    </span>
+                  )}
+                  {printSubject.codigoRega && (
+                    <span>
+                      <span className="font-bold">REGA:</span>{' '}
+                      <span className="font-mono">{printSubject.codigoRega}</span>
+                    </span>
+                  )}
+                  {printSubject.asociacion && (
+                    <span>
+                      <span className="font-bold">Asociación:</span> {printSubject.asociacion}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              <div className="mt-2 pt-2 border-t border-emerald-200 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-gray-700">
+                <span>
+                  <span className="font-bold text-gray-900">Periodo:</span>{' '}
+                  {printFilters.periodoTexto}
+                </span>
+                <span>
+                  <span className="font-bold text-gray-900">Faena:</span> {printFilters.faenaTexto}
+                </span>
+                <span>
+                  <span className="font-bold text-gray-900">Rol:</span> {printFilters.rolTexto}
+                </span>
+                <span>
+                  <span className="font-bold text-gray-900">Alcance:</span>{' '}
+                  {printFilters.alcanceTexto}
+                </span>
+              </div>
+            </div>
           </div>
 
           {/* Bloque de Selección de Ganadero y Filtros */}
@@ -462,7 +592,7 @@ export const EntradaConsultaPersonaModal: React.FC<EntradaConsultaPersonaModalPr
           {/* Tarjeta Resumen Ejecutivo para Superiores */}
           {accesosEncontrados.length > 0 ? (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 print:grid-cols-4 gap-3 print:gap-2">
                 <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl flex flex-col justify-between">
                   <span className="text-[10px] font-bold text-emerald-800 uppercase block min-h-[28px] leading-tight">
                     Total Entradas Autorizadas
@@ -532,7 +662,7 @@ export const EntradaConsultaPersonaModal: React.FC<EntradaConsultaPersonaModalPr
               </div>
 
               {/* Tabla Detallada Cronológica de Accesos */}
-              <div className="border border-gray-200 rounded-xl overflow-hidden print:border print:border-gray-300 print:rounded-lg shadow-2xs print:shadow-none">
+              <div className="border border-gray-200 rounded-xl overflow-hidden print:overflow-visible print-allow-break print:border print:border-gray-300 print:rounded-lg shadow-2xs print:shadow-none">
                 <div className="bg-gray-100 p-2.5 border-b border-gray-200 font-bold text-xs text-gray-800 flex items-center justify-between">
                   <span>Detalle Cronológico de Entradas Autorizadas</span>
                   <span className="text-[11px] text-gray-500 font-normal">
@@ -540,8 +670,8 @@ export const EntradaConsultaPersonaModal: React.FC<EntradaConsultaPersonaModalPr
                   </span>
                 </div>
 
-                <div className="overflow-x-auto print:overflow-hidden">
-                  <table className="w-full text-xs text-left print:text-[10px] print:table-fixed">
+                <div className="overflow-x-auto print:overflow-visible">
+                  <table className="w-full text-xs text-left print:text-[10px] print:table-fixed print-allow-break">
                     <thead className="bg-gray-50 text-gray-600 text-[11px] border-b border-gray-200">
                       <tr>
                         <th className="p-2.5 print:py-2 print:px-1.5 print:w-[22%]">Fecha y Día</th>
@@ -568,6 +698,11 @@ export const EntradaConsultaPersonaModal: React.FC<EntradaConsultaPersonaModalPr
                               </span>
                             </td>
                             <td className="p-2.5 print:py-2 print:px-1.5 align-middle break-words">
+                              {printSubject.esBusquedaLibreMultiple && (
+                                <span className="block font-bold text-gray-900 mb-0.5">
+                                  {p.nombreApellidos}
+                                </span>
+                              )}
                               {p.esTitular ? (
                                 <span className="text-[10px] print:text-[9px] font-black uppercase px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 inline-block">
                                   Titular Conductor

@@ -1414,7 +1414,7 @@ export default function App() {
       <main
         id="main-content"
         tabIndex={-1}
-        className={`flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-6 sm:py-8 focus:outline-none ${isDetailModalOpen ? 'print:hidden' : ''}`}
+        className={`flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-6 sm:py-8 print:p-0 print:max-w-none focus:outline-none ${isDetailModalOpen ? 'print:hidden' : ''}`}
       >
         <Suspense fallback={<TabLoadingFallback />}>
         {/* TAB: EQUINO */}

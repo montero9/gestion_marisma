@@ -68,5 +68,14 @@
     break-inside: avoid;
     page-break-inside: avoid;
   }
+
+  .print-allow-break {
+    break-inside: auto !important;
+    page-break-inside: auto !important;
+  }
+
+  thead {
+    display: table-header-group;
+  }
 }
 
