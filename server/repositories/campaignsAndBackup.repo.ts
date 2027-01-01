@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { supabase } from '../supabaseClient.js';
 import type {
   Animal,
@@ -30,6 +31,10 @@ import { stallionsRepo } from './stallions.repo.js';
 import { movementsRepo } from './movements.repo.js';
 import { auditRepo } from './audit.repo.js';
 import { entradasRepo } from './entradas.repo.js';
+import {
+  sortStallionsForMigration,
+  formatStallionMigrationCode,
+} from '../../src/utils/campaignMigration.js';
 
 export const campaignsAndBackupRepo = {
   async createCampaignWithMigration(params: {
@@ -37,16 +42,24 @@ export const campaignsAndBackupRepo = {
     cloneFromCampaign?: string;
     selectedOwners?: Owner[];
     selectedAnimals?: any[];
+    selectedStallions?: any[];
     setActiveImmediately?: boolean;
   }) {
-    const { nombre, cloneFromCampaign, selectedOwners, selectedAnimals, setActiveImmediately } = params;
+    const {
+      nombre,
+      cloneFromCampaign,
+      selectedOwners,
+      selectedAnimals,
+      selectedStallions,
+      setActiveImmediately,
+    } = params;
     const nowIso = new Date().toISOString();
 
     // 1. Preparar propietarios / ganaderos (respetando array vacío explícito)
     let ownersToInsert: any[] = [];
     const ownerIdByUpperName = new Map<string, string>();
     const mapOwnerForInsert = (ow: Owner) => {
-      const id = `own-${Date.now()}-${Math.round(Math.random() * 1000000)}`;
+      const id = `own-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
       const cleanName = toUpperClean(ow.nombreCompleto);
       if (cleanName && !ownerIdByUpperName.has(cleanName)) {
         ownerIdByUpperName.set(cleanName, id);
@@ -73,7 +86,64 @@ export const campaignsAndBackupRepo = {
       ownersToInsert = sourceOwners.map(mapOwnerForInsert);
     }
 
-    // 2. Preparar animales y sementales (respetando array vacío explícito)
+    // 2. Preparar sementales explícitos (respetando array vacío explícito)
+    let stallionsToProcess: any[] = [];
+    if (Array.isArray(selectedStallions)) {
+      stallionsToProcess = selectedStallions;
+    } else if (cloneFromCampaign) {
+      stallionsToProcess = await stallionsRepo.getStallions(cloneFromCampaign);
+    }
+
+    const stallionsToInsert: any[] = [];
+    const insertedStallionChips = new Set<string>();
+    let nextEquinoStallion = 1;
+    let nextBovinoStallion = 1;
+
+    const parseStallionDocsJson = (rawDocs: unknown): string => {
+      if (typeof rawDocs === 'string') {
+        try {
+          return JSON.stringify(sanitizeAnimalDocuments(JSON.parse(rawDocs)));
+        } catch {
+          return JSON.stringify([]);
+        }
+      }
+      return JSON.stringify(sanitizeAnimalDocuments(rawDocs));
+    };
+
+    if (stallionsToProcess.length > 0) {
+      const sortedStallions = sortStallionsForMigration(stallionsToProcess);
+      for (const st of sortedStallions) {
+        const stTipo: 'EQUINO' | 'BOVINO' = st.tipo === 'BOVINO' ? 'BOVINO' : 'EQUINO';
+        const stIndex = stTipo === 'BOVINO' ? nextBovinoStallion++ : nextEquinoStallion++;
+        const targetCode = formatStallionMigrationCode(stTipo, stIndex);
+        const propUpper = toUpperClean(st.propietario);
+        const chipUpper = toUpperClean(st.identificacionChip ?? st.identificacion_chip);
+        if (chipUpper) insertedStallionChips.add(chipUpper);
+
+        stallionsToInsert.push({
+          id: `stl-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`,
+          campana: nombre,
+          tipo: stTipo,
+          nombre: toUpperClean(st.nombre),
+          plaza_numero: targetCode,
+          identificacion_chip: chipUpper,
+          ueln: toUpperClean(st.ueln),
+          propietario: propUpper,
+          owner_id: ownerIdByUpperName.get(propUpper) || null,
+          fecha_nacimiento: toUpperClean(st.fechaNacimiento ?? st.fecha_nacimiento),
+          capa: normalizeCapa(st.capa),
+          estado_aprobacion: st.estadoAprobacion || st.estado_aprobacion || 'AUTORIZADO',
+          estado_presencia: (st.estadoPresencia || st.estado_presencia) === 'FUERA' ? 'FUERA' : 'DENTRO',
+          numero_yeguas_cubiertas: 0,
+          zona_marisma: toUpperClean(st.zonaMarisma ?? st.zona_marisma),
+          observaciones: toUpperClean(st.observaciones),
+          documentos_json: parseStallionDocsJson(st.documentos ?? st.documentos_json),
+          anotaciones_json: JSON.stringify([]),
+        });
+      }
+    }
+
+    // 3. Preparar animales (respetando array vacío explícito)
     let animalsToProcess: any[] = [];
     if (Array.isArray(selectedAnimals)) {
       animalsToProcess = selectedAnimals;
@@ -82,7 +152,6 @@ export const campaignsAndBackupRepo = {
     }
 
     const animalsToInsert: any[] = [];
-    const stallionsToInsert: any[] = [];
 
     if (animalsToProcess.length > 0) {
       // Ordenación según criterios oficiales municipales:
@@ -105,7 +174,7 @@ export const campaignsAndBackupRepo = {
       let nextBovinoPlaza = 1;
 
       for (const an of sortedAnimals) {
-        const newId = `anm-${Date.now()}-${Math.round(Math.random() * 10000000)}`;
+        const newId = `anm-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
         const prefix = an.tipo === 'BOVINO' ? 'HIN' : 'HI';
         const plazaIndex = an.tipo === 'BOVINO' ? nextBovinoPlaza++ : nextEquinoPlaza++;
         const targetPlaza = `${prefix}${String(plazaIndex).padStart(3, '0')}`;
@@ -151,19 +220,27 @@ export const campaignsAndBackupRepo = {
           actualizado_en: nowIso,
         });
 
-        if (an.esSemental) {
+        // Compatibilidad legacy: solo si un animal tenía la casilla antigua es_semental
+        // y su microchip no se incluyó ya desde la tabla stallions
+        const legacyChip = toUpperClean(an.identificacion1);
+        if (an.esSemental && (!legacyChip || !insertedStallionChips.has(legacyChip))) {
+          const legacyTipo: 'EQUINO' | 'BOVINO' = an.tipo === 'BOVINO' ? 'BOVINO' : 'EQUINO';
+          const legacyIndex = legacyTipo === 'BOVINO' ? nextBovinoStallion++ : nextEquinoStallion++;
+          const legacyCode = formatStallionMigrationCode(legacyTipo, legacyIndex);
+          if (legacyChip) insertedStallionChips.add(legacyChip);
+
           stallionsToInsert.push({
-            id: `stl-${Date.now()}-${Math.round(Math.random() * 1000000)}`,
+            id: `stl-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`,
             campana: nombre,
-            tipo: an.tipo,
-            nombre: an.nombreAnimal || 'SEMENTAL',
-            plaza_numero: targetPlaza,
-            identificacion_chip: an.identificacion1 || '',
-            ueln: an.identificacion2 || '',
-            propietario: an.propietario,
+            tipo: legacyTipo,
+            nombre: toUpperClean(an.nombreAnimal),
+            plaza_numero: legacyCode,
+            identificacion_chip: legacyChip,
+            ueln: toUpperClean(an.identificacion2),
+            propietario: toUpperClean(an.propietario),
             owner_id: linkedOwnerId,
-            fecha_nacimiento: an.fechaNacimiento || '',
-            capa: an.capa || '',
+            fecha_nacimiento: toUpperClean(an.fechaNacimiento),
+            capa: normalizeCapa(an.capa),
             estado_aprobacion: 'AUTORIZADO',
             estado_presencia: 'DENTRO',
             numero_yeguas_cubiertas: 0,
@@ -176,7 +253,7 @@ export const campaignsAndBackupRepo = {
       }
     }
 
-    // 3. Ejecutar creación + traspaso en una sola transacción SQL (todo o nada)
+    // 4. Ejecutar creación + traspaso en una sola transacción SQL (todo o nada)
     const { data: rpcRes, error: rpcErr } = await supabase.rpc('rpc_create_campaign_with_migration', {
       p_nombre: nombre,
       p_activa: setActiveImmediately !== false ? 1 : 0,
@@ -192,6 +269,7 @@ export const campaignsAndBackupRepo = {
       activeCampaign: nombre,
       ownersCount: Number(rpcRes?.ownersCount ?? ownersToInsert.length),
       animalsCount: Number(rpcRes?.animalsCount ?? animalsToInsert.length),
+      stallionsCount: Number(rpcRes?.stallionsCount ?? stallionsToInsert.length),
     };
   },
 
@@ -241,6 +319,55 @@ export const campaignsAndBackupRepo = {
     return {
       deleted: Boolean(rpcRes?.deleted ?? true),
       nuevaCampanaActiva: rpcRes?.nuevaCampanaActiva || null,
+    };
+  },
+
+  async renameCampaign(oldName: string, newName: string) {
+    const cleanOld = String(oldName || '').trim();
+    const cleanNew = String(newName || '').trim();
+    if (!cleanOld || !cleanNew) {
+      const err: any = new Error('El nombre actual y el nuevo nombre de la campaña son obligatorios.');
+      err.statusCode = 400;
+      throw err;
+    }
+    if (cleanOld === cleanNew) {
+      const err: any = new Error('El nuevo nombre de la campaña debe ser distinto al actual.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const oldShort = cleanOld.replace(/\b20(\d{2})\b/g, '$1');
+    const newShort = cleanNew.replace(/\b20(\d{2})\b/g, '$1');
+
+    const { data: rpcRes, error: rpcErr } = await supabase.rpc('rpc_rename_campaign', {
+      p_old_name: cleanOld,
+      p_new_name: cleanNew,
+      p_old_short: oldShort,
+      p_new_short: newShort,
+    });
+
+    if (rpcErr) {
+      const msg = String(rpcErr.message || '');
+      const mappedErr: any = new Error(
+        msg
+          .replace(/^CAMPANA_NO_ENCONTRADA:\s*/i, '')
+          .replace(/^CAMPANA_DUPLICADA:\s*/i, '') || 'Error renombrando la campaña.'
+      );
+      if (msg.includes('CAMPANA_NO_ENCONTRADA')) mappedErr.statusCode = 404;
+      else if (msg.includes('CAMPANA_DUPLICADA')) mappedErr.statusCode = 409;
+      throw mappedErr;
+    }
+
+    return {
+      oldName: cleanOld,
+      nuevoNombre: cleanNew,
+      ownersUpdated: Number(rpcRes?.ownersUpdated ?? 0),
+      animalsUpdated: Number(rpcRes?.animalsUpdated ?? 0),
+      stallionsUpdated: Number(rpcRes?.stallionsUpdated ?? 0),
+      movementsUpdated: Number(rpcRes?.movementsUpdated ?? 0),
+      entradasUpdated: Number(rpcRes?.entradasUpdated ?? 0),
+      usersUpdated: Number(rpcRes?.usersUpdated ?? 0),
+      settingsUpdated: Number(rpcRes?.settingsUpdated ?? 0),
     };
   },
 

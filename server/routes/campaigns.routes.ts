@@ -15,7 +15,14 @@ app.get('/api/campaigns', async (_req, res) => {
 
 app.post('/api/campaigns', async (req: AuthenticatedRequest, res) => {
   try {
-    const { nombre, cloneFromCampaign, selectedOwners, selectedAnimals, setActiveImmediately } = req.body || {};
+    const {
+      nombre,
+      cloneFromCampaign,
+      selectedOwners,
+      selectedAnimals,
+      selectedStallions,
+      setActiveImmediately,
+    } = req.body || {};
     if (typeof nombre !== 'string' || !nombre.trim()) {
       return res.status(400).json({ error: 'El nombre es obligatorio' });
     }
@@ -25,6 +32,7 @@ app.post('/api/campaigns', async (req: AuthenticatedRequest, res) => {
       cloneFromCampaign,
       selectedOwners,
       selectedAnimals,
+      selectedStallions,
       setActiveImmediately,
     });
 
@@ -32,6 +40,7 @@ app.post('/api/campaigns', async (req: AuthenticatedRequest, res) => {
       origen: cloneFromCampaign || 'Nueva desde cero',
       totalAnimales: result.animalsCount,
       totalPropietarios: result.ownersCount,
+      totalSementales: result.stallionsCount,
     });
 
     res.status(201).json(result);
@@ -93,6 +102,30 @@ app.put('/api/campaigns/active', async (req: AuthenticatedRequest, res) => {
     res.json({ success: true, activeCampaign: cleanCampana });
   } catch (error: any) {
     return sendSafeError(res, error, 'Error actualizando la campaña activa');
+  }
+});
+
+app.put('/api/campaigns/:nombre', async (req: AuthenticatedRequest, res) => {
+  try {
+    const { nuevoNombre } = req.body || {};
+    if (typeof nuevoNombre !== 'string' || !nuevoNombre.trim()) {
+      return res.status(400).json({ error: 'El nuevo nombre de la campaña es obligatorio.' });
+    }
+    const result = await dataAdapter.renameCampaign(req.params.nombre, nuevoNombre);
+    await auditLog(req, 'RENOMBRAR_CAMPANA', 'CAMPANA', result.nuevoNombre, {
+      nombreAnterior: result.oldName,
+      nombreNuevo: result.nuevoNombre,
+      propietariosActualizados: result.ownersUpdated,
+      animalesActualizados: result.animalsUpdated,
+      sementalesActualizados: result.stallionsUpdated,
+      movimientosActualizados: result.movementsUpdated,
+      entradasActualizadas: result.entradasUpdated,
+      usuariosActualizados: result.usersUpdated,
+    });
+    res.json({ success: true, ...result });
+  } catch (error: any) {
+    const status = [400, 404, 409].includes(error?.statusCode) ? error.statusCode : 500;
+    return sendSafeError(res, error, 'Error renombrando la campaña', status);
   }
 });
 

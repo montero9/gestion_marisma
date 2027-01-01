@@ -450,12 +450,20 @@ export const ApiService = {
     cloneFromCampaign?: string,
     selectedOwners?: Owner[],
     selectedAnimals?: any[],
-    setActiveImmediately: boolean = true
+    setActiveImmediately: boolean = true,
+    selectedStallions?: any[]
   ): Promise<{ success: boolean; activeCampaign: string }> {
     return apiClient.request('/api/campaigns', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nombre, cloneFromCampaign, selectedOwners, selectedAnimals, setActiveImmediately }),
+      body: JSON.stringify({
+        nombre,
+        cloneFromCampaign,
+        selectedOwners,
+        selectedAnimals,
+        selectedStallions,
+        setActiveImmediately,
+      }),
     });
   },
 
@@ -580,19 +588,6 @@ export const ApiService = {
     try {
       localStorage.removeItem(CURRENT_USER_KEY);
     } catch {}
-  },
-
-  // 9. Backup y Restauración
-  async exportBackup(): Promise<any> {
-    return apiClient.request('/api/backup');
-  },
-
-  async restoreBackup(backupData: any): Promise<{ success: boolean; message: string }> {
-    return apiClient.request('/api/backup/restore', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(backupData),
-    });
   },
 
   // 10. Exportación de Libro ODS Maestro para Equinos (4 hojas con formato oficial)

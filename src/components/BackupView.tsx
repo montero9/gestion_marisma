@@ -11,7 +11,6 @@ import {
   CheckCircle2,
   Calendar,
   Layers,
-  FileText,
   Clock,
   ShieldAlert,
 } from 'lucide-react';
@@ -53,10 +52,6 @@ export const BackupView: React.FC<BackupViewProps> = ({ onReloadAllData, onNotif
   const [selectedFileForRestore, setSelectedFileForRestore] = useState<File | null>(null);
   const [isConfirmRestoreOpen, setIsConfirmRestoreOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // Copia JSON secundaria legacy
-  const [isExportingJson, setIsExportingJson] = useState(false);
-  const jsonFileInputRef = useRef<HTMLInputElement>(null);
 
   const fetchStats = async () => {
     setIsLoadingStats(true);
@@ -143,74 +138,6 @@ export const BackupView: React.FC<BackupViewProps> = ({ onReloadAllData, onNotif
       setSelectedFileForRestore(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
-  };
-
-  // Exportar JSON secundario
-  const handleExportJson = async () => {
-    setIsExportingJson(true);
-    try {
-      const data = await ApiService.exportBackup();
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `backup_marisma_hinojos_${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      setFeedbackMsg({ text: 'Respaldo JSON descargado correctamente.', type: 'success' });
-    } catch (err: any) {
-      setFeedbackMsg({ text: `Error al exportar JSON: ${err.message}`, type: 'error' });
-    } finally {
-      setIsExportingJson(false);
-    }
-  };
-
-  // Restaurar JSON secundario
-  const handleRestoreJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (!file.name.toLowerCase().endsWith('.json')) {
-      dialogService.showWarning('El archivo debe ser un archivo de texto en formato .JSON', 'Formato Inválido');
-      if (jsonFileInputRef.current) jsonFileInputRef.current.value = '';
-      return;
-    }
-
-    const confirmed = await dialogService.confirm({
-      title: 'Restaurar Copia de Seguridad',
-      message: '¿Está seguro de restaurar desde este archivo JSON?\n\nLos registros actuales de la base de datos municipal serán reemplazados por los datos contenidos en el archivo.',
-      isDestructive: true,
-      confirmText: 'Restaurar Datos',
-    });
-
-    if (!confirmed) {
-      if (jsonFileInputRef.current) jsonFileInputRef.current.value = '';
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = async () => {
-      setFeedbackMsg({ text: 'Restaurando base de datos desde archivo JSON...', type: 'info' });
-      try {
-        const parsed = JSON.parse(reader.result as string);
-        await ApiService.restoreBackup(parsed);
-        setFeedbackMsg({ text: 'Copia de seguridad (.JSON) restaurada correctamente.', type: 'success' });
-        if (onNotify) onNotify('Copia de seguridad (.JSON) restaurada correctamente.');
-        await fetchStats();
-        onReloadAllData();
-      } catch (err: any) {
-        console.error('Error restaurando backup JSON:', err);
-        setFeedbackMsg({
-          text: `Error al restaurar JSON: ${err.message || 'Formato de archivo inválido'}`,
-          type: 'error',
-        });
-      } finally {
-        if (jsonFileInputRef.current) jsonFileInputRef.current.value = '';
-      }
-    };
-    reader.readAsText(file);
   };
 
   return (
@@ -430,47 +357,6 @@ export const BackupView: React.FC<BackupViewProps> = ({ onReloadAllData, onNotif
           </div>
         </div>
       )}
-
-      {/* Sección Secundaria: Respaldo JSON */}
-      <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-start sm:items-center gap-3.5">
-          <div className="p-2.5 bg-gray-100 text-gray-700 rounded-xl border border-gray-200 shrink-0">
-            <FileText className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-sm sm:text-base font-bold text-gray-900">
-              Respaldo Secundario en Formato JSON
-            </h2>
-            <p className="text-xs text-gray-500 mt-0.5 leading-relaxed">
-              Herramientas de respaldo en formato JSON para transferencias rápidas o migraciones externas.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={handleExportJson}
-            disabled={isExportingJson}
-            className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gray-900 hover:bg-black text-white text-xs font-bold rounded-xl transition shadow-xs cursor-pointer disabled:opacity-50 whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>{isExportingJson ? 'Exportando...' : 'Descargar JSON'}</span>
-          </button>
-
-          <label className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 text-xs font-bold rounded-xl transition cursor-pointer shadow-xs whitespace-nowrap">
-            <Upload className="w-3.5 h-3.5 text-emerald-700" />
-            <span>Restaurar desde JSON</span>
-            <input
-              type="file"
-              accept=".json"
-              ref={jsonFileInputRef}
-              onChange={handleRestoreJson}
-              className="hidden"
-            />
-          </label>
-        </div>
-      </div>
     </div>
   );
 };

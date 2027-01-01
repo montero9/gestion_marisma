@@ -125,6 +125,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const [editingCampaign, setEditingCampaign] = useState<string | null>(null);
   const [editingCampaignNewName, setEditingCampaignNewName] = useState('');
+  const [isRenamingCampaign, setIsRenamingCampaign] = useState(false);
   const [editingSanCampaign, setEditingSanCampaign] = useState<string | null>(null);
   const [draftSan1, setDraftSan1] = useState('');
   const [draftSan2, setDraftSan2] = useState('');
@@ -161,27 +162,58 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleSaveEditCampaign = async () => {
-    if (!editingCampaign || !editingCampaignNewName.trim() || !onUpdateCampaign) return;
+    if (!editingCampaign || !editingCampaignNewName.trim() || !onUpdateCampaign || isRenamingCampaign) return;
+    const oldName = editingCampaign;
     const clean = editingCampaignNewName.trim();
-    if (clean === editingCampaign) {
+    if (clean === oldName) {
       setEditingCampaign(null);
       return;
     }
-    onUpdateCampaign(editingCampaign, clean);
-    setEditingCampaign(null);
+    if (campaigns.some((c) => c.toLowerCase() === clean.toLowerCase() && c !== oldName)) {
+      dialogService.showWarning(
+        `Ya existe otra campaña llamada "${clean}". Elige un nombre distinto.`,
+        'Campaña Duplicada'
+      );
+      return;
+    }
+
+    const confirmed = await dialogService.confirm({
+      title: 'Renombrar Campaña',
+      message:
+        `¿Confirmas cambiar el nombre de la campaña "${oldName}" a "${clean}"?\n\n` +
+        `Se actualizarán automáticamente todos los animales, propietarios, sementales, movimientos, permisos de entrada, usuarios, ajustes y exportaciones asociadas a esta campaña.`,
+      confirmText: 'Sí, Renombrar Campaña',
+      cancelText: 'Cancelar',
+    });
+    if (!confirmed) return;
+
+    setIsRenamingCampaign(true);
+    try {
+      await onUpdateCampaign(oldName, clean);
+      if (statsCampaign === oldName) {
+        setStatsCampaign(clean);
+      }
+      setEditingCampaign(null);
+    } finally {
+      setIsRenamingCampaign(false);
+    }
   };
 
   const handleDeleteCampaignPrompt = async (camp: string) => {
     if (!onDeleteCampaign) return;
+    const countOwners = owners.filter((o) => o.campana === camp).length;
     const countAnimals = animals.filter((a) => a.campana === camp).length;
     const countStallions = stallions.filter((s) => s.campana === camp).length;
 
     const confirmMsg =
       `¿Está completamente seguro de eliminar la campaña "${camp}"?\n\n` +
       `Al eliminar esta campaña, se BORRARÁN PERMANENTEMENTE de la base de datos:\n` +
+      `• ${countOwners} propietarios / ganaderos de esta campaña\n` +
       `• ${countAnimals} animales censados/plazas de esta campaña\n` +
       `• ${countStallions} sementales autorizados\n` +
-      `• Todos los movimientos históricos asociados a estos animales\n\n` +
+      `• Todos los movimientos históricos asociados a estos animales\n` +
+      `• Todas las remesas de Permisos de Entrada a Doñana de esta campaña (personas y animales)\n` +
+      `• Los documentos adjuntos exclusivos de esta campaña (no compartidos con otras)\n\n` +
       `¿Desea proceder con la eliminación definitiva?`;
 
     const confirmed = await dialogService.confirm({
@@ -352,10 +384,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       .sort((a, b) => b[1].totalPlazas - a[1].totalPlazas)
       .slice(0, 10);
 
-    // Movements
-    const entradas = movements.filter((m) => m.tipoMovimiento === 'ENTRADA').length;
-    const salidas = movements.filter((m) => m.tipoMovimiento === 'SALIDA').length;
-
     // Official Identification & Documents
     const occupiedAnimals = campaignAnimals.filter(
       (a) => !a.esPlazaVacante && a.estadoPresencia !== 'PLAZA_VACANTE'
@@ -407,14 +435,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       revisionesAlDia,
       sortedCapas,
       sortedGanaderos,
-      entradas,
-      salidas,
       withChip,
       withUeln,
       totalDocs,
       totalAnnotations,
     };
-  }, [campaignAnimals, stallions, statsCampaign, movements]);
+  }, [campaignAnimals, stallions, statsCampaign]);
 
   // Association Breakdown: Equinos, Bovinos, Plazas Ocupadas/Libres y Rastras por asociación
   const associationStats = useMemo(() => {
@@ -525,6 +551,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       totalOcupadas: stats.plazasOcupadas,
       totalLibres: stats.plazasLibres,
       totalRastras: stats.rastrasTotal,
+      totalGanaderos: campaignOwners.length,
       totalCenso,
     };
   }, [campaignAnimals, owners, statsCampaign, associations, stats.plazasEquinas, stats.plazasBovinas, stats.plazasOcupadas, stats.plazasLibres, stats.rastrasTotal]);
@@ -1054,7 +1081,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       ---
                     </td>
                     <td className="py-2.5 px-3 text-center font-mono">
-                      {owners.length} Ganaderos
+                      {associationStats.totalGanaderos} Ganaderos
                     </td>
                     <td className="py-2.5 px-3 text-center font-mono text-amber-200">
                       🐎 {associationStats.totalEquinos}
@@ -1215,18 +1242,32 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             type="text"
                             value={editingCampaignNewName}
                             onChange={(e) => setEditingCampaignNewName(e.target.value)}
-                            className="text-xs px-2 py-1 border border-emerald-500 rounded font-mono bg-white flex-1"
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleSaveEditCampaign();
+                              } else if (e.key === 'Escape') {
+                                setEditingCampaign(null);
+                              }
+                            }}
+                            disabled={isRenamingCampaign}
+                            className="text-xs px-2 py-1 border border-emerald-500 rounded font-mono bg-white flex-1 disabled:opacity-60"
                             autoFocus
                           />
                           <button
+                            type="button"
                             onClick={handleSaveEditCampaign}
-                            className="px-2 py-1 bg-emerald-600 text-white rounded text-xs font-bold hover:bg-emerald-700 cursor-pointer"
+                            disabled={isRenamingCampaign}
+                            className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-600 text-white rounded text-xs font-bold hover:bg-emerald-700 cursor-pointer disabled:opacity-60"
                           >
-                            Guardar
+                            {isRenamingCampaign && <Loader2 className="w-3 h-3 animate-spin" />}
+                            <span>Guardar</span>
                           </button>
                           <button
+                            type="button"
                             onClick={() => setEditingCampaign(null)}
-                            className="px-2 py-1 bg-gray-200 text-gray-700 rounded text-xs hover:bg-gray-300 cursor-pointer"
+                            disabled={isRenamingCampaign}
+                            className="px-2 py-1 bg-gray-200 text-gray-700 rounded text-xs hover:bg-gray-300 cursor-pointer disabled:opacity-60"
                           >
                             Cancelar
                           </button>

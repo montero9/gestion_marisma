@@ -5,6 +5,28 @@ import type { Animal, Movement, Stallion } from '../../src/types/marisma.js';
 import type { AuthenticatedRequest } from '../auth.js';
 import { auditLog, sendSafeError } from '../utils/routeHelpers.js';
 
+export function filterMovementsForTargetInCampaign(
+  movements: Movement[],
+  params: { targetId: string; targetCampana?: string; chip?: string }
+): Movement[] {
+  const cleanCampana = (params.targetCampana || '').trim();
+  const cleanChip = (params.chip || '').trim().toUpperCase();
+
+  return movements
+    .filter((m) => {
+      if (cleanCampana && m.campana && m.campana.trim() !== cleanCampana) return false;
+      if (m.animalId === params.targetId) return true;
+      if (cleanChip && m.identificacion1 && m.identificacion1.trim().toUpperCase() === cleanChip) return true;
+      return false;
+    })
+    .sort((a, b) => {
+      const dateA = new Date(a.fecha).getTime();
+      const dateB = new Date(b.fecha).getTime();
+      if (dateB !== dateA) return dateB - dateA;
+      return (b.id || '').localeCompare(a.id || '');
+    });
+}
+
 export function registerMovementsRoutes(app: Express) {
 app.get('/api/movements', async (req, res) => {
   try {
@@ -29,26 +51,22 @@ async function resolveMovementTarget(id: string): Promise<MovementTarget | null>
 }
 
 async function getTargetMovementsSorted(target: MovementTarget): Promise<Movement[]> {
-  const allMovements = await dataAdapter.getMovements();
   const targetId = target.kind === 'ANIMAL' ? target.animal.id : target.stallion.id;
+  const targetCampana = (
+    target.kind === 'ANIMAL' ? target.animal.campana : target.stallion.campana || ''
+  ).trim();
   const chip = (
     target.kind === 'ANIMAL' ? target.animal.identificacion1 : target.stallion.identificacionChip
   )
     ?.trim()
     .toUpperCase() || '';
 
-  return allMovements
-    .filter((m) => {
-      if (m.animalId === targetId) return true;
-      if (chip && m.identificacion1 && m.identificacion1.trim().toUpperCase() === chip) return true;
-      return false;
-    })
-    .sort((a, b) => {
-      const dateA = new Date(a.fecha).getTime();
-      const dateB = new Date(b.fecha).getTime();
-      if (dateB !== dateA) return dateB - dateA;
-      return (b.id || '').localeCompare(a.id || '');
-    });
+  const campaignMovements = await dataAdapter.getMovements(targetCampana || undefined);
+  return filterMovementsForTargetInCampaign(campaignMovements, {
+    targetId,
+    targetCampana,
+    chip,
+  });
 }
 
 function applyLatestMovementToTarget(target: MovementTarget, latestMovement?: Movement) {

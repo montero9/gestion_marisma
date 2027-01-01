@@ -19007,14 +19007,14 @@ var require_etag = __commonJS({
   "node_modules/etag/index.js"(exports, module) {
     "use strict";
     module.exports = etag;
-    var crypto12 = __require("crypto");
+    var crypto13 = __require("crypto");
     var Stats = __require("fs").Stats;
     var toString = Object.prototype.toString;
     function entitytag(entity) {
       if (entity.length === 0) {
         return '"0-2jmj7l5rSw0yVb/vlWAYkK/YBwk"';
       }
-      var hash = crypto12.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
+      var hash = crypto13.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
       var len = typeof entity === "string" ? Buffer.byteLength(entity, "utf8") : entity.length;
       return '"' + len.toString(16) + "-" + hash + '"';
     }
@@ -21923,11 +21923,11 @@ var require_request = __commonJS({
 // node_modules/cookie-signature/index.js
 var require_cookie_signature = __commonJS({
   "node_modules/cookie-signature/index.js"(exports) {
-    var crypto12 = __require("crypto");
+    var crypto13 = __require("crypto");
     exports.sign = function(val, secret) {
       if ("string" !== typeof val) throw new TypeError("Cookie value must be provided as a string.");
       if (null == secret) throw new TypeError("Secret key must be provided.");
-      return val + "." + crypto12.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
+      return val + "." + crypto13.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
     };
     exports.unsign = function(val, secret) {
       if ("string" !== typeof val) throw new TypeError("Signed cookie string must be provided.");
@@ -21936,7 +21936,7 @@ var require_cookie_signature = __commonJS({
       return sha1(mac) == sha1(val) ? str : false;
     };
     function sha1(str) {
-      return crypto12.createHash("sha1").update(str).digest("hex");
+      return crypto13.createHash("sha1").update(str).digest("hex");
     }
   }
 });
@@ -22910,7 +22910,7 @@ var require_main = __commonJS({
     var fs9 = __require("fs");
     var path12 = __require("path");
     var os3 = __require("os");
-    var crypto12 = __require("crypto");
+    var crypto13 = __require("crypto");
     var TIPS = [
       "\u25C8 encrypted .env [www.dotenvx.com]",
       "\u25C8 secrets for agents [www.dotenvx.com]",
@@ -23154,7 +23154,7 @@ var require_main = __commonJS({
       const authTag = ciphertext.subarray(-16);
       ciphertext = ciphertext.subarray(12, -16);
       try {
-        const aesgcm = crypto12.createDecipheriv("aes-256-gcm", key, nonce);
+        const aesgcm = crypto13.createDecipheriv("aes-256-gcm", key, nonce);
         aesgcm.setAuthTag(authTag);
         return `${aesgcm.update(ciphertext)}${aesgcm.final()}`;
       } catch (error3) {
@@ -81197,7 +81197,7 @@ var require_disk = __commonJS({
     var fs9 = __require("fs");
     var os3 = __require("os");
     var path12 = __require("path");
-    var crypto12 = __require("crypto");
+    var crypto13 = __require("crypto");
     var pipeline3 = __require("stream").pipeline;
     var MulterError = require_multer_error();
     var openStreams = /* @__PURE__ */ new WeakMap();
@@ -81209,7 +81209,7 @@ var require_disk = __commonJS({
       if (flush2.onClosed) flush2.onClosed();
     }
     function getFilename(req, file, cb) {
-      crypto12.randomBytes(16, function(err, raw) {
+      crypto13.randomBytes(16, function(err, raw) {
         cb(err, err ? void 0 : raw.toString("hex"));
       });
     }
@@ -101536,6 +101536,9 @@ var pigganRepo = {
   }
 };
 
+// server/repositories/campaignsAndBackup.repo.ts
+import crypto2 from "node:crypto";
+
 // server/services/networkSafety.ts
 import dns from "node:dns/promises";
 import net from "node:net";
@@ -101801,15 +101804,47 @@ async function assertSafeAiBaseUrl(rawUrl) {
   };
 }
 
+// src/utils/campaignMigration.ts
+function getStallionNumber(code) {
+  const match = String(code || "").match(/\d+/);
+  return match ? parseInt(match[0], 10) : 0;
+}
+function sortStallionsForMigration(list2) {
+  return [...list2].sort((a5, b5) => {
+    const tipoA = a5.tipo === "BOVINO" ? "BOVINO" : "EQUINO";
+    const tipoB = b5.tipo === "BOVINO" ? "BOVINO" : "EQUINO";
+    if (tipoA !== tipoB) return tipoA === "EQUINO" ? -1 : 1;
+    const propA = (a5.assignedPropietario ?? a5.propietario ?? "").trim();
+    const propB = (b5.assignedPropietario ?? b5.propietario ?? "").trim();
+    const compOwner = propA.localeCompare(propB, "es", { sensitivity: "base" });
+    if (compOwner !== 0) return compOwner;
+    const numA = getStallionNumber(a5.plazaNumero ?? a5.plaza_numero);
+    const numB = getStallionNumber(b5.plazaNumero ?? b5.plaza_numero);
+    if (numA !== numB) return numA - numB;
+    return (a5.nombre || "").localeCompare(b5.nombre || "", "es", { sensitivity: "base" });
+  });
+}
+function formatStallionMigrationCode(tipo, index) {
+  const prefix = tipo === "BOVINO" ? "SEMB" : "SEM";
+  return `${prefix}${String(index).padStart(2, "0")}`;
+}
+
 // server/repositories/campaignsAndBackup.repo.ts
 var campaignsAndBackupRepo = {
   async createCampaignWithMigration(params) {
-    const { nombre, cloneFromCampaign, selectedOwners, selectedAnimals, setActiveImmediately } = params;
+    const {
+      nombre,
+      cloneFromCampaign,
+      selectedOwners,
+      selectedAnimals,
+      selectedStallions,
+      setActiveImmediately
+    } = params;
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     let ownersToInsert = [];
     const ownerIdByUpperName = /* @__PURE__ */ new Map();
     const mapOwnerForInsert = (ow) => {
-      const id = `own-${Date.now()}-${Math.round(Math.random() * 1e6)}`;
+      const id = `own-${Date.now()}-${crypto2.randomUUID().slice(0, 8)}`;
       const cleanName = toUpperClean(ow.nombreCompleto);
       if (cleanName && !ownerIdByUpperName.has(cleanName)) {
         ownerIdByUpperName.set(cleanName, id);
@@ -101834,6 +101869,57 @@ var campaignsAndBackupRepo = {
       const sourceOwners = await ownersRepo.getOwners(cloneFromCampaign);
       ownersToInsert = sourceOwners.map(mapOwnerForInsert);
     }
+    let stallionsToProcess = [];
+    if (Array.isArray(selectedStallions)) {
+      stallionsToProcess = selectedStallions;
+    } else if (cloneFromCampaign) {
+      stallionsToProcess = await stallionsRepo.getStallions(cloneFromCampaign);
+    }
+    const stallionsToInsert = [];
+    const insertedStallionChips = /* @__PURE__ */ new Set();
+    let nextEquinoStallion = 1;
+    let nextBovinoStallion = 1;
+    const parseStallionDocsJson = (rawDocs) => {
+      if (typeof rawDocs === "string") {
+        try {
+          return JSON.stringify(sanitizeAnimalDocuments(JSON.parse(rawDocs)));
+        } catch {
+          return JSON.stringify([]);
+        }
+      }
+      return JSON.stringify(sanitizeAnimalDocuments(rawDocs));
+    };
+    if (stallionsToProcess.length > 0) {
+      const sortedStallions = sortStallionsForMigration(stallionsToProcess);
+      for (const st of sortedStallions) {
+        const stTipo = st.tipo === "BOVINO" ? "BOVINO" : "EQUINO";
+        const stIndex = stTipo === "BOVINO" ? nextBovinoStallion++ : nextEquinoStallion++;
+        const targetCode = formatStallionMigrationCode(stTipo, stIndex);
+        const propUpper = toUpperClean(st.propietario);
+        const chipUpper = toUpperClean(st.identificacionChip ?? st.identificacion_chip);
+        if (chipUpper) insertedStallionChips.add(chipUpper);
+        stallionsToInsert.push({
+          id: `stl-${Date.now()}-${crypto2.randomUUID().slice(0, 8)}`,
+          campana: nombre,
+          tipo: stTipo,
+          nombre: toUpperClean(st.nombre),
+          plaza_numero: targetCode,
+          identificacion_chip: chipUpper,
+          ueln: toUpperClean(st.ueln),
+          propietario: propUpper,
+          owner_id: ownerIdByUpperName.get(propUpper) || null,
+          fecha_nacimiento: toUpperClean(st.fechaNacimiento ?? st.fecha_nacimiento),
+          capa: normalizeCapa(st.capa),
+          estado_aprobacion: st.estadoAprobacion || st.estado_aprobacion || "AUTORIZADO",
+          estado_presencia: (st.estadoPresencia || st.estado_presencia) === "FUERA" ? "FUERA" : "DENTRO",
+          numero_yeguas_cubiertas: 0,
+          zona_marisma: toUpperClean(st.zonaMarisma ?? st.zona_marisma),
+          observaciones: toUpperClean(st.observaciones),
+          documentos_json: parseStallionDocsJson(st.documentos ?? st.documentos_json),
+          anotaciones_json: JSON.stringify([])
+        });
+      }
+    }
     let animalsToProcess = [];
     if (Array.isArray(selectedAnimals)) {
       animalsToProcess = selectedAnimals;
@@ -101841,7 +101927,6 @@ var campaignsAndBackupRepo = {
       animalsToProcess = await animalsRepo.getAnimals(cloneFromCampaign);
     }
     const animalsToInsert = [];
-    const stallionsToInsert = [];
     if (animalsToProcess.length > 0) {
       const sortedAnimals = [...animalsToProcess].sort((a5, b5) => {
         if (a5.tipo !== b5.tipo) return a5.tipo === "EQUINO" ? -1 : 1;
@@ -101857,7 +101942,7 @@ var campaignsAndBackupRepo = {
       let nextEquinoPlaza = 1;
       let nextBovinoPlaza = 1;
       for (const an of sortedAnimals) {
-        const newId = `anm-${Date.now()}-${Math.round(Math.random() * 1e7)}`;
+        const newId = `anm-${Date.now()}-${crypto2.randomUUID().slice(0, 8)}`;
         const prefix = an.tipo === "BOVINO" ? "HIN" : "HI";
         const plazaIndex = an.tipo === "BOVINO" ? nextBovinoPlaza++ : nextEquinoPlaza++;
         const targetPlaza = `${prefix}${String(plazaIndex).padStart(3, "0")}`;
@@ -101891,19 +101976,24 @@ var campaignsAndBackupRepo = {
           creado_en: nowIso,
           actualizado_en: nowIso
         });
-        if (an.esSemental) {
+        const legacyChip = toUpperClean(an.identificacion1);
+        if (an.esSemental && (!legacyChip || !insertedStallionChips.has(legacyChip))) {
+          const legacyTipo = an.tipo === "BOVINO" ? "BOVINO" : "EQUINO";
+          const legacyIndex = legacyTipo === "BOVINO" ? nextBovinoStallion++ : nextEquinoStallion++;
+          const legacyCode = formatStallionMigrationCode(legacyTipo, legacyIndex);
+          if (legacyChip) insertedStallionChips.add(legacyChip);
           stallionsToInsert.push({
-            id: `stl-${Date.now()}-${Math.round(Math.random() * 1e6)}`,
+            id: `stl-${Date.now()}-${crypto2.randomUUID().slice(0, 8)}`,
             campana: nombre,
-            tipo: an.tipo,
-            nombre: an.nombreAnimal || "SEMENTAL",
-            plaza_numero: targetPlaza,
-            identificacion_chip: an.identificacion1 || "",
-            ueln: an.identificacion2 || "",
-            propietario: an.propietario,
+            tipo: legacyTipo,
+            nombre: toUpperClean(an.nombreAnimal),
+            plaza_numero: legacyCode,
+            identificacion_chip: legacyChip,
+            ueln: toUpperClean(an.identificacion2),
+            propietario: toUpperClean(an.propietario),
             owner_id: linkedOwnerId,
-            fecha_nacimiento: an.fechaNacimiento || "",
-            capa: an.capa || "",
+            fecha_nacimiento: toUpperClean(an.fechaNacimiento),
+            capa: normalizeCapa(an.capa),
             estado_aprobacion: "AUTORIZADO",
             estado_presencia: "DENTRO",
             numero_yeguas_cubiertas: 0,
@@ -101928,7 +102018,8 @@ var campaignsAndBackupRepo = {
       success: true,
       activeCampaign: nombre,
       ownersCount: Number(rpcRes?.ownersCount ?? ownersToInsert.length),
-      animalsCount: Number(rpcRes?.animalsCount ?? animalsToInsert.length)
+      animalsCount: Number(rpcRes?.animalsCount ?? animalsToInsert.length),
+      stallionsCount: Number(rpcRes?.stallionsCount ?? stallionsToInsert.length)
     };
   },
   async deleteCampaign(nombre) {
@@ -101971,6 +102062,48 @@ var campaignsAndBackupRepo = {
     return {
       deleted: Boolean(rpcRes?.deleted ?? true),
       nuevaCampanaActiva: rpcRes?.nuevaCampanaActiva || null
+    };
+  },
+  async renameCampaign(oldName, newName) {
+    const cleanOld = String(oldName || "").trim();
+    const cleanNew = String(newName || "").trim();
+    if (!cleanOld || !cleanNew) {
+      const err = new Error("El nombre actual y el nuevo nombre de la campa\xF1a son obligatorios.");
+      err.statusCode = 400;
+      throw err;
+    }
+    if (cleanOld === cleanNew) {
+      const err = new Error("El nuevo nombre de la campa\xF1a debe ser distinto al actual.");
+      err.statusCode = 400;
+      throw err;
+    }
+    const oldShort = cleanOld.replace(/\b20(\d{2})\b/g, "$1");
+    const newShort = cleanNew.replace(/\b20(\d{2})\b/g, "$1");
+    const { data: rpcRes, error: rpcErr } = await supabase.rpc("rpc_rename_campaign", {
+      p_old_name: cleanOld,
+      p_new_name: cleanNew,
+      p_old_short: oldShort,
+      p_new_short: newShort
+    });
+    if (rpcErr) {
+      const msg = String(rpcErr.message || "");
+      const mappedErr = new Error(
+        msg.replace(/^CAMPANA_NO_ENCONTRADA:\s*/i, "").replace(/^CAMPANA_DUPLICADA:\s*/i, "") || "Error renombrando la campa\xF1a."
+      );
+      if (msg.includes("CAMPANA_NO_ENCONTRADA")) mappedErr.statusCode = 404;
+      else if (msg.includes("CAMPANA_DUPLICADA")) mappedErr.statusCode = 409;
+      throw mappedErr;
+    }
+    return {
+      oldName: cleanOld,
+      nuevoNombre: cleanNew,
+      ownersUpdated: Number(rpcRes?.ownersUpdated ?? 0),
+      animalsUpdated: Number(rpcRes?.animalsUpdated ?? 0),
+      stallionsUpdated: Number(rpcRes?.stallionsUpdated ?? 0),
+      movementsUpdated: Number(rpcRes?.movementsUpdated ?? 0),
+      entradasUpdated: Number(rpcRes?.entradasUpdated ?? 0),
+      usersUpdated: Number(rpcRes?.usersUpdated ?? 0),
+      settingsUpdated: Number(rpcRes?.settingsUpdated ?? 0)
     };
   },
   // 3. BOOTSTRAP UNIFICADO (B9: soporta carga solo de la campaña activa o todas, con paginación A1)
@@ -102533,12 +102666,12 @@ var dataAdapter = {
 };
 
 // server/auth.ts
-import crypto2 from "node:crypto";
+import crypto3 from "node:crypto";
 import { promisify } from "node:util";
-var scryptAsync = promisify(crypto2.scrypt);
+var scryptAsync = promisify(crypto3.scrypt);
 var MIN_PASSWORD_LENGTH = 12;
 var MAX_PASSWORD_LENGTH = 128;
-var developmentSecret = crypto2.randomBytes(48).toString("base64url");
+var developmentSecret = crypto3.randomBytes(48).toString("base64url");
 function getSecret() {
   const secret = process.env.JWT_SECRET;
   if (secret && secret.length >= 16) return secret;
@@ -102551,15 +102684,15 @@ function hashPassword(password) {
   if (typeof password !== "string" || password.length === 0 || password.length > MAX_PASSWORD_LENGTH) {
     throw new Error(`La contrase\xF1a debe ser texto v\xE1lido de hasta ${MAX_PASSWORD_LENGTH} caracteres.`);
   }
-  const salt = crypto2.randomBytes(16).toString("hex");
-  const derivedKey = crypto2.scryptSync(password, salt, 64);
+  const salt = crypto3.randomBytes(16).toString("hex");
+  const derivedKey = crypto3.scryptSync(password, salt, 64);
   return `${salt}:${derivedKey.toString("hex")}`;
 }
 async function hashPasswordAsync(password) {
   if (typeof password !== "string" || password.length === 0 || password.length > MAX_PASSWORD_LENGTH) {
     throw new Error(`La contrase\xF1a debe ser texto v\xE1lido de hasta ${MAX_PASSWORD_LENGTH} caracteres.`);
   }
-  const salt = crypto2.randomBytes(16).toString("hex");
+  const salt = crypto3.randomBytes(16).toString("hex");
   const derivedKey = await scryptAsync(password, salt, 64);
   return `${salt}:${derivedKey.toString("hex")}`;
 }
@@ -102574,12 +102707,12 @@ async function verifyPasswordAsync(password, storedHash) {
     const derivedKey = await scryptAsync(password, salt, 64);
     const keyBuffer = Buffer.from(key, "hex");
     if (derivedKey.length !== keyBuffer.length) return false;
-    return crypto2.timingSafeEqual(derivedKey, keyBuffer);
+    return crypto3.timingSafeEqual(derivedKey, keyBuffer);
   } catch {
     return false;
   }
 }
-var DUMMY_PASSWORD_HASH = hashPassword(crypto2.randomBytes(24).toString("base64url"));
+var DUMMY_PASSWORD_HASH = hashPassword(crypto3.randomBytes(24).toString("base64url"));
 function generateToken(payload) {
   const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
   const now = Math.floor(Date.now() / 1e3);
@@ -102594,7 +102727,7 @@ function generateToken(payload) {
       // 24 horas de validez
     })
   ).toString("base64url");
-  const signature = crypto2.createHmac("sha256", getSecret()).update(`${header}.${data}`).digest("base64url");
+  const signature = crypto3.createHmac("sha256", getSecret()).update(`${header}.${data}`).digest("base64url");
   return `${header}.${data}.${signature}`;
 }
 function verifyToken(token) {
@@ -102602,10 +102735,10 @@ function verifyToken(token) {
     const parts = token.split(".");
     if (parts.length !== 3) return null;
     const [header, data, signature] = parts;
-    const expectedSignature = crypto2.createHmac("sha256", getSecret()).update(`${header}.${data}`).digest("base64url");
+    const expectedSignature = crypto3.createHmac("sha256", getSecret()).update(`${header}.${data}`).digest("base64url");
     const sigBuf = Buffer.from(signature);
     const expBuf = Buffer.from(expectedSignature);
-    if (sigBuf.length !== expBuf.length || !crypto2.timingSafeEqual(sigBuf, expBuf)) {
+    if (sigBuf.length !== expBuf.length || !crypto3.timingSafeEqual(sigBuf, expBuf)) {
       return null;
     }
     const payload = JSON.parse(Buffer.from(data, "base64url").toString("utf8"));
@@ -104195,7 +104328,22 @@ function registerStallionsRoutes(app2) {
 }
 
 // server/routes/movements.routes.ts
-import crypto3 from "node:crypto";
+import crypto4 from "node:crypto";
+function filterMovementsForTargetInCampaign(movements, params) {
+  const cleanCampana = (params.targetCampana || "").trim();
+  const cleanChip = (params.chip || "").trim().toUpperCase();
+  return movements.filter((m3) => {
+    if (cleanCampana && m3.campana && m3.campana.trim() !== cleanCampana) return false;
+    if (m3.animalId === params.targetId) return true;
+    if (cleanChip && m3.identificacion1 && m3.identificacion1.trim().toUpperCase() === cleanChip) return true;
+    return false;
+  }).sort((a5, b5) => {
+    const dateA = new Date(a5.fecha).getTime();
+    const dateB = new Date(b5.fecha).getTime();
+    if (dateB !== dateA) return dateB - dateA;
+    return (b5.id || "").localeCompare(a5.id || "");
+  });
+}
 function registerMovementsRoutes(app2) {
   app2.get("/api/movements", async (req, res) => {
     try {
@@ -104214,18 +104362,14 @@ function registerMovementsRoutes(app2) {
     return null;
   }
   async function getTargetMovementsSorted(target) {
-    const allMovements = await dataAdapter.getMovements();
     const targetId = target.kind === "ANIMAL" ? target.animal.id : target.stallion.id;
+    const targetCampana = (target.kind === "ANIMAL" ? target.animal.campana : target.stallion.campana || "").trim();
     const chip = (target.kind === "ANIMAL" ? target.animal.identificacion1 : target.stallion.identificacionChip)?.trim().toUpperCase() || "";
-    return allMovements.filter((m3) => {
-      if (m3.animalId === targetId) return true;
-      if (chip && m3.identificacion1 && m3.identificacion1.trim().toUpperCase() === chip) return true;
-      return false;
-    }).sort((a5, b5) => {
-      const dateA = new Date(a5.fecha).getTime();
-      const dateB = new Date(b5.fecha).getTime();
-      if (dateB !== dateA) return dateB - dateA;
-      return (b5.id || "").localeCompare(a5.id || "");
+    const campaignMovements = await dataAdapter.getMovements(targetCampana || void 0);
+    return filterMovementsForTargetInCampaign(campaignMovements, {
+      targetId,
+      targetCampana,
+      chip
     });
   }
   function applyLatestMovementToTarget(target, latestMovement) {
@@ -104284,7 +104428,7 @@ function registerMovementsRoutes(app2) {
       if (!target) return res.status(404).json({ error: "El animal o semental indicado no existe" });
       const m3 = {
         ...incoming,
-        id: `mov-${Date.now()}-${crypto3.randomUUID().slice(0, 8)}`,
+        id: `mov-${Date.now()}-${crypto4.randomUUID().slice(0, 8)}`,
         animalId: animalId.trim(),
         tipoMovimiento,
         fecha: fecha.trim(),
@@ -104450,7 +104594,14 @@ function registerCampaignsRoutes(app2) {
   });
   app2.post("/api/campaigns", async (req, res) => {
     try {
-      const { nombre, cloneFromCampaign, selectedOwners, selectedAnimals, setActiveImmediately } = req.body || {};
+      const {
+        nombre,
+        cloneFromCampaign,
+        selectedOwners,
+        selectedAnimals,
+        selectedStallions,
+        setActiveImmediately
+      } = req.body || {};
       if (typeof nombre !== "string" || !nombre.trim()) {
         return res.status(400).json({ error: "El nombre es obligatorio" });
       }
@@ -104459,12 +104610,14 @@ function registerCampaignsRoutes(app2) {
         cloneFromCampaign,
         selectedOwners,
         selectedAnimals,
+        selectedStallions,
         setActiveImmediately
       });
       await auditLog(req, "NUEVA_CAMPANA", "CAMPANA", nombre.trim(), {
         origen: cloneFromCampaign || "Nueva desde cero",
         totalAnimales: result.animalsCount,
-        totalPropietarios: result.ownersCount
+        totalPropietarios: result.ownersCount,
+        totalSementales: result.stallionsCount
       });
       res.status(201).json(result);
     } catch (error3) {
@@ -104522,6 +104675,29 @@ function registerCampaignsRoutes(app2) {
       res.json({ success: true, activeCampaign: cleanCampana });
     } catch (error3) {
       return sendSafeError(res, error3, "Error actualizando la campa\xF1a activa");
+    }
+  });
+  app2.put("/api/campaigns/:nombre", async (req, res) => {
+    try {
+      const { nuevoNombre } = req.body || {};
+      if (typeof nuevoNombre !== "string" || !nuevoNombre.trim()) {
+        return res.status(400).json({ error: "El nuevo nombre de la campa\xF1a es obligatorio." });
+      }
+      const result = await dataAdapter.renameCampaign(req.params.nombre, nuevoNombre);
+      await auditLog(req, "RENOMBRAR_CAMPANA", "CAMPANA", result.nuevoNombre, {
+        nombreAnterior: result.oldName,
+        nombreNuevo: result.nuevoNombre,
+        propietariosActualizados: result.ownersUpdated,
+        animalesActualizados: result.animalsUpdated,
+        sementalesActualizados: result.stallionsUpdated,
+        movimientosActualizados: result.movementsUpdated,
+        entradasActualizadas: result.entradasUpdated,
+        usuariosActualizados: result.usersUpdated
+      });
+      res.json({ success: true, ...result });
+    } catch (error3) {
+      const status = [400, 404, 409].includes(error3?.statusCode) ? error3.statusCode : 500;
+      return sendSafeError(res, error3, "Error renombrando la campa\xF1a", status);
     }
   });
 }
@@ -106258,8 +106434,8 @@ function registerExportsRoutes(app2) {
         res.setHeader("Retry-After", "60");
         return res.status(429).json({ error: "Demasiadas exportaciones seguidas. Espere un minuto." });
       }
-      const campanaRaw = req.query.campana || "2025-2026";
-      const campana = campanaRaw.replace(/[^\w.-]/g, "_");
+      const campana = (req.query.campana || "2025-2026").trim();
+      const safeFilenameCamp = campana.replace(/[^\w.-]/g, "_");
       const [animals, owners, movements, stallions] = await Promise.all([
         dataAdapter.getAnimals(campana, "EQUINO"),
         dataAdapter.getOwners(campana),
@@ -106273,7 +106449,7 @@ function registerExportsRoutes(app2) {
         movements,
         stallions
       });
-      const filename = `CENSO_EQUINO_HINOJOS_${campana}.ods`;
+      const filename = `CENSO_EQUINO_HINOJOS_${safeFilenameCamp}.ods`;
       await auditLog(req, "EXPORTAR_ODS_EQUINOS", "EXPORTACION", campana, { archivo: filename });
       res.setHeader("Content-Type", "application/vnd.oasis.opendocument.spreadsheet");
       res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
@@ -106289,8 +106465,8 @@ function registerExportsRoutes(app2) {
         res.setHeader("Retry-After", "60");
         return res.status(429).json({ error: "Demasiadas exportaciones seguidas. Espere un minuto." });
       }
-      const campanaRaw = req.query.campana || "2025-2026";
-      const campana = campanaRaw.replace(/[^\w.-]/g, "_");
+      const campana = (req.query.campana || "2025-2026").trim();
+      const safeFilenameCamp = campana.replace(/[^\w.-]/g, "_");
       const [animals, owners, saneamientoDates] = await Promise.all([
         dataAdapter.getAnimals(campana, "BOVINO"),
         dataAdapter.getOwners(campana),
@@ -106302,7 +106478,7 @@ function registerExportsRoutes(app2) {
         owners,
         saneamientoDates
       });
-      const filename = `CENSO_BOVINO_HINOJOS_${campana}.ods`;
+      const filename = `CENSO_BOVINO_HINOJOS_${safeFilenameCamp}.ods`;
       await auditLog(req, "EXPORTAR_ODS_BOVINOS", "EXPORTACION", campana, { archivo: filename });
       res.setHeader("Content-Type", "application/vnd.oasis.opendocument.spreadsheet");
       res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
@@ -110224,7 +110400,7 @@ function detectExtension(mimeType) {
 }
 
 // node_modules/nodemailer/dist/esm/mime-node/index.js
-import crypto4 from "node:crypto";
+import crypto5 from "node:crypto";
 import fs6 from "node:fs";
 import { PassThrough as PassThrough3, finished as finished2, pipeline } from "node:stream";
 
@@ -112077,7 +112253,7 @@ var MimeNode = class _MimeNode {
   constructor(contentType, options) {
     this.nodeCounter = 0;
     options = options || {};
-    this.baseBoundary = _stripBoundaryControls(options.baseBoundary || crypto4.randomBytes(8).toString("hex"));
+    this.baseBoundary = _stripBoundaryControls(options.baseBoundary || crypto5.randomBytes(8).toString("hex"));
     this.boundaryPrefix = _stripBoundaryControls(options.boundaryPrefix || "--_NmP");
     this.disableFileAccess = !!options.disableFileAccess;
     this.disableUrlAccess = !!options.disableUrlAccess;
@@ -113254,8 +113430,8 @@ var MimeNode = class _MimeNode {
   _generateMessageId() {
     return "<" + [2, 2, 2, 6].reduce(
       // crux to generate UUID-like random strings
-      (prev, len) => prev + "-" + crypto4.randomBytes(len).toString("hex"),
-      crypto4.randomBytes(4).toString("hex")
+      (prev, len) => prev + "-" + crypto5.randomBytes(len).toString("hex"),
+      crypto5.randomBytes(4).toString("hex")
     ) + "@" + // try to use the domain of the FROM address or fallback to server hostname
     (this.getEnvelope().from || this.hostname || "localhost").split("@").pop() + ">";
   }
@@ -113943,7 +114119,7 @@ var message_parser_default = MessageParser;
 
 // node_modules/nodemailer/dist/esm/dkim/relaxed-body.js
 import { Transform as Transform7 } from "node:stream";
-import crypto5 from "node:crypto";
+import crypto6 from "node:crypto";
 var CHAR_CR = 13;
 var CHAR_LF = 10;
 var CHAR_SPACE = 32;
@@ -113954,7 +114130,7 @@ var RelaxedBody = class extends Transform7 {
   constructor(options) {
     super();
     options = options || {};
-    this.bodyHash = crypto5.createHash(options.hashAlgo || "sha256");
+    this.bodyHash = crypto6.createHash(options.hashAlgo || "sha256");
     this.byteLength = 0;
     this.debug = options.debug;
     this._debugBody = options.debug ? [] : false;
@@ -114064,7 +114240,7 @@ var RelaxedBody = class extends Transform7 {
 var relaxed_body_default = RelaxedBody;
 
 // node_modules/nodemailer/dist/esm/dkim/sign.js
-import crypto6 from "node:crypto";
+import crypto7 from "node:crypto";
 function unsupportedHashAlgoError(hashAlgo) {
   const err = new Error('Unsupported DKIM hash algorithm "' + hashAlgo + '"');
   err.code = ECONFIG;
@@ -114079,7 +114255,7 @@ function sign4(headers, hashAlgo, bodyHash, options) {
   canonicalizedHeaderData.headers += "dkim-signature:" + relaxedHeaderLine(dkimHeader);
   let signer;
   try {
-    signer = crypto6.createSign(("rsa-" + hashAlgo).toUpperCase());
+    signer = crypto7.createSign(("rsa-" + hashAlgo).toUpperCase());
   } catch (_E2) {
     throw unsupportedHashAlgoError(hashAlgo);
   }
@@ -114146,7 +114322,7 @@ function relaxedHeaderLine(line) {
 import { PassThrough as PassThrough4 } from "node:stream";
 import fs7 from "node:fs";
 import path9 from "node:path";
-import crypto7 from "node:crypto";
+import crypto8 from "node:crypto";
 var DKIM_ALGO = "sha256";
 var MAX_MESSAGE_SIZE = 10 * 1024 * 1024;
 var DKIMSigner = class {
@@ -114159,7 +114335,7 @@ var DKIMSigner = class {
     this.chunks = [];
     this.chunklen = 0;
     this.readPos = 0;
-    this.cachePath = this.cacheDir ? path9.join(this.cacheDir, "message." + Date.now() + "-" + crypto7.randomBytes(14).toString("hex")) : false;
+    this.cachePath = this.cacheDir ? path9.join(this.cacheDir, "message." + Date.now() + "-" + crypto8.randomBytes(14).toString("hex")) : false;
     this.cache = false;
     this.headers = false;
     this.bodyHash = false;
@@ -114769,7 +114945,7 @@ var MailMessage = class {
 // node_modules/nodemailer/dist/esm/mailer/index.js
 import net7 from "node:net";
 import dns3 from "node:dns";
-import crypto8 from "node:crypto";
+import crypto9 from "node:crypto";
 var DEFAULT_MAX_RECIPIENTS = 1e5;
 function isAbortSignal(value) {
   return typeof value === "object" && value !== null && "aborted" in value && typeof value.addEventListener === "function" && typeof value.removeEventListener === "function";
@@ -115129,7 +115305,7 @@ var Mail = class extends EventEmitter {
       }
       let cidCounter = 0;
       html = (html || "").toString().replace(/(<img\b[^<>]{0,1024} src\s{0,20}=[\s"']{0,20})(data:([^;"'<>\s]{1,255});[^"'>\s]+)/gi, (match, prefix, dataUri, mimeType) => {
-        const cid = crypto8.randomBytes(10).toString("hex") + "@localhost";
+        const cid = crypto9.randomBytes(10).toString("hex") + "@localhost";
         if (!mail.data.attachments) {
           mail.data.attachments = [];
         }
@@ -115164,7 +115340,7 @@ import { EventEmitter as EventEmitter2 } from "node:events";
 import net8 from "node:net";
 import tls2 from "node:tls";
 import os2 from "node:os";
-import crypto9 from "node:crypto";
+import crypto10 from "node:crypto";
 
 // node_modules/nodemailer/dist/esm/smtp-connection/data-stream.js
 import { Transform as Transform8 } from "node:stream";
@@ -115329,7 +115505,7 @@ function maskAuthCommand(cmd) {
 var SMTPConnection = class extends EventEmitter2 {
   constructor(options) {
     super(options);
-    this.id = crypto9.randomBytes(8).toString("base64").replace(/\W/g, "");
+    this.id = crypto10.randomBytes(8).toString("base64").replace(/\W/g, "");
     this.stage = "init";
     this.options = options || {};
     if (this.options.requireTLS && (this.options.ignoreTLS || this.options.opportunisticTLS)) {
@@ -116685,7 +116861,7 @@ var SMTPConnection = class extends EventEmitter2 {
       return callback(this._formatError("Invalid login sequence while waiting for server challenge string", "EAUTH", str, "AUTH CRAM-MD5"));
     }
     const base64decoded = Buffer.from(challengeMatch[1], "base64").toString("ascii");
-    const hmacMD5 = crypto9.createHmac("md5", this._auth.credentials.pass);
+    const hmacMD5 = crypto10.createHmac("md5", this._auth.credentials.pass);
     hmacMD5.update(base64decoded);
     const prepended = this._auth.credentials.user + " " + hmacMD5.digest("hex");
     this._responseActions.push((str2) => {
@@ -117019,7 +117195,7 @@ var smtp_connection_default = SMTPConnection;
 
 // node_modules/nodemailer/dist/esm/xoauth2/index.js
 import { Stream } from "node:stream";
-import crypto10 from "node:crypto";
+import crypto11 from "node:crypto";
 var XOAuth2 = class extends Stream {
   constructor(options, logger2) {
     super();
@@ -117342,7 +117518,7 @@ var XOAuth2 = class extends Stream {
    */
   jwtSignRS256(payload) {
     const signedPayload = ['{"alg":"RS256","typ":"JWT"}', JSON.stringify(payload)].map((val) => this.toBase64URL(val)).join(".");
-    const signature = crypto10.createSign("RSA-SHA256").update(signedPayload).sign(this.options.privateKey);
+    const signature = crypto11.createSign("RSA-SHA256").update(signedPayload).sign(this.options.privateKey);
     return signedPayload + "." + this.toBase64URL(signature);
   }
 };
@@ -119880,13 +120056,13 @@ var nodemailer = {
 var nodemailer_default = nodemailer;
 
 // server/services/emailService.ts
-import crypto11 from "crypto";
+import crypto12 from "crypto";
 import path10 from "path";
 import fs8 from "fs";
 import tls3 from "tls";
 var ALGORITHM = "aes-256-gcm";
 var MAX_EMAIL_ATTACHMENTS_BYTES = 20 * 1024 * 1024;
-var devFallbackEncryptionSecret = crypto11.randomBytes(32).toString("base64url");
+var devFallbackEncryptionSecret = crypto12.randomBytes(32).toString("base64url");
 var cachedEncryptionKey = null;
 var cachedKeyMaterial = "";
 var warnedEncryptionFallback = false;
@@ -119910,15 +120086,15 @@ function getEncryptionKey() {
   const effectiveSalt = process.env.ENCRYPTION_SALT || "marisma_salt";
   const material = `${effectiveSecret}\0${effectiveSalt}`;
   if (!cachedEncryptionKey || cachedKeyMaterial !== material) {
-    cachedEncryptionKey = crypto11.scryptSync(effectiveSecret, effectiveSalt, 32);
+    cachedEncryptionKey = crypto12.scryptSync(effectiveSecret, effectiveSalt, 32);
     cachedKeyMaterial = material;
   }
   return cachedEncryptionKey;
 }
 function encryptPassword(plainText) {
   if (!plainText) return "";
-  const iv = crypto11.randomBytes(12);
-  const cipher = crypto11.createCipheriv(ALGORITHM, getEncryptionKey(), iv);
+  const iv = crypto12.randomBytes(12);
+  const cipher = crypto12.createCipheriv(ALGORITHM, getEncryptionKey(), iv);
   let encrypted = cipher.update(plainText, "utf8", "hex");
   encrypted += cipher.final("hex");
   const authTag = cipher.getAuthTag().toString("hex");
@@ -119940,7 +120116,7 @@ function decryptPassword(cipherText) {
     if (iv.length !== 12 || authTag.length !== 16) {
       throw new Error("Longitud de IV o etiqueta GCM inv\xE1lida");
     }
-    const decipher = crypto11.createDecipheriv(ALGORITHM, getEncryptionKey(), iv, {
+    const decipher = crypto12.createDecipheriv(ALGORITHM, getEncryptionKey(), iv, {
       authTagLength: 16
     });
     decipher.setAuthTag(authTag);

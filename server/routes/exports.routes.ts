@@ -28,8 +28,8 @@ app.get('/api/export/equinos-ods', async (req: AuthenticatedRequest, res) => {
       res.setHeader('Retry-After', '60');
       return res.status(429).json({ error: 'Demasiadas exportaciones seguidas. Espere un minuto.' });
     }
-    const campanaRaw = (req.query.campana as string) || '2025-2026';
-    const campana = campanaRaw.replace(/[^\w.-]/g, '_');
+    const campana = ((req.query.campana as string) || '2025-2026').trim();
+    const safeFilenameCamp = campana.replace(/[^\w.-]/g, '_');
     const [animals, owners, movements, stallions] = await Promise.all([
       dataAdapter.getAnimals(campana, 'EQUINO'),
       dataAdapter.getOwners(campana),
@@ -45,7 +45,7 @@ app.get('/api/export/equinos-ods', async (req: AuthenticatedRequest, res) => {
       stallions,
     });
 
-    const filename = `CENSO_EQUINO_HINOJOS_${campana}.ods`;
+    const filename = `CENSO_EQUINO_HINOJOS_${safeFilenameCamp}.ods`;
     await auditLog(req, 'EXPORTAR_ODS_EQUINOS', 'EXPORTACION', campana, { archivo: filename });
     res.setHeader('Content-Type', 'application/vnd.oasis.opendocument.spreadsheet');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
@@ -62,8 +62,8 @@ app.get('/api/export/bovinos-ods', async (req: AuthenticatedRequest, res) => {
       res.setHeader('Retry-After', '60');
       return res.status(429).json({ error: 'Demasiadas exportaciones seguidas. Espere un minuto.' });
     }
-    const campanaRaw = (req.query.campana as string) || '2025-2026';
-    const campana = campanaRaw.replace(/[^\w.-]/g, '_');
+    const campana = ((req.query.campana as string) || '2025-2026').trim();
+    const safeFilenameCamp = campana.replace(/[^\w.-]/g, '_');
     const [animals, owners, saneamientoDates] = await Promise.all([
       dataAdapter.getAnimals(campana, 'BOVINO'),
       dataAdapter.getOwners(campana),
@@ -77,7 +77,7 @@ app.get('/api/export/bovinos-ods', async (req: AuthenticatedRequest, res) => {
       saneamientoDates,
     });
 
-    const filename = `CENSO_BOVINO_HINOJOS_${campana}.ods`;
+    const filename = `CENSO_BOVINO_HINOJOS_${safeFilenameCamp}.ods`;
     await auditLog(req, 'EXPORTAR_ODS_BOVINOS', 'EXPORTACION', campana, { archivo: filename });
     res.setHeader('Content-Type', 'application/vnd.oasis.opendocument.spreadsheet');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);

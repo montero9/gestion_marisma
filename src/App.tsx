@@ -380,7 +380,8 @@ export default function App() {
       currentTab === 'PROPIETARIOS' ||
       (currentTab === 'EQUINO' && equinoSubView === 'SEMENTALES') ||
       (currentTab === 'BOVINO' && bovinoSubView === 'SEMENTALES') ||
-      isAnimalModalOpen;
+      isAnimalModalOpen ||
+      isDetailModalOpen;
     if (needsAll) {
       ensureAllCampaignsLoaded();
     }
@@ -391,23 +392,34 @@ export default function App() {
     equinoSubView,
     bovinoSubView,
     isAnimalModalOpen,
+    isDetailModalOpen,
     ensureAllCampaignsLoaded,
   ]);
 
   // Handler for campaign switch
   const handleChangeCampaign = async (campana: string) => {
     setActiveCampaign(campana);
-    try {
-      // 1. Guardar en el perfil del usuario activo si está autenticado
-      if (currentUser) {
+    // 1. Guardar preferencia en el perfil del usuario activo
+    if (currentUser) {
+      try {
         await ApiService.setUserActiveCampaign(campana);
         const updatedUser = { ...currentUser, campanaActiva: campana };
         setCurrentUser(updatedUser);
         ApiService.setCurrentUser(updatedUser);
+      } catch (e) {
+        console.warn('Error al guardar campaña activa del usuario:', e);
       }
-      // 2. Mantener también sincronizada la configuración general
-      await ApiService.setActiveCampaign(campana);
-      // 3. Si aún no están cargadas todas las campañas en memoria, traer solo la campaña elegida
+    }
+    // 2. Solo ADMINISTRADOR sincroniza la configuración global del servidor
+    if (currentUser?.rol === 'ADMINISTRADOR') {
+      try {
+        await ApiService.setActiveCampaign(campana);
+      } catch (e) {
+        console.warn('Error al sincronizar campaña activa global:', e);
+      }
+    }
+    // 3. Si aún no están cargadas todas las campañas en memoria, traer solo la campaña elegida
+    try {
       if (!allCampaignsLoadedRef.current) {
         const b = await ApiService.getBootstrap({ campana, scope: 'active' });
         setAnimals(b.animals);
@@ -421,7 +433,7 @@ export default function App() {
         allCampaignsLoadedRef.current = b.scope === 'all' || b.campaigns.length <= 1;
       }
     } catch (e) {
-      console.warn('Error al sincronizar campaña activa:', e);
+      console.warn('Error al cargar datos de la campaña seleccionada:', e);
     }
   };
 
@@ -507,10 +519,18 @@ export default function App() {
     cloneFrom?: string,
     selectedOwners?: Owner[],
     selectedAnimals?: any[],
-    setActiveImmediately: boolean = true
+    setActiveImmediately: boolean = true,
+    selectedStallions?: any[]
   ) => {
     try {
-      await ApiService.addCampaign(campana, cloneFrom, selectedOwners, selectedAnimals, setActiveImmediately);
+      await ApiService.addCampaign(
+        campana,
+        cloneFrom,
+        selectedOwners,
+        selectedAnimals,
+        setActiveImmediately,
+        selectedStallions
+      );
       if (setActiveImmediately) {
         try {
           await ApiService.setUserActiveCampaign(campana);
@@ -529,13 +549,27 @@ export default function App() {
   };
 
   const handleUpdateCampaign = async (oldName: string, newName: string) => {
+    const cleanNew = newName.trim();
     try {
-      await ApiService.updateCampaign(oldName, newName);
-      await loadAllData(false);
+      await ApiService.updateCampaign(oldName, cleanNew);
+      const nextActive = activeCampaign === oldName ? cleanNew : activeCampaign;
+      if (activeCampaign === oldName) {
+        setActiveCampaign(cleanNew);
+      }
+      if (currentUser && currentUser.campanaActiva === oldName) {
+        const updatedUser = { ...currentUser, campanaActiva: cleanNew };
+        setCurrentUser(updatedUser);
+        ApiService.setCurrentUser(updatedUser);
+      }
+      await loadAllData(false, { campana: nextActive });
       notifyTabsDataChanged(['all']);
+      dialogService.showSuccess(
+        `La campaña "${oldName}" ha sido renombrada a "${cleanNew}" en todos los registros y módulos del sistema.`,
+        'Campaña Renombrada'
+      );
     } catch (e: any) {
       console.warn('Error al actualizar campaña:', e);
-      dialogService.showError(`Error al actualizar campaña: ${e.message}`);
+      dialogService.showError(`Error al renombrar campaña: ${e.message}`);
     }
   };
 
@@ -1668,6 +1702,7 @@ export default function App() {
               activeCampaign={activeCampaign}
               animals={animals}
               owners={owners}
+              stallions={stallions}
               associations={associations}
               initialNewName={wizardInitialCampaignName}
               onClose={() => {
@@ -1680,7 +1715,8 @@ export default function App() {
                   params.cloneFromCampaign,
                   params.selectedOwners,
                   params.selectedAnimals,
-                  params.setActiveImmediately
+                  params.setActiveImmediately,
+                  params.selectedStallions
                 );
                 setIsNewCampaignWizardOpen(false);
                 setWizardInitialCampaignName('');
